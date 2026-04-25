@@ -4,6 +4,16 @@ import { fmt } from '../utils/calculations.js'
 import { Search, UserPlus, X, ChevronDown, ChevronUp, Download, Upload } from 'lucide-react'
 import * as XLSX from 'xlsx'
 
+function formatClientId(num) {
+  if (!num) return '—'
+  return String(num).padStart(9, '0').replace(/(\d{3})(\d{3})(\d{3})/, '$1,$2,$3')
+}
+
+function parseClientId(str) {
+  const n = parseInt(String(str ?? '').replace(/[,\s]/g, ''), 10)
+  return isNaN(n) || n <= 0 ? null : n
+}
+
 function formatDate(dateStr) {
   if (!dateStr) return ''
   const d = new Date(dateStr + 'T00:00:00')
@@ -68,7 +78,9 @@ function ClientDetail({ client, onClose }) {
         <div className="flex items-start justify-between p-6 pb-4 shrink-0">
           <div>
             <h2 className="text-xl font-bold text-gray-900">{client.name}</h2>
-            <p className="text-sm text-gray-500 mt-0.5">{client.visit_count || 0} total visits</p>
+            <p className="text-sm text-gray-500 mt-0.5">
+              ID {formatClientId(client.client_id_number)} · {client.visit_count || 0} visits
+            </p>
           </div>
           <button onClick={onClose} className="p-1.5 hover:bg-gray-100 rounded-lg shrink-0">
             <X size={18} />
@@ -171,11 +183,11 @@ export default function Clients() {
 
   function downloadTemplate() {
     const ws = XLSX.utils.aoa_to_sheet([
-      ['Name', 'Phone', 'Email', 'Notes'],
-      ['Jane Smith', '416-555-0101', 'jane@email.com', 'Prefers gel nails'],
-      ['John Doe',   '647-555-0202', '',               ''],
+      ['Client ID', 'Name', 'Phone', 'Email', 'Notes'],
+      ['', 'Jane Smith', '416-555-0101', 'jane@email.com', 'Prefers gel nails'],
+      ['200,000,001', 'John Doe', '647-555-0202', '', 'Imported from Fresha'],
     ])
-    ws['!cols'] = [{ wch: 22 }, { wch: 16 }, { wch: 28 }, { wch: 30 }]
+    ws['!cols'] = [{ wch: 14 }, { wch: 22 }, { wch: 16 }, { wch: 28 }, { wch: 30 }]
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Clients')
     XLSX.writeFile(wb, 'client_import_template.xlsx')
@@ -210,16 +222,22 @@ export default function Clients() {
 
       let added = 0
       const errors = []
+      // Get starting auto-ID once so the loop doesn't race with itself
+      let nextAutoId = await db.getNextClientId()
 
       for (const row of dataRows) {
         const name = String(row[col('name')] ?? '').trim()
         if (!name) { errors.push(`Skipped row — missing name`); continue }
+        const providedId = parseClientId(row[col('client id')])
+        const clientIdNumber = providedId ?? nextAutoId
+        if (!providedId) nextAutoId++
         try {
           await db.addClient({
             name,
-            phone: String(row[col('phone')] ?? '').trim(),
-            email: String(row[col('email')] ?? '').trim(),
-            notes: String(row[col('notes')] ?? '').trim(),
+            phone:            String(row[col('phone')] ?? '').trim(),
+            email:            String(row[col('email')] ?? '').trim(),
+            notes:            String(row[col('notes')] ?? '').trim(),
+            client_id_number: clientIdNumber,
           })
           added++
         } catch {
@@ -237,10 +255,11 @@ export default function Clients() {
   }
 
   function handleExport() {
-    const headers = ['Name', 'Phone', 'Email', 'Total Visits', 'Last Visit', 'Notes']
+    const headers = ['Client ID', 'Name', 'Phone', 'Email', 'Total Visits', 'Last Visit', 'Notes']
     const rows = [...clients]
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(c => [
+        formatClientId(c.client_id_number),
         c.name,
         c.phone || '',
         c.email || '',
@@ -249,7 +268,7 @@ export default function Clients() {
         c.notes || '',
       ])
     const ws = XLSX.utils.aoa_to_sheet([headers, ...rows])
-    ws['!cols'] = [{ wch: 22 }, { wch: 16 }, { wch: 28 }, { wch: 13 }, { wch: 14 }, { wch: 30 }]
+    ws['!cols'] = [{ wch: 14 }, { wch: 22 }, { wch: 16 }, { wch: 28 }, { wch: 13 }, { wch: 14 }, { wch: 30 }]
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Clients')
     XLSX.writeFile(wb, `clients_${new Date().toISOString().split('T')[0]}.xlsx`)
@@ -401,6 +420,9 @@ export default function Clients() {
                   <p className="text-xs text-gray-500 truncate">
                     {[client.phone, client.email].filter(Boolean).join(' · ') || 'No contact info'}
                   </p>
+                  {client.client_id_number && (
+                    <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
+                  )}
                 </div>
                 <div className="text-right shrink-0 ml-4">
                   <p className="text-sm font-medium text-gray-700">{client.visit_count || 0} visits</p>

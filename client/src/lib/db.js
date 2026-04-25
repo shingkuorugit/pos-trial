@@ -85,10 +85,23 @@ export const db = {
     return data ?? []
   },
 
+  async getNextClientId() {
+    // Auto-generated IDs stay below 100,000,000 to avoid overlap with imported Fresha IDs
+    const { data } = await supabase
+      .from('clients')
+      .select('client_id_number')
+      .lt('client_id_number', 100000000)
+      .order('client_id_number', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    return (data?.client_id_number ?? 0) + 1
+  },
+
   async addClient(data) {
+    const clientIdNumber = data.client_id_number ?? await db.getNextClientId()
     const { data: client } = await supabase
       .from('clients')
-      .insert({ ...data, visit_count: 0, visit_dates: [] })
+      .insert({ ...data, visit_count: 0, visit_dates: [], client_id_number: clientIdNumber })
       .select()
       .single()
     return client
