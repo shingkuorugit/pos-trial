@@ -98,6 +98,8 @@ export default function AdminSettings() {
           </div>
         </div>
 
+        <h2 className="text-lg font-bold text-gray-800 mt-2">Other</h2>
+
         {/* ── Credit Card Surcharge ── */}
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
