@@ -24,7 +24,7 @@ export default function Layout({ children }) {
     ...(isManager ? [{ to: '/raw-report', label: 'Slip Report', icon: FileSpreadsheet }] : []),
     ...(isManager ? [{ to: '/clients', label: 'Clients', icon: Users }] : []),
     ...(isOwner  ? [{ to: '/staff-settings', label: 'Staff', icon: UserCog }] : []),
-    ...(isManager ? [{ to: '/admin/services', label: 'Admin', icon: Settings }] : []),
+    ...(isManager ? [{ to: '/admin/settings', label: 'Admin', icon: Settings }] : []),
   ]
 
   async function handleSignOut() {
