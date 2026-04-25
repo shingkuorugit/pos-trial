@@ -1,0 +1,87 @@
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { AuthProvider } from './context/AuthContext'
+import ProtectedRoute from './components/ProtectedRoute'
+import Layout from './components/Layout'
+import Login from './pages/Login'
+import SlipList from './pages/SlipList'
+import SlipForm from './pages/SlipForm'
+import SlipDetail from './pages/SlipDetail'
+import DailyClose from './pages/DailyClose'
+import Payroll from './pages/Payroll'
+import Clients from './pages/Clients'
+import Reports from './pages/Reports'
+import RawSlipReport from './pages/RawSlipReport'
+import Services from './pages/admin/Services'
+import Techs from './pages/admin/Techs'
+import AdminSettings from './pages/admin/Settings'
+import StaffSettings from './pages/StaffSettings'
+
+function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route
+        path="/*"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <Routes>
+                <Route path="/" element={<Navigate to="/slips" replace />} />
+                <Route path="/slips" element={<SlipList />} />
+                <Route path="/slips/new" element={<SlipForm />} />
+                <Route path="/slips/:id" element={<SlipDetail />} />
+                <Route path="/slips/:id/edit" element={<SlipForm />} />
+                <Route
+                  path="/daily-close"
+                  element={<ProtectedRoute requiredRole="manager"><DailyClose /></ProtectedRoute>}
+                />
+                <Route
+                  path="/payroll"
+                  element={<ProtectedRoute requiredRole="manager"><Payroll /></ProtectedRoute>}
+                />
+                <Route
+                  path="/reports"
+                  element={<ProtectedRoute requiredRole="manager"><Reports /></ProtectedRoute>}
+                />
+                <Route
+                  path="/clients"
+                  element={<ProtectedRoute requiredRole="manager"><Clients /></ProtectedRoute>}
+                />
+                <Route
+                  path="/raw-report"
+                  element={<ProtectedRoute requiredRole="manager"><RawSlipReport /></ProtectedRoute>}
+                />
+                <Route
+                  path="/admin/services"
+                  element={<ProtectedRoute requiredRole="manager"><Services /></ProtectedRoute>}
+                />
+                <Route
+                  path="/admin/techs"
+                  element={<ProtectedRoute requiredRole="manager"><Techs /></ProtectedRoute>}
+                />
+                <Route
+                  path="/admin/settings"
+                  element={<ProtectedRoute requiredRole="manager"><AdminSettings /></ProtectedRoute>}
+                />
+                <Route
+                  path="/staff-settings"
+                  element={<ProtectedRoute requiredRole="owner"><StaffSettings /></ProtectedRoute>}
+                />
+              </Routes>
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+    </Routes>
+  )
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
+    </BrowserRouter>
+  )
+}

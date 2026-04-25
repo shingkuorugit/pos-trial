@@ -1,0 +1,412 @@
+# CLAUDE.md — Nail Salon POS & Payroll App
+
+## Project Overview
+
+A web-based Point-of-Sale and payroll management app for a nail salon. Replaces paper slips and manual Excel entry. The goal is to eliminate ~1 hour/day of daily close work and ~3 hours/week of payroll calculation.
+
+The app handles:
+- Digital service slip entry (replaces handwritten slips)
+- Automatic daily close reconciliation (cash / credit / debit / gift card)
+- Weekly payroll calculation per nail tech (commission + tips)
+- Admin backend to manage services, pricing, techs, and tax rate
+- Excel/CSV export for records and reporting
+- Client return-visit tracking
+
+---
+
+## Tech Stack
+
+| Layer | Choice | Reason |
+|---|---|---|
+| Frontend | React (Vite) | Fast dev, great mobile-responsive support, easy to extend to React Native later |
+| Backend | Node.js + Express | Simple REST API, easy Excel export with exceljs |
+| Database | PostgreSQL (via Supabase) | Free tier, managed, real-time capable, easy to query for reports |
+| Auth | Supabase Auth | Role-based (owner, manager, nail tech), supports email/password |
+| Excel Export | exceljs | Mature library, formatted exports |
+| Hosting | Vercel (frontend) + Supabase (backend/db) | Free tiers, zero-ops |
+| Styling | Tailwind CSS | Responsive by default, fast to build clean UI |
+
+**Mobile path:** The React frontend is built mobile-responsive from day one. Future upgrade to React Native / Expo shares business logic.
+
+---
+
+## Roles & Permissions
+
+| Role | Capabilities |
+|---|---|
+| **Owner** | Full access: all slips, all reports, payroll, admin backend, daily close, export |
+| **Manager** | All slip entry, daily close, reports — cannot edit admin settings or view payroll $$ |
+| **Nail Tech** | Can only create/view their own slips for the current day |
+
+---
+
+## Core Data Models
+
+### `service_catalog`
+```
+id, name, category, price, is_active
+```
+Example: `{ name: "Gel Manicure", category: "Manicure", price: 45.00, is_active: true }`
+
+### `nail_techs`
+```
+id, name, commission_pct (e.g. 0.45), is_active, user_id (FK to auth)
+```
+
+### `clients`
+```
+id, name, phone (optional), email (optional), visit_count, last_visit_date, notes
+```
+
+### `slips`
+```
+id, date, client_id, created_by (user_id), status (open | closed)
+discount_amount, discount_reason,
+payment_cash, payment_credit, payment_debit, payment_gift_card,
+tax_rate (snapshot at time of slip), subtotal, tax_amount, total,
+is_voided
+```
+
+### `slip_line_items`
+```
+id, slip_id, service_id (FK), tech_id (FK), price_override (nullable),
+commission_base (price before discount), commission_amount
+```
+
+### `slip_tips`
+```
+id, slip_id, tech_id (FK), cash_tip, card_tip
+```
+
+### `daily_close`
+```
+id, date, expected_cash, expected_credit, expected_debit, expected_gift_card,
+actual_cash, actual_credit, actual_debit, actual_gift_card,
+variance_cash, variance_credit, variance_debit, variance_gift_card,
+closed_by (user_id), closed_at, notes
+```
+
+### `payroll_runs`
+```
+id, week_start, week_end, generated_by, generated_at
+```
+
+### `payroll_line_items`
+```
+id, payroll_run_id, tech_id, total_commission, total_tips_cash, total_tips_card,
+total_payout, slip_count
+```
+
+### `settings`
+```
+key, value
+```
+Stores: `tax_rate`, `salon_name`, `currency`
+
+---
+
+## Business Logic Rules
+
+### Commission Calculation
+- Commission is calculated on **service subtotal before tax**
+- Each tech earns commission only on the **services they personally performed**
+- When a discount is applied: commission is calculated on the **original full service price** — the discount reduces owner revenue only, not tech commission
+- Formula: `commission_amount = service_price × tech.commission_pct`
+
+### Tax Calculation
+- Single fixed tax rate (configurable in admin settings)
+- Applied to service subtotal: `tax_amount = subtotal × tax_rate`
+- `total = subtotal + tax_amount`
+- Tips are **not taxed**
+
+### Tips
+- Tracked per tech, per slip (split into cash tip and card tip)
+- Tips go 100% to the tech — not included in commission base
+- Tips are included in weekly payroll payout totals
+
+### Payment Reconciliation
+- A slip can have a **combination** of cash + credit + debit + gift card
+- Constraint: `payment_cash + payment_credit + payment_debit + payment_gift_card = total`
+- Gift cards: tracked as redemption value only (no gift card issuance in-app)
+
+### Daily Close
+- Sums all closed slips for the day
+- Calculates expected totals per payment method
+- Owner/manager enters actual counts
+- App shows variance per method
+- Daily close is locked once submitted; only owner can re-open
+
+### Weekly Payroll
+- Week runs Monday–Sunday (configurable)
+- For each tech: `payout = Σ(commission_amounts) + Σ(cash_tips) + Σ(card_tips)`
+- Commission pulls from all `slip_line_items` where `tech_id = X` within the week range
+- Tips pull from `slip_tips` for the same period
+- Payroll is exportable as Excel with one row per tech + breakdown columns
+
+---
+
+## App Structure / Pages
+
+### Nail Tech View
+- **New Slip** — primary action
+  - Search/select or create client
+  - Add services: pick tech (defaults to logged-in tech), pick service from catalog, price auto-fills (editable for overrides)
+  - Multiple techs can be added to same slip (each line item = service + tech)
+  - Add tip: cash tip and card tip fields per tech on the slip
+  - Apply discount: dollar amount + reason field
+  - Payment section: cash / credit / debit / gift card fields, running total shown
+  - Submit → slip is saved and appears in today's list
+- **My Slips Today** — read-only list of their own slips
+
+### Manager / Owner View
+- **Today's Slips** — full list, can open/edit any slip before close
+- **New Slip** (same form as above, can assign any tech)
+- **Daily Close** — reconciliation screen
+- **Reports** — date range reports
+- **Payroll** — weekly payroll generation (owner only)
+- **Admin Settings** (owner only)
+
+### Admin Backend (Owner only)
+- **Services** — add/edit/deactivate services; set name, category, price
+- **Nail Techs** — add/edit/deactivate techs; set name, commission %
+- **Tax Rate** — single field, e.g. `13%`
+- **Users** — assign login emails to tech profiles, set roles
+
+---
+
+## Slip Entry Form — Detailed UX
+
+```
+CLIENT
+[ Search by name or phone ] [ + New Client ]
+
+SERVICES
+[ + Add Service Line ]
+  Each line: [Tech ▼] [Service ▼] [$Price]  [🗑]
+
+TIPS (per tech, auto-grouped from service lines)
+  Tech A: Cash Tip [$___] Card Tip [$___]
+  Tech B: Cash Tip [$___] Card Tip [$___]
+
+DISCOUNT
+  [ $Amount ] [ Reason ]
+
+SUMMARY
+  Subtotal:       $___
+  Discount:      -$___
+  Tax (13%):      $___
+  Total:          $___
+  Tips Total:     $___
+  Grand Total:    $___
+
+PAYMENT
+  Cash:       [$___]
+  Credit:     [$___]
+  Debit:      [$___]
+  Gift Card:  [$___]
+  Remaining:  $___   ← must reach $0 to submit
+
+[ Save Slip ]
+```
+
+---
+
+## Daily Close Screen
+
+```
+DATE: [Today's Date]
+
+               EXPECTED    ACTUAL     VARIANCE
+Cash           $___        $___       $___
+Credit         $___        $___       $___
+Debit          $___        $___       $___
+Gift Card      $___        $___       $___
+─────────────────────────────────────────────
+Total          $___        $___       $___
+
+Slip Count: ##   Total Revenue: $___   Total Tips: $___
+
+Notes: [___________________________]
+
+[ Submit Daily Close ]   [ Export to Excel ]
+```
+
+- Expected values are auto-calculated and locked
+- Actual values are entered by staff
+- Variance highlights in red if non-zero
+
+**Envelope Summary** (printable / exportable):
+```
+Date: ___
+Total Sales: $___
+Cash in Envelope: $___
+Credit Receipts: $___
+Debit Receipts: $___
+Gift Card Redeemed: $___
+Closed by: ___
+```
+
+---
+
+## Payroll Screen
+
+```
+WEEK: [Mon Apr 14] to [Sun Apr 20]  [ Generate Payroll ]
+
+TECH NAME    SLIPS   COMMISSION   CASH TIPS   CARD TIPS   TOTAL PAYOUT
+Tech A         12     $540.00      $80.00      $45.00       $665.00
+Tech B          9     $405.00      $60.00      $30.00       $495.00
+─────────────────────────────────────────────────────────────────────
+TOTAL          21     $945.00     $140.00      $75.00      $1,160.00
+
+[ Export to Excel ]
+```
+
+Clicking a tech row expands to show slip-by-slip breakdown.
+
+---
+
+## Excel Export Formats
+
+### Daily Export (`daily_close_YYYY-MM-DD.xlsx`)
+Sheets:
+1. **Summary** — totals by payment method, variance
+2. **Slip Detail** — one row per slip: Client, Techs, Services, Subtotal, Discount, Tax, Total, Cash, Credit, Debit, Gift Card, Tips
+3. **Tech Summary** — per tech: service revenue, commission earned, tips
+
+### Payroll Export (`payroll_week_YYYY-MM-DD.xlsx`)
+Sheets:
+1. **Payroll Summary** — one row per tech with all columns
+2. **Detail by Tech** — separate section per tech, slip-by-slip
+
+---
+
+## Remaining Questions for Owner (to finalize before build)
+
+These 30 questions came out of the scoping process. Answers will refine the spec:
+
+**Payment & Pricing**
+1. What is the current tax rate? (e.g. Ontario HST = 13%)
+2. Are all services taxable, or are some tax-exempt?
+3. Can a nail tech override the service price on a slip, or is the catalog price always enforced?
+4. Are there membership or loyalty discounts that repeat automatically, or are all discounts manual?
+5. What currency? (CAD assumed)
+
+**Gift Cards**
+6. Are gift card balances tracked anywhere, or just the redemption dollar amount recorded per slip?
+7. Can a gift card cover only part of the bill (combined with cash/credit)?
+
+**Techs & Commission**
+8. Do commission percentages ever change mid-week, or only at the start of a new period?
+9. Are there any techs paid a flat hourly rate instead of commission?
+10. If a tech is removed/deactivated, should their historical slips and payroll still be visible?
+
+**Slips & Workflow**
+11. Can a slip be edited after it's been submitted but before daily close? By whom?
+12. Can a slip be voided? What happens to the revenue and commission?
+13. Is there a situation where a service is performed but no client name is recorded (e.g. walk-in who doesn't give a name)?
+14. Are there "add-on" services that are always attached to a main service (e.g. nail art add-on to gel manicure)?
+15. Do you need a "notes" field on the slip for special instructions or observations?
+
+**Daily Close**
+16. What time does the business day typically end? Should slips created after midnight count toward the previous day?
+17. If the daily close has a cash variance, is there a workflow for investigating or correcting it?
+18. Does the owner want to receive an automated email or summary at end of day?
+
+**Payroll**
+19. Does payroll week always run Monday–Sunday, or does it follow a different schedule?
+20. Are there any deductions from payroll (e.g. product fees, station rental)?
+21. Are card tips paid out in cash by the owner, or via e-transfer/check?
+22. Do techs see their own payroll summary in the app, or is that owner-only?
+
+**Client Tracking**
+23. What client info is collected beyond name? (phone, email, birthday?)
+24. Should the app show the tech a client's visit history when creating a slip?
+25. Is there a "VIP" or tier system for repeat clients that affects pricing?
+
+**Reporting**
+26. Beyond daily close and payroll, what other reports does the owner look at? (e.g. top services by revenue, busiest days, revenue per tech over time)
+27. How far back does historical data need to go? Is there existing Excel data to import?
+
+**Access & Security**
+28. Should nail techs be able to see each other's tips or commission rates?
+29. Does the owner want a PIN-based quick login for the shared in-salon device, in addition to full login?
+30. Should the app work offline (e.g. if salon WiFi goes down) and sync when back online?
+
+---
+
+## Development Phases
+
+### Phase 1 — Core POS
+- Auth + roles
+- Admin backend (services, techs, tax rate)
+- Slip entry form
+- Today's slip list
+
+### Phase 2 — Daily Close
+- Daily close reconciliation screen
+- Excel export (daily)
+- Envelope summary printable view
+
+### Phase 3 — Payroll
+- Weekly payroll generation
+- Payroll Excel export
+- Tech payroll detail view
+
+### Phase 4 — Clients & Reports
+- Client database + visit tracking
+- Date range reports
+- Dashboard with key metrics
+
+### Phase 5 — Polish
+- Mobile-responsive refinement
+- Offline support (if needed)
+- React Native port (future)
+
+---
+
+## File Structure (suggested)
+
+```
+nail-salon-app/
+├── client/                    # React + Vite frontend
+│   ├── src/
+│   │   ├── pages/
+│   │   │   ├── SlipForm.jsx
+│   │   │   ├── SlipList.jsx
+│   │   │   ├── DailyClose.jsx
+│   │   │   ├── Payroll.jsx
+│   │   │   ├── Clients.jsx
+│   │   │   ├── Reports.jsx
+│   │   │   └── admin/
+│   │   │       ├── Services.jsx
+│   │   │       ├── Techs.jsx
+│   │   │       └── Settings.jsx
+│   │   ├── components/
+│   │   ├── hooks/
+│   │   ├── utils/
+│   │   │   └── calculations.js   # commission, tax, totals logic
+│   │   └── lib/
+│   │       └── supabase.js
+├── server/                    # Express API (if not using Supabase edge functions)
+│   ├── routes/
+│   ├── services/
+│   │   ├── slipService.js
+│   │   ├── payrollService.js
+│   │   └── exportService.js   # exceljs
+│   └── index.js
+├── supabase/
+│   ├── migrations/
+│   └── seed.sql
+└── CLAUDE.md
+```
+
+---
+
+## Key Constraints & Non-Goals
+
+- **No appointment booking** — scheduling handled separately
+- **No gift card issuance** — only redemption tracking
+- **No inventory management**
+- **No customer-facing interface** — internal staff tool only
+- **No payment processing** — app records how payment was made, does not process cards

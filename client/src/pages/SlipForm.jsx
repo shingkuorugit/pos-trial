@@ -1,0 +1,472 @@
+import { useState, useMemo, useEffect } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { db } from '../lib/db.js'
+import { useAuth } from '../context/AuthContext'
+import {
+  calcSubtotal, calcDiscount, calcTax, calcTotal,
+  calcTipsTotal, calcGrandTotal, calcPaymentTotal, calcCommission, calcSurcharge, fmt
+} from '../utils/calculations.js'
+import { Plus, Trash2, Save, AlertCircle } from 'lucide-react'
+
+function uid() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+}
+
+function localToday() {
+  const d = new Date()
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+}
+
+function buildLineFromSlip(li) {
+  return {
+    _id: li.id,
+    techId: li.techId,
+    serviceId: li.serviceId,
+    price: String(li.price),
+    _lockedCommPct: li.techCommissionPct,
+  }
+}
+
+export default function SlipForm() {
+  const { id } = useParams()
+  const isEdit = Boolean(id)
+  const { user, role, techId: userTechId } = useAuth()
+  const navigate = useNavigate()
+  const TODAY = localToday()
+
+  // ── Data loading ──────────────────────────────────────────────────────────
+  const [techs,    setTechs]    = useState([])
+  const [services, setServices] = useState([])
+  const [settings, setSettings] = useState({ tax_rate: 0.13 })
+  const [loading,  setLoading]  = useState(true)
+
+  // ── Form state ────────────────────────────────────────────────────────────
+  const [selectedClient, setSelectedClient] = useState(null)
+  const [clientSearch,   setClientSearch]   = useState('')
+  const [newClientName,  setNewClientName]  = useState('')
+  const [showNewClient,  setShowNewClient]  = useState(false)
+  const [lineItems,      setLineItems]      = useState([])
+  const [tips,           setTips]           = useState({})
+  const [discount,       setDiscount]       = useState({ amount: '', reason: '' })
+  const [payment,        setPayment]        = useState({ cash: '', credit: '', debit: '', gift_card: '' })
+  const [notes,          setNotes]          = useState('')
+  const [error,          setError]          = useState('')
+
+  useEffect(() => {
+    async function load() {
+      const [ts, svcs, st, existingSlip] = await Promise.all([
+        db.getTechs(),
+        db.getServices(),
+        db.getSettings(),
+        isEdit ? db.getSlip(id) : Promise.resolve(null),
+      ])
+
+      const activeTechs    = ts.filter(t => t.is_active)
+      const activeServices = svcs.filter(s => s.is_active)
+
+      setTechs(activeTechs)
+      setServices(activeServices)
+      setSettings(st)
+
+      if (existingSlip) {
+        setSelectedClient({ id: existingSlip.clientId, name: existingSlip.clientName })
+        setLineItems(existingSlip.line_items?.map(buildLineFromSlip) ?? [])
+        const tipMap = {}
+        existingSlip.tips?.forEach(t => {
+          tipMap[t.techId] = { cash: String(t.cash_tip || ''), card: String(t.card_tip || '') }
+        })
+        setTips(tipMap)
+        setDiscount({
+          amount: existingSlip.discount_amount ? String(existingSlip.discount_amount) : '',
+          reason: existingSlip.discount_reason ?? '',
+        })
+        setPayment({
+          cash:      String(existingSlip.payment_cash      || ''),
+          credit:    String(existingSlip.payment_credit    || ''),
+          debit:     String(existingSlip.payment_debit     || ''),
+          gift_card: String(existingSlip.payment_gift_card || ''),
+        })
+        setNotes(existingSlip.notes ?? '')
+      } else {
+        const defaultTechId = role === 'tech' && userTechId ? userTechId : ''
+        setLineItems([{ _id: uid(), techId: defaultTechId, serviceId: '', price: '' }])
+      }
+
+      setLoading(false)
+    }
+    load()
+  }, [id, isEdit, role, userTechId])
+
+  // ── Client search ─────────────────────────────────────────────────────────
+  const [allClients, setAllClients] = useState([])
+  useEffect(() => { db.getClients().then(setAllClients) }, [])
+
+  const clientResults = useMemo(() => {
+    if (!clientSearch.trim()) return []
+    const q = clientSearch.toLowerCase()
+    return allClients.filter(c =>
+      c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
+    ).slice(0, 8)
+  }, [clientSearch, allClients])
+
+  // ── Line items ────────────────────────────────────────────────────────────
+  function addLine() {
+    const defaultTechId = role === 'tech' && userTechId ? userTechId : ''
+    setLineItems(prev => [...prev, { _id: uid(), techId: defaultTechId, serviceId: '', price: '' }])
+  }
+  function removeLine(lid) { setLineItems(prev => prev.filter(l => l._id !== lid)) }
+  function updateLine(lid, field, value) {
+    setLineItems(prev => prev.map(l => {
+      if (l._id !== lid) return l
+      if (field === 'serviceId') {
+        const svc = services.find(s => s.id === value)
+        return { ...l, serviceId: value, price: svc ? String(svc.price) : '' }
+      }
+      if (field === 'techId') {
+        return { ...l, techId: value, _lockedCommPct: undefined }
+      }
+      return { ...l, [field]: value }
+    }))
+  }
+
+  // ── Tips ──────────────────────────────────────────────────────────────────
+  const uniqueTechIds = [...new Set(lineItems.map(l => l.techId).filter(Boolean))]
+
+  function updateTip(techId, field, value) {
+    setTips(prev => ({ ...prev, [techId]: { ...(prev[techId] || {}), [field]: value } }))
+  }
+
+  // ── Calculations ──────────────────────────────────────────────────────────
+  const taxRate      = settings.tax_rate ?? 0.13
+  const subtotal     = calcSubtotal(lineItems.map(l => ({ price: l.price })))
+  const discountAmt  = calcDiscount(discount.amount)
+  const taxAmt       = calcTax(subtotal, discountAmt, taxRate)
+  const serviceTotal = calcTotal(subtotal, discountAmt, taxAmt)
+  const surchargeAmt = calcSurcharge(settings, serviceTotal, payment.credit, payment.debit, payment.cash)
+  const total        = parseFloat((serviceTotal + surchargeAmt).toFixed(2))
+  const tipsTotal    = calcTipsTotal(tips)
+  const grandTotal   = calcGrandTotal(total, tipsTotal)
+  const paymentTotal = calcPaymentTotal(payment)
+  const remaining    = parseFloat((grandTotal - paymentTotal).toFixed(2))
+
+  // ── Submit ────────────────────────────────────────────────────────────────
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setError('')
+
+    if (lineItems.filter(l => l.techId && l.serviceId).length === 0) {
+      setError('Add at least one service line')
+      return
+    }
+    if (remaining !== 0) {
+      setError(`Payment is ${remaining > 0 ? fmt(remaining) + ' short' : fmt(Math.abs(remaining)) + ' over'}`)
+      return
+    }
+
+    let clientId   = selectedClient?.id   ?? null
+    let clientName = selectedClient?.name ?? 'Walk-in'
+
+    if (!clientId && newClientName.trim()) {
+      const newClient = await db.addClient({ name: newClientName.trim(), phone: '', email: '', notes: '' })
+      clientId   = newClient.id
+      clientName = newClient.name
+    }
+
+    const builtLines = lineItems
+      .filter(l => l.techId && l.serviceId)
+      .map(l => {
+        const tech     = techs.find(t => t.id === l.techId)
+        const svc      = services.find(s => s.id === l.serviceId)
+        const origPrice = svc?.price ?? parseFloat(l.price) ?? 0
+        const commPct  = l._lockedCommPct !== undefined ? l._lockedCommPct : (tech?.commission_pct ?? 0)
+        return {
+          id:               l._id,
+          techId:           l.techId,
+          techName:         tech?.name ?? '',
+          techCommissionPct: commPct,
+          serviceId:        l.serviceId,
+          serviceName:      svc?.name ?? '',
+          serviceCategory:  svc?.category ?? '',
+          price:            parseFloat(l.price) || 0,
+          commission_base:  origPrice,
+          commission_amount: calcCommission(origPrice, commPct),
+        }
+      })
+
+    const builtTips = uniqueTechIds.map(techId => {
+      const tech = techs.find(t => t.id === techId)
+      const t    = tips[techId] || {}
+      return {
+        id:       uid(),
+        techId,
+        techName: tech?.name ?? '',
+        cash_tip: parseFloat(t.cash) || 0,
+        card_tip: parseFloat(t.card) || 0,
+      }
+    }).filter(t => t.cash_tip > 0 || t.card_tip > 0)
+
+    const slipData = {
+      date:              TODAY,
+      clientId,
+      clientName,
+      created_by:        user.id,
+      status:            'open',
+      is_voided:         false,
+      discount_amount:   discountAmt,
+      discount_reason:   discount.reason || null,
+      payment_cash:      parseFloat(payment.cash)      || 0,
+      payment_credit:    parseFloat(payment.credit)    || 0,
+      payment_debit:     parseFloat(payment.debit)     || 0,
+      payment_gift_card: parseFloat(payment.gift_card) || 0,
+      tax_rate:          taxRate,
+      subtotal,
+      tax_amount:        taxAmt,
+      surcharge_amount:  surchargeAmt,
+      total,
+      notes:             notes || null,
+      line_items:        builtLines,
+      tips:              builtTips,
+    }
+
+    let savedId
+    if (isEdit) {
+      await db.updateSlip(id, slipData)
+      savedId = id
+    } else {
+      const saved = await db.addSlip(slipData)
+      savedId = saved.id
+      if (clientId) await db.incrementVisit(clientId)
+    }
+
+    navigate(`/slips/${savedId}`)
+  }
+
+  if (loading) {
+    return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
+  }
+
+  return (
+    <div className="max-w-2xl mx-auto">
+      <h1 className="text-2xl font-bold text-gray-900 mb-6">{isEdit ? 'Edit Slip' : 'New Slip'}</h1>
+
+      <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+
+        {/* ── Client ── */}
+        <section className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Client</h2>
+          {selectedClient ? (
+            <div className="flex items-center justify-between p-3 bg-pink-50 rounded-lg">
+              <p className="font-medium text-gray-900">{selectedClient.name}</p>
+              <button type="button" onClick={() => setSelectedClient(null)} className="text-xs text-pink-600 hover:underline">Change</button>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder="Search by name or phone…"
+                  value={clientSearch}
+                  onChange={e => setClientSearch(e.target.value)}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                />
+                {clientResults.length > 0 && (
+                  <div className="absolute z-10 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden">
+                    {clientResults.map(c => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 flex justify-between"
+                        onClick={() => { setSelectedClient({ id: c.id, name: c.name }); setClientSearch('') }}
+                      >
+                        <span className="font-medium">{c.name}</span>
+                        {c.phone && <span className="text-gray-400">{c.phone}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-3 text-xs">
+                <button type="button" onClick={() => setShowNewClient(o => !o)} className="text-pink-600 hover:underline">+ New Client</button>
+                <span className="text-gray-300">|</span>
+                <button type="button" onClick={() => { setSelectedClient({ id: null, name: 'Walk-in' }); setClientSearch('') }} className="text-gray-500 hover:underline">Walk-in</button>
+              </div>
+              {showNewClient && (
+                <input
+                  type="text"
+                  placeholder="New client name"
+                  value={newClientName}
+                  onChange={e => setNewClientName(e.target.value)}
+                  className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                />
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* ── Services ── */}
+        <section className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Services</h2>
+          <div className="flex flex-col gap-3">
+            {lineItems.map(line => (
+              <div key={line._id} className="flex gap-2 items-start">
+                <div className="flex-1 grid grid-cols-2 gap-2">
+                  <select
+                    value={line.techId}
+                    onChange={e => updateLine(line._id, 'techId', e.target.value)}
+                    className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                  >
+                    <option value="">Tech…</option>
+                    {techs.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                  <select
+                    value={line.serviceId}
+                    onChange={e => updateLine(line._id, 'serviceId', e.target.value)}
+                    className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                  >
+                    <option value="">Service…</option>
+                    {services.map(s => <option key={s.id} value={s.id}>{s.name} — {fmt(s.price)}</option>)}
+                  </select>
+                  <div className="col-span-2">
+                    <input
+                      type="number" step="0.01" min="0" placeholder="Price ($)"
+                      value={line.price}
+                      onChange={e => updateLine(line._id, 'price', e.target.value)}
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                    />
+                  </div>
+                </div>
+                {lineItems.length > 1 && (
+                  <button type="button" onClick={() => removeLine(line._id)} className="mt-0.5 p-2 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50">
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+            ))}
+            <button type="button" onClick={addLine} className="flex items-center gap-1.5 text-sm text-pink-600 hover:text-pink-800 mt-1">
+              <Plus size={15} /> Add Service Line
+            </button>
+          </div>
+        </section>
+
+        {/* ── Tips ── */}
+        {uniqueTechIds.length > 0 && (
+          <section className="bg-white rounded-xl border border-gray-200 p-5">
+            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Tips</h2>
+            <div className="flex flex-col gap-3">
+              {uniqueTechIds.map(techId => {
+                const tech = techs.find(t => t.id === techId)
+                const tip  = tips[techId] || { cash: '', card: '' }
+                return (
+                  <div key={techId} className="flex items-center gap-3">
+                    <span className="text-sm font-medium text-gray-700 w-20 shrink-0">{tech?.name}</span>
+                    <input type="number" step="0.01" min="0" placeholder="Cash tip"
+                      value={tip.cash}
+                      onChange={e => updateTip(techId, 'cash', e.target.value)}
+                      className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                    />
+                    <input type="number" step="0.01" min="0" placeholder="Card tip"
+                      value={tip.card}
+                      onChange={e => updateTip(techId, 'card', e.target.value)}
+                      className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* ── Discount ── */}
+        <section className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Discount</h2>
+          <div className="flex gap-3">
+            <input type="number" step="0.01" min="0" placeholder="Amount ($)"
+              value={discount.amount}
+              onChange={e => setDiscount(d => ({ ...d, amount: e.target.value }))}
+              className="w-32 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+            />
+            <input type="text" placeholder="Reason"
+              value={discount.reason}
+              onChange={e => setDiscount(d => ({ ...d, reason: e.target.value }))}
+              className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+            />
+          </div>
+        </section>
+
+        {/* ── Summary ── */}
+        <section className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Summary</h2>
+          <div className="flex flex-col gap-1.5 text-sm">
+            {[
+              ['Subtotal', fmt(subtotal), ''],
+              discountAmt > 0 ? ['Discount', `-${fmt(discountAmt)}`, 'text-green-700'] : null,
+              [`Tax (${(taxRate * 100).toFixed(0)}%)`, fmt(taxAmt), ''],
+              surchargeAmt > 0 ? [
+                settings.surcharge_type === 'card_surcharge' ? 'Card Surcharge' : 'Cash Discount',
+                `+${fmt(surchargeAmt)}`, 'text-orange-600',
+              ] : null,
+              surchargeAmt < 0 ? ['Cash Discount', fmt(surchargeAmt), 'text-green-700'] : null,
+              tipsTotal > 0 ? ['Tips Total', fmt(tipsTotal), ''] : null,
+            ].filter(Boolean).map(([label, value, cls]) => (
+              <div key={label} className={`flex justify-between ${cls}`}>
+                <span className="text-gray-500">{label}</span>
+                <span>{value}</span>
+              </div>
+            ))}
+            <div className="flex justify-between font-bold text-pink-700 text-base border-t border-gray-100 pt-2 mt-1">
+              <span>Grand Total</span>
+              <span>{fmt(grandTotal)}</span>
+            </div>
+          </div>
+        </section>
+
+        {/* ── Payment ── */}
+        <section className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Payment</h2>
+          <div className="grid grid-cols-2 gap-3 mb-3">
+            {[['cash', 'Cash'], ['credit', 'Credit'], ['debit', 'Debit'], ['gift_card', 'Gift Card']].map(([key, label]) => (
+              <div key={key}>
+                <label className="block text-xs text-gray-500 mb-1">{label}</label>
+                <input
+                  type="number" step="0.01" min="0" placeholder="0.00"
+                  value={payment[key]}
+                  onChange={e => setPayment(p => ({ ...p, [key]: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                />
+              </div>
+            ))}
+          </div>
+          <div className={`flex justify-between text-sm font-semibold p-3 rounded-lg ${remaining === 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+            <span>Remaining</span>
+            <span>{fmt(remaining)}</span>
+          </div>
+        </section>
+
+        {/* ── Notes ── */}
+        <section className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Notes</h2>
+          <textarea rows={2} placeholder="Optional notes…"
+            value={notes}
+            onChange={e => setNotes(e.target.value)}
+            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 resize-none"
+          />
+        </section>
+
+        {error && (
+          <div className="flex items-center gap-2 p-3 bg-red-50 text-red-700 rounded-lg text-sm">
+            <AlertCircle size={16} /> {error}
+          </div>
+        )}
+
+        <div className="flex gap-3 pb-6">
+          <button type="button" onClick={() => navigate(-1)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2.5 text-sm font-medium hover:bg-gray-50">
+            Cancel
+          </button>
+          <button type="submit" className="flex-1 flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-pink-700">
+            <Save size={16} /> Save Slip
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}

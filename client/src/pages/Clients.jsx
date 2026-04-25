@@ -1,0 +1,286 @@
+import { useState, useEffect, useMemo } from 'react'
+import { db } from '../lib/db.js'
+import { fmt } from '../utils/calculations.js'
+import { Search, UserPlus, X, ChevronDown, ChevronUp } from 'lucide-react'
+
+function formatDate(dateStr) {
+  if (!dateStr) return ''
+  const d = new Date(dateStr + 'T00:00:00')
+  return d.toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+function VisitDetail({ clientId, date }) {
+  const [slips, setSlips] = useState([])
+
+  useEffect(() => {
+    db.getSlipsByClientAndDate(clientId, date).then(setSlips)
+  }, [clientId, date])
+
+  if (slips.length === 0) {
+    return <p className="text-xs text-gray-400 py-1">No slip record found for this date.</p>
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {slips.map(slip => (
+        <div key={slip.id}>
+          {slip.line_items?.map(li => (
+            <div key={li.id} className="flex items-center justify-between text-xs py-0.5">
+              <span className="text-gray-700">
+                {li.serviceName}
+                <span className="text-gray-400 ml-1.5">· {li.techName}</span>
+              </span>
+              <span className="text-gray-600 shrink-0 ml-3">{fmt(li.price)}</span>
+            </div>
+          ))}
+          {slip.discount_amount > 0 && (
+            <div className="flex justify-between text-xs text-green-700 mt-0.5">
+              <span>Discount ({slip.discount_reason || ''})</span>
+              <span>-{fmt(slip.discount_amount)}</span>
+            </div>
+          )}
+          <div className="flex justify-between text-xs font-semibold text-gray-800 border-t border-pink-100 mt-1.5 pt-1.5">
+            <span>Total</span>
+            <span>{fmt(slip.total)}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ClientDetail({ client, onClose }) {
+  const [expandedDate, setExpandedDate] = useState(null)
+
+  const visitDates = client.visit_dates ?? (client.last_visit_date ? [client.last_visit_date] : [])
+
+  function toggleDate(date) {
+    setExpandedDate(prev => prev === date ? null : date)
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/30 z-40 flex items-end md:items-center justify-center p-4" onClick={onClose}>
+      <div
+        className="bg-white rounded-2xl w-full max-w-md max-h-[85vh] flex flex-col"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between p-6 pb-4 shrink-0">
+          <div>
+            <h2 className="text-xl font-bold text-gray-900">{client.name}</h2>
+            <p className="text-sm text-gray-500 mt-0.5">{client.visit_count || 0} total visits</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 hover:bg-gray-100 rounded-lg shrink-0">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="overflow-y-auto px-6 pb-6 flex flex-col gap-5">
+          <div className="flex flex-col gap-1.5 text-sm">
+            {client.phone && (
+              <div className="flex gap-3">
+                <span className="text-gray-400 w-14 shrink-0">Phone</span>
+                <span className="text-gray-800">{client.phone}</span>
+              </div>
+            )}
+            {client.email && (
+              <div className="flex gap-3">
+                <span className="text-gray-400 w-14 shrink-0">Email</span>
+                <span className="text-gray-800">{client.email}</span>
+              </div>
+            )}
+            {client.notes && (
+              <div className="flex gap-3">
+                <span className="text-gray-400 w-14 shrink-0">Notes</span>
+                <span className="text-gray-700 italic">{client.notes}</span>
+              </div>
+            )}
+          </div>
+
+          {visitDates.length > 0 && (
+            <div>
+              <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
+                Recent Visits
+              </h3>
+              <div className="flex flex-col gap-1">
+                {visitDates.map(date => {
+                  const isOpen = expandedDate === date
+                  return (
+                    <div key={date} className="rounded-lg border border-gray-200 overflow-hidden">
+                      <button
+                        className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-gray-50 text-left"
+                        onClick={() => toggleDate(date)}
+                      >
+                        <span className="text-sm font-medium text-gray-800">{formatDate(date)}</span>
+                        {isOpen
+                          ? <ChevronUp size={15} className="text-gray-400 shrink-0" />
+                          : <ChevronDown size={15} className="text-gray-400 shrink-0" />
+                        }
+                      </button>
+                      {isOpen && (
+                        <div className="px-4 pb-3 pt-1 border-t border-gray-100 bg-pink-50/40">
+                          <VisitDetail clientId={client.id} date={date} />
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {visitDates.length === 0 && (
+            <p className="text-sm text-gray-400 text-center py-2">No visit history recorded.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default function Clients() {
+  const [clients, setClients] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [search, setSearch] = useState('')
+  const [showAdd, setShowAdd] = useState(false)
+  const [form, setForm] = useState({ name: '', phone: '', email: '', notes: '' })
+  const [selected, setSelected] = useState(null)
+
+  useEffect(() => {
+    db.getClients().then(data => {
+      setClients(data)
+      setLoading(false)
+    })
+  }, [])
+
+  async function refresh() {
+    const data = await db.getClients()
+    setClients(data)
+  }
+
+  async function handleAdd(e) {
+    e.preventDefault()
+    await db.addClient({ ...form })
+    setForm({ name: '', phone: '', email: '', notes: '' })
+    setShowAdd(false)
+    await refresh()
+  }
+
+  const filtered = useMemo(() => {
+    const base = [...clients].sort((a, b) => a.name.localeCompare(b.name))
+    if (!search.trim()) return base
+    const q = search.toLowerCase()
+    return base.filter(c =>
+      c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
+    )
+  }, [clients, search])
+
+  if (loading) {
+    return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
+  }
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Clients</h1>
+          <p className="text-sm text-gray-500 mt-0.5">{clients.length} total</p>
+        </div>
+        <button
+          onClick={() => setShowAdd(o => !o)}
+          className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700"
+        >
+          <UserPlus size={16} /> Add Client
+        </button>
+      </div>
+
+      {showAdd && (
+        <form onSubmit={handleAdd} className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
+          <h2 className="font-semibold text-gray-800 mb-4">New Client</h2>
+          <div className="grid grid-cols-2 gap-3 mb-4">
+            <div className="col-span-2">
+              <label className="block text-xs font-medium text-gray-600 mb-1">Name *</label>
+              <input
+                required
+                value={form.name}
+                onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Phone</label>
+              <input
+                value={form.phone}
+                onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Email</label>
+              <input
+                type="email"
+                value={form.email}
+                onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="block text-xs font-medium text-gray-600 mb-1">Notes</label>
+              <input
+                value={form.notes}
+                onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setShowAdd(false)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
+            <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700">Add Client</button>
+          </div>
+        </form>
+      )}
+
+      <div className="relative mb-4">
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+        <input
+          type="text"
+          placeholder="Search by name or phone…"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          className="w-full pl-9 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+        />
+      </div>
+
+      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+        {filtered.length === 0 ? (
+          <p className="text-center py-12 text-gray-500">No clients found</p>
+        ) : (
+          filtered.map(client => {
+            const recentDates = (client.visit_dates ?? []).slice(0, 3)
+            return (
+              <button
+                key={client.id}
+                onClick={() => setSelected(client)}
+                className="w-full flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 text-left"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-gray-900">{client.name}</p>
+                  <p className="text-xs text-gray-500 truncate">
+                    {[client.phone, client.email].filter(Boolean).join(' · ') || 'No contact info'}
+                  </p>
+                </div>
+                <div className="text-right shrink-0 ml-4">
+                  <p className="text-sm font-medium text-gray-700">{client.visit_count || 0} visits</p>
+                  {recentDates[0] && (
+                    <p className="text-xs text-gray-400">Last: {formatDate(recentDates[0])}</p>
+                  )}
+                </div>
+              </button>
+            )
+          })
+        )}
+      </div>
+
+      {selected && <ClientDetail client={selected} onClose={() => setSelected(null)} />}
+    </div>
+  )
+}

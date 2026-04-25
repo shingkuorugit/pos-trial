@@ -1,0 +1,175 @@
+import { useState, useEffect } from 'react'
+import { useParams, useNavigate, Link } from 'react-router-dom'
+import { db } from '../lib/db.js'
+import { useAuth } from '../context/AuthContext'
+import { fmt } from '../utils/calculations.js'
+import { Edit2, AlertTriangle, ArrowLeft } from 'lucide-react'
+
+export default function SlipDetail() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const { role } = useAuth()
+  const isManager = role === 'manager' || role === 'owner'
+
+  const [slip,    setSlip]    = useState(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    db.getSlip(id).then(data => {
+      setSlip(data)
+      setLoading(false)
+    })
+  }, [id])
+
+  async function handleVoid() {
+    if (!confirm('Void this slip? This cannot be undone.')) return
+    await db.updateSlip(id, { is_voided: true })
+    setSlip(await db.getSlip(id))
+  }
+
+  if (loading) {
+    return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
+  }
+
+  if (!slip) {
+    return (
+      <div className="text-center py-16">
+        <p className="text-gray-500 mb-4">Slip not found.</p>
+        <Link to="/slips" className="text-pink-600 text-sm hover:underline">Back to slips</Link>
+      </div>
+    )
+  }
+
+  // Group line items by tech
+  const byTech = {}
+  slip.line_items?.forEach(li => {
+    if (!byTech[li.techId]) byTech[li.techId] = { name: li.techName, pct: li.techCommissionPct, items: [], commission: 0 }
+    byTech[li.techId].items.push(li)
+    byTech[li.techId].commission += li.commission_amount || 0
+  })
+
+  const tipsTotal = slip.tips?.reduce((s, t) => s + (t.cash_tip || 0) + (t.card_tip || 0), 0) || 0
+
+  return (
+    <div className="max-w-2xl mx-auto">
+      <div className="flex items-center gap-3 mb-6">
+        <button onClick={() => navigate('/slips')} className="p-2 hover:bg-gray-100 rounded-lg">
+          <ArrowLeft size={18} />
+        </button>
+        <div className="flex-1 min-w-0">
+          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2 flex-wrap">
+            {slip.clientName || 'Walk-in'}
+            {slip.is_voided && (
+              <span className="text-sm font-normal bg-red-100 text-red-700 px-2 py-0.5 rounded-full">Voided</span>
+            )}
+          </h1>
+          <p className="text-sm text-gray-500">{slip.date}</p>
+        </div>
+        {!slip.is_voided && isManager && (
+          <div className="flex gap-2 shrink-0">
+            <Link
+              to={`/slips/${id}/edit`}
+              className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-1.5 rounded-lg text-sm hover:bg-gray-50"
+            >
+              <Edit2 size={14} /> Edit
+            </Link>
+            <button
+              onClick={handleVoid}
+              className="flex items-center gap-1.5 border border-red-300 text-red-700 px-3 py-1.5 rounded-lg text-sm hover:bg-red-50"
+            >
+              <AlertTriangle size={14} /> Void
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-5">
+        {Object.entries(byTech).map(([techId, data]) => (
+          <div key={techId} className="bg-white rounded-xl border border-gray-200 p-5">
+            <h2 className="font-semibold text-gray-800 mb-3">{data.name}</h2>
+            <div className="flex flex-col gap-2 mb-3">
+              {data.items.map(li => (
+                <div key={li.id} className="flex justify-between text-sm">
+                  <span className="text-gray-700">{li.serviceName}</span>
+                  <span className="text-gray-900">{fmt(li.price)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-gray-100 pt-2 flex justify-between text-xs text-gray-500">
+              <span>Commission ({(data.pct * 100).toFixed(0)}%)</span>
+              <span>{fmt(data.commission)}</span>
+            </div>
+          </div>
+        ))}
+
+        {slip.tips?.length > 0 && (
+          <div className="bg-white rounded-xl border border-gray-200 p-5">
+            <h2 className="font-semibold text-gray-800 mb-3">Tips</h2>
+            {slip.tips.map(t => (
+              <div key={t.id} className="flex justify-between text-sm mb-1.5">
+                <span className="text-gray-700">{t.techName}</span>
+                <span className="text-gray-600">
+                  {t.cash_tip > 0 && `Cash ${fmt(t.cash_tip)}`}
+                  {t.cash_tip > 0 && t.card_tip > 0 && ' · '}
+                  {t.card_tip > 0 && `Card ${fmt(t.card_tip)}`}
+                </span>
+              </div>
+            ))}
+            <div className="border-t border-gray-100 mt-2 pt-2 flex justify-between text-sm font-medium">
+              <span>Tips Total</span>
+              <span>{fmt(tipsTotal)}</span>
+            </div>
+          </div>
+        )}
+
+        <div className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="font-semibold text-gray-800 mb-3">Summary</h2>
+          <div className="flex flex-col gap-1.5 text-sm">
+            <div className="flex justify-between"><span className="text-gray-500">Subtotal</span><span>{fmt(slip.subtotal)}</span></div>
+            {slip.discount_amount > 0 && (
+              <div className="flex justify-between text-green-700">
+                <span>Discount{slip.discount_reason ? ` (${slip.discount_reason})` : ''}</span>
+                <span>-{fmt(slip.discount_amount)}</span>
+              </div>
+            )}
+            <div className="flex justify-between"><span className="text-gray-500">Tax ({(slip.tax_rate * 100).toFixed(0)}%)</span><span>{fmt(slip.tax_amount)}</span></div>
+            {slip.surcharge_amount > 0 && (
+              <div className="flex justify-between text-orange-600">
+                <span>Card Surcharge</span><span>+{fmt(slip.surcharge_amount)}</span>
+              </div>
+            )}
+            {slip.surcharge_amount < 0 && (
+              <div className="flex justify-between text-green-700">
+                <span>Cash Discount</span><span>{fmt(slip.surcharge_amount)}</span>
+              </div>
+            )}
+            <div className="flex justify-between font-semibold border-t border-gray-100 pt-1.5 mt-1">
+              <span>Total</span><span>{fmt(slip.total)}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="font-semibold text-gray-800 mb-3">Payment</h2>
+          <div className="flex flex-col gap-1.5 text-sm">
+            {[['Cash', slip.payment_cash], ['Credit', slip.payment_credit], ['Debit', slip.payment_debit], ['Gift Card', slip.payment_gift_card]]
+              .filter(([, v]) => (v || 0) > 0)
+              .map(([label, value]) => (
+                <div key={label} className="flex justify-between">
+                  <span className="text-gray-500">{label}</span>
+                  <span>{fmt(value)}</span>
+                </div>
+              ))}
+          </div>
+        </div>
+
+        {slip.notes && (
+          <div className="bg-white rounded-xl border border-gray-200 p-5">
+            <h2 className="font-semibold text-gray-800 mb-2">Notes</h2>
+            <p className="text-sm text-gray-600">{slip.notes}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

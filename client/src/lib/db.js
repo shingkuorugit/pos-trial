@@ -1,0 +1,357 @@
+import { supabase } from './supabase.js'
+
+// ── Normalization ─────────────────────────────────────────────────────────────
+// Supabase returns snake_case. Pages use camelCase for nested objects.
+// These helpers add camelCase aliases so existing page code works unchanged.
+
+function normalizeLine(li) {
+  if (!li) return li
+  return {
+    ...li,
+    techId:           li.tech_id,
+    techName:         li.tech_name,
+    techCommissionPct: li.tech_commission_pct,
+    serviceId:        li.service_id,
+    serviceName:      li.service_name,
+    serviceCategory:  li.service_category,
+  }
+}
+
+function normalizeTip(t) {
+  if (!t) return t
+  return { ...t, techId: t.tech_id, techName: t.tech_name }
+}
+
+function normalizeSlip(slip) {
+  if (!slip) return null
+  return {
+    ...slip,
+    clientId:   slip.client_id,
+    clientName: slip.client_name,
+    line_items: (slip.line_items ?? []).map(normalizeLine),
+    tips:       (slip.tips ?? []).map(normalizeTip),
+  }
+}
+
+function normalizePayrollLine(li) {
+  if (!li) return li
+  return { ...li, techId: li.tech_id, techName: li.tech_name }
+}
+
+function normalizePayrollRun(run) {
+  if (!run) return null
+  return { ...run, line_items: (run.line_items ?? []).map(normalizePayrollLine) }
+}
+
+// ── Slip SELECT fragment ───────────────────────────────────────────────────────
+const SLIP_SELECT = `*, line_items:slip_line_items(*), tips:slip_tips(*)`
+
+// ── Public API ────────────────────────────────────────────────────────────────
+export const db = {
+
+  // ── Techs ──────────────────────────────────────────────────────────────────
+  async getTechs() {
+    const { data } = await supabase.from('nail_techs').select('*').order('name')
+    return data ?? []
+  },
+
+  async addTech(data) {
+    const { data: tech } = await supabase.from('nail_techs').insert(data).select().single()
+    return tech
+  },
+
+  async updateTech(id, data) {
+    await supabase.from('nail_techs').update(data).eq('id', id)
+  },
+
+  // ── Services ───────────────────────────────────────────────────────────────
+  async getServices() {
+    const { data } = await supabase.from('service_catalog').select('*').order('category').order('name')
+    return data ?? []
+  },
+
+  async addService(data) {
+    const { data: svc } = await supabase.from('service_catalog').insert(data).select().single()
+    return svc
+  },
+
+  async updateService(id, data) {
+    await supabase.from('service_catalog').update(data).eq('id', id)
+  },
+
+  // ── Clients ────────────────────────────────────────────────────────────────
+  async getClients() {
+    const { data } = await supabase.from('clients').select('*').order('name')
+    return data ?? []
+  },
+
+  async addClient(data) {
+    const { data: client } = await supabase
+      .from('clients')
+      .insert({ ...data, visit_count: 0, visit_dates: [] })
+      .select()
+      .single()
+    return client
+  },
+
+  async updateClient(id, data) {
+    await supabase.from('clients').update(data).eq('id', id)
+  },
+
+  async incrementVisit(clientId) {
+    const today = new Date().toISOString().split('T')[0]
+    const { data: client } = await supabase
+      .from('clients')
+      .select('visit_count, visit_dates')
+      .eq('id', clientId)
+      .single()
+    if (!client) return
+    const existing = client.visit_dates ?? []
+    const updated = [today, ...existing.filter(d => d !== today)].slice(0, 5)
+    await supabase.from('clients').update({
+      visit_count:     (client.visit_count || 0) + 1,
+      last_visit_date: today,
+      visit_dates:     updated,
+    }).eq('id', clientId)
+  },
+
+  // ── Settings ───────────────────────────────────────────────────────────────
+  async getSettings() {
+    const { data } = await supabase.from('app_settings').select('*')
+    if (!data) return {}
+    const obj = {}
+    data.forEach(({ key, value }) => {
+      if (value === 'null') {
+        obj[key] = null
+      } else {
+        const num = Number(value)
+        obj[key] = (value !== '' && !isNaN(num)) ? num : value
+      }
+    })
+    return obj
+  },
+
+  async updateSettings(settings) {
+    const rows = Object.entries(settings).map(([key, value]) => ({
+      key,
+      value: value === null ? 'null' : String(value),
+    }))
+    await supabase.from('app_settings').upsert(rows, { onConflict: 'key' })
+  },
+
+  // ── Slips ──────────────────────────────────────────────────────────────────
+  async getSlips() {
+    const { data } = await supabase
+      .from('slips')
+      .select(SLIP_SELECT)
+      .order('created_at', { ascending: false })
+    return (data ?? []).map(normalizeSlip)
+  },
+
+  async getSlipsByDate(date) {
+    const { data } = await supabase
+      .from('slips')
+      .select(SLIP_SELECT)
+      .eq('date', date)
+      .order('created_at', { ascending: false })
+    return (data ?? []).map(normalizeSlip)
+  },
+
+  async getSlipsByRange(from, to) {
+    const { data } = await supabase
+      .from('slips')
+      .select(SLIP_SELECT)
+      .gte('date', from)
+      .lte('date', to)
+      .order('date', { ascending: false })
+    return (data ?? []).map(normalizeSlip)
+  },
+
+  async getSlipsByClientAndDate(clientId, date) {
+    const { data } = await supabase
+      .from('slips')
+      .select(SLIP_SELECT)
+      .eq('client_id', clientId)
+      .eq('date', date)
+      .eq('is_voided', false)
+    return (data ?? []).map(normalizeSlip)
+  },
+
+  async getSlip(id) {
+    const { data } = await supabase
+      .from('slips')
+      .select(SLIP_SELECT)
+      .eq('id', id)
+      .maybeSingle()
+    return normalizeSlip(data)
+  },
+
+  async addSlip({ line_items, tips, clientId, clientName, ...rest }) {
+    const { data: slip, error } = await supabase
+      .from('slips')
+      .insert({ ...rest, client_id: clientId ?? null, client_name: clientName ?? null })
+      .select()
+      .single()
+    if (error || !slip) return null
+
+    if (line_items?.length > 0) {
+      await supabase.from('slip_line_items').insert(
+        line_items.map((li, i) => ({
+          slip_id:            slip.id,
+          tech_id:            li.techId,
+          tech_name:          li.techName,
+          tech_commission_pct: li.techCommissionPct,
+          service_id:         li.serviceId,
+          service_name:       li.serviceName,
+          service_category:   li.serviceCategory,
+          price:              li.price,
+          commission_base:    li.commission_base,
+          commission_amount:  li.commission_amount,
+          sort_order:         i,
+        }))
+      )
+    }
+
+    if (tips?.length > 0) {
+      await supabase.from('slip_tips').insert(
+        tips.map(t => ({
+          slip_id:  slip.id,
+          tech_id:  t.techId,
+          tech_name: t.techName,
+          cash_tip: t.cash_tip,
+          card_tip: t.card_tip,
+        }))
+      )
+    }
+
+    return db.getSlip(slip.id)
+  },
+
+  async updateSlip(id, { line_items, tips, clientId, clientName, ...rest }) {
+    await supabase.from('slips').update({
+      ...rest,
+      ...(clientId   !== undefined && { client_id:   clientId }),
+      ...(clientName !== undefined && { client_name: clientName }),
+    }).eq('id', id)
+
+    // Only replace line_items/tips when they are explicitly passed
+    if (line_items !== undefined) {
+      await supabase.from('slip_line_items').delete().eq('slip_id', id)
+      if (line_items.length > 0) {
+        await supabase.from('slip_line_items').insert(
+          line_items.map((li, i) => ({
+            slip_id:            id,
+            tech_id:            li.techId,
+            tech_name:          li.techName,
+            tech_commission_pct: li.techCommissionPct,
+            service_id:         li.serviceId,
+            service_name:       li.serviceName,
+            service_category:   li.serviceCategory,
+            price:              li.price,
+            commission_base:    li.commission_base,
+            commission_amount:  li.commission_amount,
+            sort_order:         i,
+          }))
+        )
+      }
+    }
+
+    if (tips !== undefined) {
+      await supabase.from('slip_tips').delete().eq('slip_id', id)
+      if (tips.length > 0) {
+        await supabase.from('slip_tips').insert(
+          tips.map(t => ({
+            slip_id:  id,
+            tech_id:  t.techId,
+            tech_name: t.techName,
+            cash_tip: t.cash_tip,
+            card_tip: t.card_tip,
+          }))
+        )
+      }
+    }
+  },
+
+  // ── Daily Closes ───────────────────────────────────────────────────────────
+  async getClose(date) {
+    const { data } = await supabase
+      .from('daily_closes')
+      .select('*')
+      .eq('date', date)
+      .maybeSingle()
+    return data ?? null
+  },
+
+  async upsertClose(data) {
+    await supabase.from('daily_closes').upsert(data, { onConflict: 'date' })
+  },
+
+  // ── Payroll ────────────────────────────────────────────────────────────────
+  async getPayrollRun(weekStart) {
+    const { data } = await supabase
+      .from('payroll_runs')
+      .select('*, line_items:payroll_line_items(*)')
+      .eq('week_start', weekStart)
+      .maybeSingle()
+    return normalizePayrollRun(data)
+  },
+
+  async generatePayroll(weekStart, weekEnd, generatedBy) {
+    const slips = await db.getSlipsByRange(weekStart, weekEnd)
+    const activeSlips = slips.filter(s => !s.is_voided)
+
+    const byTech = {}
+    activeSlips.forEach(slip => {
+      slip.line_items?.forEach(li => {
+        if (!byTech[li.techId]) {
+          byTech[li.techId] = {
+            techId: li.techId, techName: li.techName,
+            revenue: 0, commission: 0, cash_tips: 0, card_tips: 0,
+            slipIds: new Set(),
+          }
+        }
+        byTech[li.techId].revenue    += li.commission_base || li.price || 0
+        byTech[li.techId].commission += li.commission_amount || 0
+        byTech[li.techId].slipIds.add(slip.id)
+      })
+      slip.tips?.forEach(tip => {
+        if (!byTech[tip.techId]) {
+          byTech[tip.techId] = {
+            techId: tip.techId, techName: tip.techName,
+            revenue: 0, commission: 0, cash_tips: 0, card_tips: 0,
+            slipIds: new Set(),
+          }
+        }
+        byTech[tip.techId].cash_tips += tip.cash_tip || 0
+        byTech[tip.techId].card_tips += tip.card_tip || 0
+      })
+    })
+
+    // Delete any existing run for this week (cascade deletes line items)
+    await supabase.from('payroll_runs').delete().eq('week_start', weekStart)
+
+    const { data: run } = await supabase
+      .from('payroll_runs')
+      .insert({ week_start: weekStart, week_end: weekEnd, generated_by: generatedBy })
+      .select()
+      .single()
+
+    const lineItems = Object.values(byTech).map(t => ({
+      payroll_run_id:   run.id,
+      tech_id:          t.techId,
+      tech_name:        t.techName,
+      total_revenue:    parseFloat(t.revenue.toFixed(2)),
+      total_commission: parseFloat(t.commission.toFixed(2)),
+      total_tips_cash:  parseFloat(t.cash_tips.toFixed(2)),
+      total_tips_card:  parseFloat(t.card_tips.toFixed(2)),
+      total_payout:     parseFloat((t.commission + t.cash_tips + t.card_tips).toFixed(2)),
+      slip_count:       t.slipIds.size,
+    }))
+
+    if (lineItems.length > 0) {
+      await supabase.from('payroll_line_items').insert(lineItems)
+    }
+
+    return db.getPayrollRun(weekStart)
+  },
+}
