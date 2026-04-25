@@ -1,22 +1,32 @@
 import { useState, useEffect } from 'react'
 import { db } from '../lib/db.js'
-import { Plus, Edit2, ToggleLeft, ToggleRight } from 'lucide-react'
+import { supabase } from '../lib/supabase.js'
+import { Plus, Edit2, ToggleLeft, ToggleRight, UserPlus, Eye, EyeOff, Trash2 } from 'lucide-react'
+
+const ROLES = [
+  { value: 'tech',    label: 'Nail Tech',  desc: 'Can enter their own slips only' },
+  { value: 'manager', label: 'Manager',    desc: 'Slips + daily close + reports' },
+  { value: 'owner',   label: 'Owner',      desc: 'Full access including payroll & admin' },
+]
+
+const ROLE_COLORS = {
+  owner:   'bg-purple-50 text-purple-700',
+  manager: 'bg-blue-50 text-blue-700',
+  tech:    'bg-green-50 text-green-700',
+}
 
 const EMPTY_DRAFT = { name: '', commission_pct: '', is_active: true }
+const EMPTY_LOGIN = { name: '', email: '', password: '', role: 'tech', techId: '' }
 
-function EditForm({ draft, setDraft, onSave, onCancel, title }) {
+function TechEditForm({ draft, setDraft, onSave, onCancel, title }) {
   return (
-    <form
-      onSubmit={onSave}
-      className="bg-white rounded-xl border-2 border-pink-300 p-5"
-    >
+    <form onSubmit={onSave} className="bg-white rounded-xl border-2 border-pink-300 p-5">
       <p className="text-xs font-semibold text-pink-600 uppercase tracking-wide mb-4">{title}</p>
       <div className="flex flex-col gap-4 mb-5">
         <div>
           <label className="block text-xs font-medium text-gray-600 mb-1">Full Name *</label>
           <input
-            required
-            autoFocus
+            required autoFocus
             value={draft.name}
             onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}
             placeholder="e.g. Amy Nguyen"
@@ -27,11 +37,7 @@ function EditForm({ draft, setDraft, onSave, onCancel, title }) {
           <label className="block text-xs font-medium text-gray-600 mb-1">Commission Rate *</label>
           <div className="flex items-center gap-2">
             <input
-              required
-              type="number"
-              step="0.1"
-              min="0"
-              max="100"
+              required type="number" step="0.1" min="0" max="100"
               value={draft.commission_pct}
               onChange={e => setDraft(d => ({ ...d, commission_pct: e.target.value }))}
               placeholder="e.g. 45"
@@ -52,96 +58,126 @@ function EditForm({ draft, setDraft, onSave, onCancel, title }) {
         </label>
       </div>
       <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50"
-        >
-          Cancel
-        </button>
-        <button
-          type="submit"
-          className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-pink-700"
-        >
-          Save Changes
-        </button>
+        <button type="button" onClick={onCancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
+        <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-pink-700">Save Changes</button>
       </div>
     </form>
   )
 }
 
+async function apiRequest(method, body) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const token = session?.access_token ?? ''
+  const res = await fetch('/api/users', {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  const data = await res.json().catch(() => ({}))
+  return { ok: res.ok, data }
+}
+
 export default function StaffSettings() {
-  const [techs, setTechs] = useState([])
-  const [loading, setLoading] = useState(true)
+  // ── Tech profile state ─────────────────────────────────────────────────────
+  const [techs,     setTechs]     = useState([])
+  const [loading,   setLoading]   = useState(true)
   const [editingId, setEditingId] = useState(null)
-  const [draft, setDraft] = useState(EMPTY_DRAFT)
+  const [draft,     setDraft]     = useState(EMPTY_DRAFT)
+
+  // ── Login state ────────────────────────────────────────────────────────────
+  const [users,        setUsers]        = useState([])
+  const [usersLoading, setUsersLoading] = useState(true)
+  const [showAddLogin, setShowAddLogin] = useState(false)
+  const [loginDraft,   setLoginDraft]   = useState(EMPTY_LOGIN)
+  const [showPassword, setShowPassword] = useState(false)
+  const [loginError,   setLoginError]   = useState('')
+  const [loginSaving,  setLoginSaving]  = useState(false)
 
   useEffect(() => {
-    db.getTechs().then(data => {
-      setTechs(data)
+    Promise.all([db.getTechs(), fetchUsers()]).then(([techData]) => {
+      setTechs(techData)
       setLoading(false)
     })
   }, [])
 
-  async function refresh() {
-    const data = await db.getTechs()
-    setTechs(data)
+  async function fetchUsers() {
+    setUsersLoading(true)
+    const { ok, data } = await apiRequest('GET')
+    if (ok) setUsers(data)
+    setUsersLoading(false)
   }
 
-  function startAdd() {
-    setEditingId('new')
-    setDraft(EMPTY_DRAFT)
+  async function refreshTechs() {
+    setTechs(await db.getTechs())
   }
+
+  // ── Tech handlers ──────────────────────────────────────────────────────────
+  function startAdd()   { setEditingId('new'); setDraft(EMPTY_DRAFT) }
+  function cancelEdit() { setEditingId(null);  setDraft(EMPTY_DRAFT) }
 
   function startEdit(tech) {
     setEditingId(tech.id)
-    setDraft({
-      name: tech.name,
-      commission_pct: String((tech.commission_pct * 100).toFixed(1)),
-      is_active: tech.is_active,
-    })
-  }
-
-  function cancelEdit() {
-    setEditingId(null)
-    setDraft(EMPTY_DRAFT)
+    setDraft({ name: tech.name, commission_pct: String((tech.commission_pct * 100).toFixed(1)), is_active: tech.is_active })
   }
 
   async function handleSave(e) {
     e.preventDefault()
     const pct = parseFloat(draft.commission_pct)
     if (isNaN(pct) || pct < 0 || pct > 100) return
-    const payload = {
-      name: draft.name.trim(),
-      commission_pct: pct / 100,
-      is_active: draft.is_active,
-    }
+    const payload = { name: draft.name.trim(), commission_pct: pct / 100, is_active: draft.is_active }
     if (editingId === 'new') await db.addTech(payload)
     else await db.updateTech(editingId, payload)
     cancelEdit()
-    await refresh()
+    await refreshTechs()
   }
 
   async function toggleActive(tech) {
     await db.updateTech(tech.id, { is_active: !tech.is_active })
-    await refresh()
+    await refreshTechs()
+  }
+
+  // ── Login handlers ─────────────────────────────────────────────────────────
+  async function handleCreateLogin(e) {
+    e.preventDefault()
+    setLoginError('')
+    setLoginSaving(true)
+    const { ok, data } = await apiRequest('POST', {
+      email:    loginDraft.email.trim(),
+      password: loginDraft.password,
+      name:     loginDraft.name.trim(),
+      role:     loginDraft.role,
+      techId:   loginDraft.role === 'tech' ? loginDraft.techId || null : null,
+    })
+    if (!ok) {
+      setLoginError(data.error ?? 'Failed to create login')
+      setLoginSaving(false)
+      return
+    }
+    setShowAddLogin(false)
+    setLoginDraft(EMPTY_LOGIN)
+    await fetchUsers()
+    setLoginSaving(false)
+  }
+
+  async function handleDeleteLogin(userId, name) {
+    if (!confirm(`Remove login for ${name}? They will no longer be able to sign in.`)) return
+    await apiRequest('DELETE', { userId })
+    await fetchUsers()
   }
 
   const activeTechs   = techs.filter(t => t.is_active)
   const inactiveTechs = techs.filter(t => !t.is_active)
 
-  if (loading) {
-    return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
-  }
+  if (loading) return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
 
   return (
     <div className="max-w-xl mx-auto">
+
+      {/* ── Tech Profiles ─────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Staff Settings</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            {activeTechs.length} active · {inactiveTechs.length} inactive
-          </p>
+          <p className="text-sm text-gray-500 mt-0.5">{activeTechs.length} active · {inactiveTechs.length} inactive</p>
         </div>
         <button
           onClick={startAdd}
@@ -152,76 +188,180 @@ export default function StaffSettings() {
         </button>
       </div>
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 mb-10">
         {editingId === 'new' && (
-          <EditForm
-            draft={draft}
-            setDraft={setDraft}
-            onSave={handleSave}
-            onCancel={cancelEdit}
-            title="New Tech"
-          />
+          <TechEditForm draft={draft} setDraft={setDraft} onSave={handleSave} onCancel={cancelEdit} title="New Tech" />
         )}
-
         {techs.map(tech => (
           editingId === tech.id ? (
-            <EditForm
-              key={tech.id}
-              draft={draft}
-              setDraft={setDraft}
-              onSave={handleSave}
-              onCancel={cancelEdit}
-              title={`Editing — ${tech.name}`}
-            />
+            <TechEditForm key={tech.id} draft={draft} setDraft={setDraft} onSave={handleSave} onCancel={cancelEdit} title={`Editing — ${tech.name}`} />
           ) : (
-            <div
-              key={tech.id}
-              className={`bg-white rounded-xl border border-gray-200 px-5 py-4 flex items-center justify-between gap-4 transition-opacity ${!tech.is_active ? 'opacity-50' : ''}`}
-            >
+            <div key={tech.id} className={`bg-white rounded-xl border border-gray-200 px-5 py-4 flex items-center justify-between gap-4 ${!tech.is_active ? 'opacity-50' : ''}`}>
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-full bg-pink-100 flex items-center justify-center shrink-0">
-                  <span className="text-base font-bold text-pink-700 leading-none">
-                    {tech.name.charAt(0).toUpperCase()}
-                  </span>
+                  <span className="text-base font-bold text-pink-700">{tech.name.charAt(0).toUpperCase()}</span>
                 </div>
                 <div className="min-w-0">
                   <p className="font-semibold text-gray-900">{tech.name}</p>
                   <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                    <span className="text-xs font-semibold text-pink-700 bg-pink-50 px-2 py-0.5 rounded-full">
-                      {(tech.commission_pct * 100).toFixed(1)}% commission
-                    </span>
+                    <span className="text-xs font-semibold text-pink-700 bg-pink-50 px-2 py-0.5 rounded-full">{(tech.commission_pct * 100).toFixed(1)}% commission</span>
                     {tech.is_active
                       ? <span className="text-xs font-medium text-green-700 bg-green-50 px-2 py-0.5 rounded-full">Active</span>
-                      : <span className="text-xs font-medium text-red-600 bg-red-50 px-2 py-0.5 rounded-full">Inactive</span>
-                    }
+                      : <span className="text-xs font-medium text-red-600 bg-red-50 px-2 py-0.5 rounded-full">Inactive</span>}
                   </div>
                 </div>
               </div>
-
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  onClick={() => startEdit(tech)}
-                  disabled={editingId !== null}
-                  className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
+                <button onClick={() => startEdit(tech)} disabled={editingId !== null} className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
                   <Edit2 size={13} /> Edit
                 </button>
-                <button
-                  onClick={() => toggleActive(tech)}
-                  disabled={editingId !== null}
-                  title={tech.is_active ? 'Deactivate' : 'Activate'}
-                  className={`p-1.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                    tech.is_active
-                      ? 'text-green-600 hover:bg-green-50'
-                      : 'text-gray-400 hover:bg-gray-100'
-                  }`}
-                >
+                <button onClick={() => toggleActive(tech)} disabled={editingId !== null} title={tech.is_active ? 'Deactivate' : 'Activate'} className={`p-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed ${tech.is_active ? 'text-green-600 hover:bg-green-50' : 'text-gray-400 hover:bg-gray-100'}`}>
                   {tech.is_active ? <ToggleRight size={22} /> : <ToggleLeft size={22} />}
                 </button>
               </div>
             </div>
           )
         ))}
+      </div>
+
+      {/* ── Logins ────────────────────────────────────────────────────────── */}
+      <div className="border-t border-gray-200 pt-8">
+        <div className="flex items-center justify-between mb-5">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900">Logins</h2>
+            <p className="text-sm text-gray-500">App accounts and access levels</p>
+          </div>
+          <button
+            onClick={() => { setShowAddLogin(true); setLoginError(''); setLoginDraft(EMPTY_LOGIN) }}
+            disabled={showAddLogin}
+            className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <UserPlus size={15} /> Add Login
+          </button>
+        </div>
+
+        {/* Add Login Form */}
+        {showAddLogin && (
+          <form onSubmit={handleCreateLogin} className="bg-white rounded-xl border-2 border-pink-300 p-5 mb-4">
+            <p className="text-xs font-semibold text-pink-600 uppercase tracking-wide mb-4">New Login</p>
+            <div className="flex flex-col gap-3 mb-4">
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Full Name *</label>
+                <input
+                  required autoFocus
+                  value={loginDraft.name}
+                  onChange={e => setLoginDraft(d => ({ ...d, name: e.target.value }))}
+                  placeholder="e.g. Amy Nguyen"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Email *</label>
+                <input
+                  required type="email"
+                  value={loginDraft.email}
+                  onChange={e => setLoginDraft(d => ({ ...d, email: e.target.value }))}
+                  placeholder="e.g. amy@salon.com"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Password *</label>
+                <div className="relative">
+                  <input
+                    required
+                    type={showPassword ? 'text' : 'password'}
+                    minLength={6}
+                    value={loginDraft.password}
+                    onChange={e => setLoginDraft(d => ({ ...d, password: e.target.value }))}
+                    placeholder="Min. 6 characters"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                  />
+                  <button type="button" onClick={() => setShowPassword(p => !p)} className="absolute right-3 top-2.5 text-gray-400 hover:text-gray-600">
+                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Role *</label>
+                <div className="flex flex-col gap-2">
+                  {ROLES.map(r => (
+                    <label key={r.value} className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${loginDraft.role === r.value ? 'border-pink-400 bg-pink-50' : 'border-gray-200 hover:bg-gray-50'}`}>
+                      <input
+                        type="radio" name="role" value={r.value}
+                        checked={loginDraft.role === r.value}
+                        onChange={() => setLoginDraft(d => ({ ...d, role: r.value, techId: '' }))}
+                        className="mt-0.5 accent-pink-600"
+                      />
+                      <div>
+                        <p className="text-sm font-medium text-gray-800">{r.label}</p>
+                        <p className="text-xs text-gray-500">{r.desc}</p>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              {loginDraft.role === 'tech' && (
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Link to Tech Profile (optional)</label>
+                  <select
+                    value={loginDraft.techId}
+                    onChange={e => setLoginDraft(d => ({ ...d, techId: e.target.value }))}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                  >
+                    <option value="">— None —</option>
+                    {techs.filter(t => t.is_active).map(t => (
+                      <option key={t.id} value={t.id}>{t.name}</option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-gray-400 mt-1">Allows this login to be the default tech on new slips</p>
+                </div>
+              )}
+            </div>
+            {loginError && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 mb-3">{loginError}</p>}
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setShowAddLogin(false)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
+              <button type="submit" disabled={loginSaving} className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-pink-700 disabled:opacity-50">
+                {loginSaving ? 'Creating…' : 'Create Login'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* User list */}
+        {usersLoading ? (
+          <div className="text-center py-6 text-sm text-gray-400">Loading logins…</div>
+        ) : users.length === 0 ? (
+          <div className="text-center py-6 text-sm text-gray-400">No logins yet</div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {users.map(u => (
+              <div key={u.id} className="bg-white rounded-xl border border-gray-200 px-5 py-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center shrink-0">
+                    <span className="text-sm font-bold text-gray-600">{(u.name || u.email).charAt(0).toUpperCase()}</span>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-medium text-gray-900 truncate">{u.name}</p>
+                    <p className="text-xs text-gray-400 truncate">{u.email}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${ROLE_COLORS[u.role] ?? 'bg-gray-100 text-gray-600'}`}>
+                    {ROLES.find(r => r.value === u.role)?.label ?? u.role}
+                  </span>
+                  <button
+                    onClick={() => handleDeleteLogin(u.id, u.name)}
+                    className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg"
+                    title="Remove login"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )
