@@ -51,6 +51,7 @@ export default function SlipForm() {
   const [discount,       setDiscount]       = useState({ amount: '', reason: '', mode: 'fixed' })
   const [payment,        setPayment]        = useState({ cash: '', credit: '', debit: '', gift_card: '' })
   const [notes,          setNotes]          = useState('')
+  const [slipDate,       setSlipDate]       = useState(TODAY)
   const [error,          setError]          = useState('')
 
   useEffect(() => {
@@ -70,6 +71,7 @@ export default function SlipForm() {
       setSettings(st)
 
       if (existingSlip) {
+        setSlipDate(existingSlip.date ?? TODAY)
         setSelectedClient({ id: existingSlip.clientId, name: existingSlip.clientName })
         setLineItems(existingSlip.line_items?.map(buildLineFromSlip) ?? [])
         const tipMap = {}
@@ -226,7 +228,7 @@ export default function SlipForm() {
     }).filter(t => t.cash_tip > 0 || t.card_tip > 0)
 
     const slipData = {
-      date:              TODAY,
+      date:              slipDate,
       clientId,
       clientName,
       created_by:        user.id,
