@@ -194,10 +194,11 @@ export default function SlipForm() {
     const builtLines = lineItems
       .filter(l => l.techId && l.serviceId)
       .map(l => {
-        const tech     = techs.find(t => t.id === l.techId)
-        const svc      = services.find(s => s.id === l.serviceId)
-        const origPrice = svc?.price ?? parseFloat(l.price) ?? 0
-        const commPct  = l._lockedCommPct !== undefined ? l._lockedCommPct : (tech?.commission_pct ?? 0)
+        const tech        = techs.find(t => t.id === l.techId)
+        const svc         = services.find(s => s.id === l.serviceId)
+        const actualPrice = parseFloat(l.price) || 0
+        const origPrice   = (svc?.price > 0) ? svc.price : actualPrice
+        const commPct     = l._lockedCommPct !== undefined ? l._lockedCommPct : (tech?.commission_pct ?? 0)
         return {
           id:               l._id,
           techId:           l.techId,

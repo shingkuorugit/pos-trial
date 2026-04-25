@@ -20,7 +20,7 @@ export default function Reports() {
     setLoading(true)
     const slips = (await db.getSlipsByRange(dateFrom, dateTo)).filter(s => !s.is_voided)
 
-    const totalRevenue  = slips.reduce((s, sl) => s + (sl.total || 0), 0)
+    const totalRevenue  = slips.reduce((s, sl) => s + (sl.subtotal || 0), 0)
     const totalTax      = slips.reduce((s, sl) => s + (sl.tax_amount || 0), 0)
     const totalDiscount = slips.reduce((s, sl) => s + (sl.discount_amount || 0), 0)
     const totalTips     = slips.reduce((s, sl) =>
@@ -29,10 +29,9 @@ export default function Reports() {
     const byTech = {}
     slips.forEach(slip => {
       slip.line_items?.forEach(li => {
-        if (!byTech[li.techName]) byTech[li.techName] = { revenue: 0, commission: 0, services: 0 }
-        byTech[li.techName].revenue    += li.commission_base || 0
-        byTech[li.techName].commission += li.commission_amount || 0
-        byTech[li.techName].services   += 1
+        if (!byTech[li.techName]) byTech[li.techName] = { revenue: 0, services: 0 }
+        byTech[li.techName].revenue  += li.price || 0
+        byTech[li.techName].services += 1
       })
     })
 
@@ -41,7 +40,7 @@ export default function Reports() {
       slip.line_items?.forEach(li => {
         if (!byService[li.serviceName]) byService[li.serviceName] = { count: 0, revenue: 0, category: li.serviceCategory }
         byService[li.serviceName].count   += 1
-        byService[li.serviceName].revenue += li.commission_base || 0
+        byService[li.serviceName].revenue += li.price || 0
       })
     })
 
@@ -67,8 +66,8 @@ export default function Reports() {
       ['Tips', report.totalTips.toFixed(2)],
       ['Discounts', report.totalDiscount.toFixed(2)],
       [],
-      ['BY TECH', 'Services', 'Revenue', 'Commission'],
-      ...Object.entries(report.byTech).map(([name, d]) => [name, d.services, d.revenue.toFixed(2), d.commission.toFixed(2)]),
+      ['BY TECH', 'Services', 'Revenue'],
+      ...Object.entries(report.byTech).map(([name, d]) => [name, d.services, d.revenue.toFixed(2)]),
       [],
       ['TOP SERVICES', 'Count', 'Revenue'],
       ...Object.entries(report.byService).sort((a, b) => b[1].count - a[1].count).map(([name, d]) => [name, d.count, d.revenue.toFixed(2)]),
@@ -150,7 +149,6 @@ export default function Reports() {
                       <div className="flex gap-6 text-gray-500">
                         <span>{data.services} services</span>
                         <span>{fmt(data.revenue)} revenue</span>
-                        <span>{fmt(data.commission)} commission</span>
                       </div>
                     </div>
                   ))}
