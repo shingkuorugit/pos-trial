@@ -138,7 +138,48 @@ export default function SlipForm() {
   const uniqueTechIds = [...new Set(lineItems.map(l => l.techId).filter(Boolean))]
 
   function updateTip(techId, field, value) {
-    setTips(prev => ({ ...prev, [techId]: { ...(prev[techId] || {}), [field]: value } }))
+    const customerTotal = parseFloat(customerTip.amount) || 0
+    const otherIds = uniqueTechIds.filter(id => id !== techId)
+
+    // Only auto-adjust others when a customer tip total is set, there are other
+    // techs, and the field being edited matches the customer tip method (cash/card)
+    if (customerTotal <= 0 || otherIds.length === 0 || field !== customerTip.method) {
+      setTips(prev => ({ ...prev, [techId]: { ...(prev[techId] || {}), [field]: value } }))
+      return
+    }
+
+    const newValue  = parseFloat(value) || 0
+    const remaining = parseFloat((customerTotal - newValue).toFixed(2))
+
+    // Distribute remaining among other techs by their service value ratio
+    const otherValues = {}
+    lineItems.forEach(l => {
+      if (!l.techId || !otherIds.includes(l.techId)) return
+      otherValues[l.techId] = (otherValues[l.techId] || 0) + (parseFloat(l.price) || 0)
+    })
+    const totalOtherValue = Object.values(otherValues).reduce((s, v) => s + v, 0)
+
+    const newTips = { ...tips, [techId]: { ...(tips[techId] || {}), [field]: value } }
+    let distributed = 0
+
+    otherIds.forEach((otherId, i) => {
+      const isLast = i === otherIds.length - 1
+      let share
+      if (totalOtherValue === 0) {
+        share = isLast
+          ? parseFloat((remaining - distributed).toFixed(2))
+          : parseFloat((remaining / otherIds.length).toFixed(2))
+      } else {
+        share = isLast
+          ? parseFloat((remaining - distributed).toFixed(2))
+          : parseFloat((((otherValues[otherId] || 0) / totalOtherValue) * remaining).toFixed(2))
+      }
+      share = Math.max(0, share)
+      distributed = parseFloat((distributed + share).toFixed(2))
+      newTips[otherId] = { ...(newTips[otherId] || {}), [field]: share > 0 ? String(share) : '' }
+    })
+
+    setTips(newTips)
   }
 
   function applyCustomerTip(amount, method) {
