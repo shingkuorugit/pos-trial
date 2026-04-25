@@ -39,14 +39,15 @@ export function calcCommission(servicePrice, commissionPct) {
 }
 
 // Credit card surcharge — only applied when credit card is used (not debit).
+// Percentage is calculated on the credit amount only, not the full service total.
 export function calcCreditSurcharge(settings, serviceTotal, creditStr) {
-  const value = parseFloat(settings?.credit_surcharge_value) || 0
-  const mode  = settings?.credit_surcharge_mode ?? 'percent'
-  if (value <= 0) return 0
-  if ((parseFloat(creditStr) || 0) <= 0) return 0
+  const value  = parseFloat(settings?.credit_surcharge_value) || 0
+  const mode   = settings?.credit_surcharge_mode ?? 'percent'
+  const credit = parseFloat(creditStr) || 0
+  if (value <= 0 || credit <= 0) return 0
   return mode === 'fixed'
     ? parseFloat(value.toFixed(2))
-    : parseFloat((serviceTotal * value / 100).toFixed(2))
+    : parseFloat((credit * value / 100).toFixed(2))
 }
 
 // Cash discount — only applied when 100% of payment is cash.
