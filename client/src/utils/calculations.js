@@ -38,36 +38,27 @@ export function calcCommission(servicePrice, commissionPct) {
   return parseFloat((servicePrice * commissionPct).toFixed(2))
 }
 
-// Surcharge is calculated on the pre-surcharge service total.
-// Returns a positive number (fee added) or negative (discount applied).
-// card_surcharge: applied when any credit/debit is used.
-// cash_discount:  applied when any cash is used (and no card).
-export function calcSurcharge(settings, serviceTotal, creditStr, debitStr, cashStr) {
-  const { surcharge_type: type, surcharge_mode: mode, surcharge_value: value } = settings ?? {}
-  if (!type || type === 'none' || !value || value <= 0) return 0
+// Credit card surcharge — only applied when credit card is used (not debit).
+export function calcCreditSurcharge(settings, serviceTotal, creditStr) {
+  const value = parseFloat(settings?.credit_surcharge_value) || 0
+  const mode  = settings?.credit_surcharge_mode ?? 'percent'
+  if (value <= 0) return 0
+  if ((parseFloat(creditStr) || 0) <= 0) return 0
+  return mode === 'fixed'
+    ? parseFloat(value.toFixed(2))
+    : parseFloat((serviceTotal * value / 100).toFixed(2))
+}
 
-  const credit = parseFloat(creditStr) || 0
-  const debit  = parseFloat(debitStr)  || 0
-  const cash   = parseFloat(cashStr)   || 0
-  const hasCard = credit > 0 || debit > 0
-
-  if (type === 'card_surcharge') {
-    if (!hasCard) return 0
-    const amt = mode === 'fixed'
-      ? parseFloat(value)
-      : parseFloat((serviceTotal * value / 100).toFixed(2))
-    return Math.max(amt, 0)
-  }
-
-  if (type === 'cash_discount') {
-    if (cash <= 0) return 0
-    const amt = mode === 'fixed'
-      ? parseFloat(value)
-      : parseFloat((serviceTotal * value / 100).toFixed(2))
-    return -Math.max(amt, 0)
-  }
-
-  return 0
+// Cash discount — only applied when 100% of payment is cash.
+export function calcCashDiscount(settings, serviceTotal, payment) {
+  const pct = parseFloat(settings?.cash_discount_pct) || 0
+  if (pct <= 0) return 0
+  const credit    = parseFloat(payment?.credit)    || 0
+  const debit     = parseFloat(payment?.debit)     || 0
+  const gift_card = parseFloat(payment?.gift_card) || 0
+  const cash      = parseFloat(payment?.cash)      || 0
+  if (credit > 0 || debit > 0 || gift_card > 0 || cash <= 0) return 0
+  return parseFloat((serviceTotal * pct / 100).toFixed(2))
 }
 
 export function fmt(amount) {

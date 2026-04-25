@@ -4,7 +4,8 @@ import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import {
   calcSubtotal, calcDiscount, calcTax, calcTotal,
-  calcTipsTotal, calcGrandTotal, calcPaymentTotal, calcCommission, calcSurcharge, fmt
+  calcTipsTotal, calcGrandTotal, calcPaymentTotal, calcCommission,
+  calcCreditSurcharge, calcCashDiscount, fmt
 } from '../utils/calculations.js'
 import { Plus, Trash2, Save, AlertCircle } from 'lucide-react'
 
@@ -138,13 +139,15 @@ export default function SlipForm() {
   }
 
   // ── Calculations ──────────────────────────────────────────────────────────
-  const taxRate      = settings.tax_rate ?? 0.13
-  const subtotal     = calcSubtotal(lineItems.map(l => ({ price: l.price })))
-  const discountAmt  = calcDiscount(discount.amount)
-  const taxAmt       = calcTax(subtotal, discountAmt, taxRate)
-  const serviceTotal = calcTotal(subtotal, discountAmt, taxAmt)
-  const surchargeAmt = calcSurcharge(settings, serviceTotal, payment.credit, payment.debit, payment.cash)
-  const total        = parseFloat((serviceTotal + surchargeAmt).toFixed(2))
+  const taxRate        = settings.tax_rate ?? 0.13
+  const subtotal       = calcSubtotal(lineItems.map(l => ({ price: l.price })))
+  const discountAmt    = calcDiscount(discount.amount)
+  const taxAmt         = calcTax(subtotal, discountAmt, taxRate)
+  const serviceTotal   = calcTotal(subtotal, discountAmt, taxAmt)
+  const creditSurcharge = calcCreditSurcharge(settings, serviceTotal, payment.credit)
+  const cashDiscount    = calcCashDiscount(settings, serviceTotal, payment)
+  const surchargeAmt    = parseFloat((creditSurcharge - cashDiscount).toFixed(2))
+  const total           = parseFloat((serviceTotal + surchargeAmt).toFixed(2))
   const tipsTotal    = calcTipsTotal(tips)
   const grandTotal   = calcGrandTotal(total, tipsTotal)
   const paymentTotal = calcPaymentTotal(payment)
@@ -430,11 +433,8 @@ export default function SlipForm() {
               ['Subtotal', fmt(subtotal), ''],
               discountAmt > 0 ? ['Discount', `-${fmt(discountAmt)}`, 'text-green-700'] : null,
               [`Tax (${(taxRate * 100).toFixed(0)}%)`, fmt(taxAmt), ''],
-              surchargeAmt > 0 ? [
-                settings.surcharge_type === 'card_surcharge' ? 'Card Surcharge' : 'Cash Discount',
-                `+${fmt(surchargeAmt)}`, 'text-orange-600',
-              ] : null,
-              surchargeAmt < 0 ? ['Cash Discount', fmt(surchargeAmt), 'text-green-700'] : null,
+              creditSurcharge > 0 ? ['Credit Card Fee', `+${fmt(creditSurcharge)}`, 'text-orange-600'] : null,
+              cashDiscount    > 0 ? ['Cash Discount',   `-${fmt(cashDiscount)}`,    'text-green-700'] : null,
               tipsTotal > 0 ? ['Tips Total', fmt(tipsTotal), ''] : null,
             ].filter(Boolean).map(([label, value, cls]) => (
               <div key={label} className={`flex justify-between ${cls}`}>

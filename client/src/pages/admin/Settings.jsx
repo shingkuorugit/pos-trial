@@ -3,6 +3,16 @@ import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { Settings2, Check, CreditCard, Banknote } from 'lucide-react'
 
+function SettingRow({ label, hint, children }) {
+  return (
+    <div>
+      <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+      {hint && <p className="text-xs text-gray-400 mb-2">{hint}</p>}
+      {children}
+    </div>
+  )
+}
+
 export default function AdminSettings() {
   const [settings, setSettings] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -32,20 +42,6 @@ export default function AdminSettings() {
   if (loading || !settings) {
     return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
   }
-
-  const surchargeLabel = {
-    card_surcharge: 'Credit/Debit Surcharge',
-    cash_discount:  'Cash-Only Discount',
-  }[settings.surcharge_type] ?? ''
-
-  const surchargePreview = (() => {
-    if (settings.surcharge_type === 'none' || !settings.surcharge_value) return null
-    const v = parseFloat(settings.surcharge_value) || 0
-    const modeStr = settings.surcharge_mode === 'percent' ? `${v}%` : `$${v.toFixed(2)}`
-    if (settings.surcharge_type === 'card_surcharge')
-      return `Customers paying by credit or debit card will be charged an extra ${modeStr}.`
-    return `Customers paying entirely in cash receive a ${modeStr} discount.`
-  })()
 
   return (
     <div className="max-w-xl mx-auto">
@@ -102,82 +98,84 @@ export default function AdminSettings() {
           </div>
         </div>
 
+        {/* ── Credit Card Surcharge ── */}
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
-            <CreditCard size={16} /> Card Surcharge / Cash Discount
+            <CreditCard size={16} /> Credit Card Surcharge
           </h2>
           <p className="text-xs text-gray-500 mb-4">
-            Optionally add a fee for card payments or offer a discount for cash payments.
-            Only one can be active at a time.
+            Added to the bill when the customer pays by credit card. Does not apply to debit. Set to 0 to disable.
           </p>
-
-          <div className="flex flex-col gap-2 mb-4">
-            {[
-              { value: 'none',            label: 'None — no surcharge or discount',        icon: null },
-              { value: 'card_surcharge',  label: 'Credit/Debit card surcharge',             icon: CreditCard },
-              { value: 'cash_discount',   label: 'Cash-only discount',                      icon: Banknote },
-            ].map(opt => (
-              <label
-                key={opt.value}
-                className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
-                  settings.surcharge_type === opt.value
-                    ? 'border-pink-400 bg-pink-50 text-pink-800'
-                    : 'border-gray-200 hover:bg-gray-50'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="surcharge_type"
-                  value={opt.value}
-                  checked={settings.surcharge_type === opt.value}
-                  onChange={e => set('surcharge_type', e.target.value)}
-                  className="accent-pink-600"
-                />
-                <span className="text-sm font-medium">{opt.label}</span>
-              </label>
-            ))}
-          </div>
-
-          {settings.surcharge_type !== 'none' && (
-            <div className="border-t border-gray-100 pt-4">
-              <p className="text-sm font-medium text-gray-700 mb-3">
-                {surchargeLabel} Amount
-              </p>
-              <div className="flex gap-3 items-center">
-                <div className="flex rounded-lg overflow-hidden border border-gray-300">
-                  {['percent', 'fixed'].map(m => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => set('surcharge_mode', m)}
-                      className={`px-3 py-2 text-sm font-medium transition-colors ${
-                        settings.surcharge_mode === m
-                          ? 'bg-pink-600 text-white'
-                          : 'bg-white text-gray-600 hover:bg-gray-50'
-                      }`}
-                    >
-                      {m === 'percent' ? '%' : '$'}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max={settings.surcharge_mode === 'percent' ? 100 : undefined}
-                  value={settings.surcharge_value || ''}
-                  onChange={e => set('surcharge_value', parseFloat(e.target.value) || 0)}
-                  placeholder={settings.surcharge_mode === 'percent' ? 'e.g. 2.5' : 'e.g. 1.50'}
-                  className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                />
+          <div className="flex flex-col gap-4">
+            <SettingRow label="Surcharge Type">
+              <div className="flex rounded-lg overflow-hidden border border-gray-300 w-fit">
+                {[['percent', '%'], ['fixed', '$']].map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => set('credit_surcharge_mode', m)}
+                    className={`px-4 py-2 text-sm font-medium transition-colors ${
+                      (settings.credit_surcharge_mode ?? 'percent') === m
+                        ? 'bg-pink-600 text-white'
+                        : 'bg-white text-gray-600 hover:bg-gray-50'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
+            </SettingRow>
+            <SettingRow
+              label="Surcharge Amount"
+              hint={(settings.credit_surcharge_mode ?? 'percent') === 'percent'
+                ? 'Enter a percentage, e.g. 2.5 for 2.5%'
+                : 'Enter a flat dollar amount, e.g. 1.50'}
+            >
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max={(settings.credit_surcharge_mode ?? 'percent') === 'percent' ? 100 : undefined}
+                value={settings.credit_surcharge_value ?? ''}
+                onChange={e => set('credit_surcharge_value', parseFloat(e.target.value) || 0)}
+                placeholder="0 = disabled"
+                className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+            </SettingRow>
+            {parseFloat(settings.credit_surcharge_value) > 0 && (
+              <p className="text-xs text-orange-700 bg-orange-50 rounded-lg px-3 py-2">
+                {(settings.credit_surcharge_mode ?? 'percent') === 'percent'
+                  ? `Credit card payments will be charged an extra ${settings.credit_surcharge_value}%.`
+                  : `Credit card payments will be charged an extra $${parseFloat(settings.credit_surcharge_value).toFixed(2)}.`}
+              </p>
+            )}
+          </div>
+        </div>
 
-              {surchargePreview && (
-                <p className="text-xs text-pink-700 bg-pink-50 rounded-lg px-3 py-2 mt-3">
-                  {surchargePreview}
-                </p>
-              )}
-            </div>
+        {/* ── Cash Discount ── */}
+        <div className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
+            <Banknote size={16} /> Cash Discount
+          </h2>
+          <p className="text-xs text-gray-500 mb-4">
+            Percentage discount applied when the entire bill is paid in cash (no card, debit, or gift card). Set to 0 to disable.
+          </p>
+          <SettingRow label="Discount (%)" hint="e.g. 10 for 10% off — applied to the service total">
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              max="100"
+              value={settings.cash_discount_pct ?? ''}
+              onChange={e => set('cash_discount_pct', parseFloat(e.target.value) || 0)}
+              placeholder="0 = disabled"
+              className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+            />
+          </SettingRow>
+          {parseFloat(settings.cash_discount_pct) > 0 && (
+            <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 mt-4">
+              Customers paying 100% in cash receive a {settings.cash_discount_pct}% discount.
+            </p>
           )}
         </div>
 

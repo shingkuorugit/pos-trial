@@ -155,12 +155,12 @@ create table if not exists app_settings (
 );
 
 insert into app_settings (key, value) values
-  ('tax_rate',        '0.13'),
-  ('salon_name',      'Nail Studio'),
-  ('currency',        'CAD'),
-  ('surcharge_type',  'none'),
-  ('surcharge_value', '0'),
-  ('surcharge_mode',  'percent')
+  ('tax_rate',               '0.13'),
+  ('salon_name',             'Nail Studio'),
+  ('currency',               'CAD'),
+  ('credit_surcharge_mode',  'percent'),
+  ('credit_surcharge_value', '0'),
+  ('cash_discount_pct',      '0')
 on conflict (key) do nothing;
 
 -- ============================================================
