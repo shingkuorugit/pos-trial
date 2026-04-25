@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from 'react'
 import { db } from '../lib/db.js'
 import { fmt } from '../utils/calculations.js'
-import { Search, UserPlus, X, ChevronDown, ChevronUp } from 'lucide-react'
+import { Search, UserPlus, X, ChevronDown, ChevronUp, Download } from 'lucide-react'
+import * as XLSX from 'xlsx'
 
 function formatDate(dateStr) {
   if (!dateStr) return ''
@@ -165,6 +166,25 @@ export default function Clients() {
     await refresh()
   }
 
+  function handleExport() {
+    const headers = ['Name', 'Phone', 'Email', 'Total Visits', 'Last Visit', 'Notes']
+    const rows = [...clients]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(c => [
+        c.name,
+        c.phone || '',
+        c.email || '',
+        c.visit_count || 0,
+        c.last_visit_date || '',
+        c.notes || '',
+      ])
+    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows])
+    ws['!cols'] = [{ wch: 22 }, { wch: 16 }, { wch: 28 }, { wch: 13 }, { wch: 14 }, { wch: 30 }]
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Clients')
+    XLSX.writeFile(wb, `clients_${new Date().toISOString().split('T')[0]}.xlsx`)
+  }
+
   const filtered = useMemo(() => {
     const base = [...clients].sort((a, b) => a.name.localeCompare(b.name))
     if (!search.trim()) return base
@@ -185,12 +205,21 @@ export default function Clients() {
           <h1 className="text-2xl font-bold text-gray-900">Clients</h1>
           <p className="text-sm text-gray-500 mt-0.5">{clients.length} total</p>
         </div>
-        <button
-          onClick={() => setShowAdd(o => !o)}
-          className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700"
-        >
-          <UserPlus size={16} /> Add Client
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={handleExport}
+            disabled={clients.length === 0}
+            className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-40"
+          >
+            <Download size={16} /> Export
+          </button>
+          <button
+            onClick={() => setShowAdd(o => !o)}
+            className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700"
+          >
+            <UserPlus size={16} /> Add Client
+          </button>
+        </div>
       </div>
 
       {showAdd && (
