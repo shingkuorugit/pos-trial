@@ -153,6 +153,18 @@ export default function SlipForm() {
   const paymentTotal = calcPaymentTotal(payment)
   const remaining    = parseFloat((grandTotal - paymentTotal).toFixed(2))
 
+  // "What if" totals for display — calculated on full service+tips with each scenario
+  const baseTotal = parseFloat((serviceTotal + tipsTotal).toFixed(2))
+  const ifCashPct    = parseFloat(settings.cash_discount_pct)   || 0
+  const ifCreditVal  = parseFloat(settings.credit_surcharge_value) || 0
+  const ifCreditMode = settings.credit_surcharge_mode ?? 'percent'
+  const ifCashTotal = ifCashPct > 0
+    ? parseFloat((baseTotal - baseTotal * ifCashPct / 100).toFixed(2))
+    : null
+  const ifCreditTotal = ifCreditVal > 0
+    ? parseFloat((baseTotal + (ifCreditMode === 'fixed' ? ifCreditVal : baseTotal * ifCreditVal / 100)).toFixed(2))
+    : null
+
   // ── Submit ────────────────────────────────────────────────────────────────
   async function handleSubmit(e) {
     e.preventDefault()
@@ -446,6 +458,22 @@ export default function SlipForm() {
               <span>Grand Total</span>
               <span>{fmt(grandTotal)}</span>
             </div>
+            {(ifCashTotal !== null || ifCreditTotal !== null) && subtotal > 0 && (
+              <div className="flex flex-col gap-1 border-t border-gray-100 pt-2 mt-1">
+                {ifCashTotal !== null && (
+                  <div className="flex justify-between text-xs text-green-700">
+                    <span>If paying cash ({ifCashPct}% discount)</span>
+                    <span className="font-medium">{fmt(ifCashTotal)}</span>
+                  </div>
+                )}
+                {ifCreditTotal !== null && (
+                  <div className="flex justify-between text-xs text-orange-600">
+                    <span>If paying credit ({ifCreditMode === 'percent' ? `${ifCreditVal}% fee` : `$${ifCreditVal.toFixed(2)} fee`})</span>
+                    <span className="font-medium">{fmt(ifCreditTotal)}</span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </section>
 
