@@ -1,7 +1,7 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { db } from '../lib/db.js'
 import { fmt } from '../utils/calculations.js'
-import { Search, UserPlus, X, ChevronDown, ChevronUp, Download } from 'lucide-react'
+import { Search, UserPlus, X, ChevronDown, ChevronUp, Download, Upload } from 'lucide-react'
 import * as XLSX from 'xlsx'
 
 function formatDate(dateStr) {
@@ -139,12 +139,15 @@ function ClientDetail({ client, onClose }) {
 }
 
 export default function Clients() {
-  const [clients, setClients] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [search, setSearch] = useState('')
-  const [showAdd, setShowAdd] = useState(false)
-  const [form, setForm] = useState({ name: '', phone: '', email: '', notes: '' })
-  const [selected, setSelected] = useState(null)
+  const [clients,       setClients]       = useState([])
+  const [loading,       setLoading]       = useState(true)
+  const [search,        setSearch]        = useState('')
+  const [showAdd,       setShowAdd]       = useState(false)
+  const [form,          setForm]          = useState({ name: '', phone: '', email: '', notes: '' })
+  const [selected,      setSelected]      = useState(null)
+  const [importStatus,  setImportStatus]  = useState(null)
+  const [importLoading, setImportLoading] = useState(false)
+  const fileRef = useRef(null)
 
   useEffect(() => {
     db.getClients().then(data => {
@@ -164,6 +167,73 @@ export default function Clients() {
     setForm({ name: '', phone: '', email: '', notes: '' })
     setShowAdd(false)
     await refresh()
+  }
+
+  function downloadTemplate() {
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Name', 'Phone', 'Email', 'Notes'],
+      ['Jane Smith', '416-555-0101', 'jane@email.com', 'Prefers gel nails'],
+      ['John Doe',   '647-555-0202', '',               ''],
+    ])
+    ws['!cols'] = [{ wch: 22 }, { wch: 16 }, { wch: 28 }, { wch: 30 }]
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Clients')
+    XLSX.writeFile(wb, 'client_import_template.xlsx')
+  }
+
+  async function handleImport(file) {
+    if (!file) return
+    setImportLoading(true)
+    setImportStatus(null)
+    try {
+      const buf  = await file.arrayBuffer()
+      const wb   = XLSX.read(buf, { type: 'array' })
+      const ws   = wb.Sheets[wb.SheetNames[0]]
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' })
+
+      // Find header row — look for a row containing "Name"
+      let headerIdx = rows.findIndex(r =>
+        r.some(cell => String(cell).trim().toLowerCase() === 'name')
+      )
+      if (headerIdx === -1) {
+        setImportStatus({ error: 'Could not find a "Name" header row. Please use the template.' })
+        setImportLoading(false)
+        return
+      }
+
+      const headers = rows[headerIdx].map(h => String(h).trim().toLowerCase())
+      const col = key => headers.indexOf(key)
+
+      const dataRows = rows.slice(headerIdx + 1).filter(r =>
+        r.some(cell => String(cell).trim() !== '')
+      )
+
+      let added = 0
+      const errors = []
+
+      for (const row of dataRows) {
+        const name = String(row[col('name')] ?? '').trim()
+        if (!name) { errors.push(`Skipped row — missing name`); continue }
+        try {
+          await db.addClient({
+            name,
+            phone: String(row[col('phone')] ?? '').trim(),
+            email: String(row[col('email')] ?? '').trim(),
+            notes: String(row[col('notes')] ?? '').trim(),
+          })
+          added++
+        } catch {
+          errors.push(`Failed to add: ${name}`)
+        }
+      }
+
+      await refresh()
+      setImportStatus({ added, errors })
+    } catch {
+      setImportStatus({ error: 'Could not read the file. Make sure it is a valid .xlsx file.' })
+    }
+    setImportLoading(false)
+    if (fileRef.current) fileRef.current.value = ''
   }
 
   function handleExport() {
@@ -205,7 +275,20 @@ export default function Clients() {
           <h1 className="text-2xl font-bold text-gray-900">Clients</h1>
           <p className="text-sm text-gray-500 mt-0.5">{clients.length} total</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap justify-end">
+          <button
+            onClick={downloadTemplate}
+            className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50"
+          >
+            <Download size={16} /> Template
+          </button>
+          <button
+            onClick={() => fileRef.current?.click()}
+            disabled={importLoading}
+            className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-40"
+          >
+            <Upload size={16} /> {importLoading ? 'Importing…' : 'Import'}
+          </button>
           <button
             onClick={handleExport}
             disabled={clients.length === 0}
@@ -219,8 +302,30 @@ export default function Clients() {
           >
             <UserPlus size={16} /> Add Client
           </button>
+          <input
+            ref={fileRef} type="file" accept=".xlsx,.xls" className="hidden"
+            onChange={e => { handleImport(e.target.files[0]); e.target.value = '' }}
+          />
         </div>
       </div>
+
+      {importStatus && (
+        <div className={`rounded-lg px-4 py-3 text-sm mb-4 flex items-start justify-between gap-3 ${importStatus.error ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-green-50 text-green-700 border border-green-200'}`}>
+          <div>
+            {importStatus.error
+              ? importStatus.error
+              : <><span className="font-medium">{importStatus.added} client{importStatus.added !== 1 ? 's' : ''} added.</span>
+                  {importStatus.errors.length > 0 && (
+                    <ul className="mt-1 list-disc list-inside text-xs opacity-80">
+                      {importStatus.errors.map((e, i) => <li key={i}>{e}</li>)}
+                    </ul>
+                  )}
+                </>
+            }
+          </div>
+          <button onClick={() => setImportStatus(null)} className="shrink-0 opacity-60 hover:opacity-100"><X size={15} /></button>
+        </div>
+      )}
 
       {showAdd && (
         <form onSubmit={handleAdd} className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
