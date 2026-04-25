@@ -120,7 +120,8 @@ export default function SlipForm() {
       if (l._id !== lid) return l
       if (field === 'serviceId') {
         const svc = services.find(s => s.id === value)
-        return { ...l, serviceId: value, price: svc ? String(svc.price) : '' }
+        const autoPrice = svc && svc.price > 0 ? String(svc.price) : ''
+        return { ...l, serviceId: value, price: autoPrice }
       }
       if (field === 'techId') {
         return { ...l, techId: value, _lockedCommPct: undefined }
@@ -352,7 +353,7 @@ export default function SlipForm() {
                     className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                   >
                     <option value="">Service…</option>
-                    {services.map(s => <option key={s.id} value={s.id}>{s.name} — {fmt(s.price)}</option>)}
+                    {services.map(s => <option key={s.id} value={s.id}>{s.name} — {s.price > 0 ? fmt(s.price) : 'Custom'}</option>)}
                   </select>
                   <div className="col-span-2">
                     <input

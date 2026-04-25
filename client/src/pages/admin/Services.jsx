@@ -245,7 +245,7 @@ export default function Services() {
                   {!svc.is_active && <span className="text-xs text-red-500">Inactive</span>}
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="font-semibold text-gray-700">{fmt(svc.price)}</span>
+                  <span className="font-semibold text-gray-700">{svc.price > 0 ? fmt(svc.price) : 'Custom'}</span>
                   <button onClick={() => startEdit(svc)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700">
                     <Edit2 size={14} />
                   </button>
