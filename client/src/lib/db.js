@@ -115,6 +115,25 @@ export const db = {
     }).eq('id', clientId)
   },
 
+  // ── Discount Presets ───────────────────────────────────────────────────────
+  async getDiscountPresets() {
+    const { data } = await supabase.from('discount_presets').select('*').order('sort_order').order('name')
+    return data ?? []
+  },
+
+  async addDiscountPreset(data) {
+    const { data: preset } = await supabase.from('discount_presets').insert(data).select().single()
+    return preset
+  },
+
+  async updateDiscountPreset(id, data) {
+    await supabase.from('discount_presets').update(data).eq('id', id)
+  },
+
+  async deleteDiscountPreset(id) {
+    await supabase.from('discount_presets').delete().eq('id', id)
+  },
+
   // ── Settings ───────────────────────────────────────────────────────────────
   async getSettings() {
     const { data } = await supabase.from('app_settings').select('*')

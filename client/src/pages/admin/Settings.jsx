@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
-import { Settings2, Check, CreditCard, Banknote } from 'lucide-react'
+import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2 } from 'lucide-react'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -13,17 +13,44 @@ function SettingRow({ label, hint, children }) {
   )
 }
 
+const EMPTY_PRESET = { name: '', mode: 'percent', value: '' }
+
 export default function AdminSettings() {
   const [settings, setSettings] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saved, setSaved] = useState(false)
 
+  const [presets, setPresets]       = useState([])
+  const [newPreset, setNewPreset]   = useState(EMPTY_PRESET)
+  const [presetError, setPresetError] = useState('')
+
   useEffect(() => {
-    db.getSettings().then(data => {
+    Promise.all([db.getSettings(), db.getDiscountPresets()]).then(([data, ps]) => {
       setSettings(data)
+      setPresets(ps)
       setLoading(false)
     })
   }, [])
+
+  async function handleAddPreset(e) {
+    e.preventDefault()
+    if (!newPreset.name.trim()) { setPresetError('Name is required'); return }
+    if (!newPreset.value || parseFloat(newPreset.value) <= 0) { setPresetError('Value must be greater than 0'); return }
+    setPresetError('')
+    const saved = await db.addDiscountPreset({
+      name:  newPreset.name.trim(),
+      mode:  newPreset.mode,
+      value: parseFloat(newPreset.value),
+      sort_order: presets.length,
+    })
+    setPresets(prev => [...prev, saved])
+    setNewPreset(EMPTY_PRESET)
+  }
+
+  async function handleDeletePreset(id) {
+    await db.deleteDiscountPreset(id)
+    setPresets(prev => prev.filter(p => p.id !== id))
+  }
 
   function set(key, value) { setSettings(s => ({ ...s, [key]: value })) }
 
@@ -188,6 +215,81 @@ export default function AdminSettings() {
           {saved ? <><Check size={16} /> Saved!</> : 'Save Settings'}
         </button>
       </form>
+
+      {/* ── Discount Presets ── */}
+      <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
+        <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
+          <Tag size={16} /> Discount Presets
+        </h2>
+        <p className="text-xs text-gray-500 mb-4">
+          Saved discounts that appear as a quick-select dropdown on the slip form.
+        </p>
+
+        {/* Existing presets */}
+        {presets.length > 0 && (
+          <div className="flex flex-col gap-2 mb-4">
+            {presets.map(p => (
+              <div key={p.id} className="flex items-center justify-between px-3 py-2 bg-gray-50 rounded-lg text-sm">
+                <span className="font-medium text-gray-800">{p.name}</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-gray-500">
+                    {p.mode === 'percent' ? `${parseFloat(p.value)}%` : `$${parseFloat(p.value).toFixed(2)}`} off
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePreset(p.id)}
+                    className="text-gray-400 hover:text-red-500"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Add new preset */}
+        <form onSubmit={handleAddPreset} className="flex flex-col gap-2">
+          <div className="flex gap-2">
+            <input
+              type="text"
+              placeholder="Name (e.g. Student Discount)"
+              value={newPreset.name}
+              onChange={e => setNewPreset(p => ({ ...p, name: e.target.value }))}
+              className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+            />
+            <div className="flex rounded-lg overflow-hidden border border-gray-300 shrink-0">
+              {[['percent', '%'], ['fixed', '$']].map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setNewPreset(p => ({ ...p, mode: m }))}
+                  className={`px-3 py-2 text-sm font-medium transition-colors ${
+                    newPreset.mode === m ? 'bg-pink-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="number" step="0.01" min="0"
+              max={newPreset.mode === 'percent' ? 100 : undefined}
+              placeholder={newPreset.mode === 'percent' ? 'e.g. 10' : '0.00'}
+              value={newPreset.value}
+              onChange={e => setNewPreset(p => ({ ...p, value: e.target.value }))}
+              className="w-24 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+            />
+            <button
+              type="submit"
+              className="flex items-center gap-1 bg-pink-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-pink-700 shrink-0"
+            >
+              <Plus size={15} /> Add
+            </button>
+          </div>
+          {presetError && <p className="text-xs text-red-600">{presetError}</p>}
+        </form>
+      </div>
     </div>
   )
 }

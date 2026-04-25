@@ -49,7 +49,8 @@ export default function SlipForm() {
   const [lineItems,      setLineItems]      = useState([])
   const [tips,           setTips]           = useState({})
   const [customerTip,    setCustomerTip]    = useState({ amount: '', method: '' })
-  const [discount,       setDiscount]       = useState({ amount: '', reason: '', mode: 'fixed' })
+  const [discountPresets, setDiscountPresets] = useState([])
+  const [discount,        setDiscount]        = useState({ amount: '', reason: '', mode: 'fixed' })
   const [payment,        setPayment]        = useState({ cash: '', credit: '', debit: '', gift_card: '' })
   const [giftCardNumber, setGiftCardNumber] = useState('')
   const [showGCModal,    setShowGCModal]    = useState(false)
@@ -60,12 +61,14 @@ export default function SlipForm() {
 
   useEffect(() => {
     async function load() {
-      const [ts, svcs, st, existingSlip] = await Promise.all([
+      const [ts, svcs, st, existingSlip, presets] = await Promise.all([
         db.getTechs(),
         db.getServices(),
         db.getSettings(),
         isEdit ? db.getSlip(id) : Promise.resolve(null),
+        db.getDiscountPresets(),
       ])
+      setDiscountPresets(presets)
 
       const activeTechs    = ts.filter(t => t.is_active)
       const activeServices = svcs.filter(s => s.is_active)
@@ -453,7 +456,7 @@ export default function SlipForm() {
           <div className="flex flex-col gap-3">
             {lineItems.map(line => (
               <div key={line._id} className="flex gap-2 items-start">
-                <div className="flex-1 grid grid-cols-2 gap-2">
+                <div className="flex-1 grid grid-cols-3 gap-2">
                   <select
                     value={line.serviceId}
                     onChange={e => updateLine(line._id, 'serviceId', e.target.value)}
@@ -470,14 +473,12 @@ export default function SlipForm() {
                     <option value="">Tech…</option>
                     {techs.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                   </select>
-                  <div className="col-span-2">
-                    <input
-                      type="number" step="0.01" min="0" placeholder="Price ($)"
-                      value={line.price}
-                      onChange={e => updateLine(line._id, 'price', e.target.value)}
-                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                    />
-                  </div>
+                  <input
+                    type="number" step="0.01" min="0" placeholder="Price ($)"
+                    value={line.price}
+                    onChange={e => updateLine(line._id, 'price', e.target.value)}
+                    className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                  />
                 </div>
                 {lineItems.length > 1 && (
                   <button type="button" onClick={() => removeLine(line._id)} className="mt-0.5 p-2 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50">
@@ -495,6 +496,23 @@ export default function SlipForm() {
         {/* ── Discount ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Discount</h2>
+          {discountPresets.length > 0 && (
+            <select
+              value=""
+              onChange={e => {
+                const preset = discountPresets.find(p => p.id === e.target.value)
+                if (preset) setDiscount({ mode: preset.mode, amount: String(preset.value), reason: preset.name })
+              }}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-pink-500"
+            >
+              <option value="">Quick discount…</option>
+              {discountPresets.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.name} — {p.mode === 'percent' ? `${parseFloat(p.value)}%` : `$${parseFloat(p.value).toFixed(2)}`} off
+                </option>
+              ))}
+            </select>
+          )}
           <div className="flex gap-2">
             <div className="flex rounded-lg overflow-hidden border border-gray-300 shrink-0">
               {[['fixed', '$'], ['percent', '%']].map(([m, label]) => (
