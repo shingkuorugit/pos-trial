@@ -431,74 +431,6 @@ export default function SlipForm() {
           </div>
         </section>
 
-        {/* ── Tips ── */}
-        {uniqueTechIds.length > 0 && (
-          <section className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Tips</h2>
-            <div className="flex flex-col gap-4">
-
-              {/* Customer total tip — auto-splits by service ratio */}
-              <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
-                <span className="text-sm font-medium text-gray-700 w-20 shrink-0">Customer</span>
-                <input
-                  type="number" step="0.01" min="0" placeholder="Total tip"
-                  value={customerTip.amount}
-                  onChange={e => {
-                    const amount = e.target.value
-                    setCustomerTip(t => ({ ...t, amount }))
-                    applyCustomerTip(amount, customerTip.method)
-                  }}
-                  className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                />
-                <div className="flex rounded-lg overflow-hidden border border-gray-300 shrink-0">
-                  {[['cash', 'Cash'], ['card', 'Card']].map(([m, label]) => (
-                    <button
-                      key={m} type="button"
-                      onClick={() => {
-                        setCustomerTip(t => ({ ...t, method: m }))
-                        if (customerTip.amount) applyCustomerTip(customerTip.amount, m)
-                      }}
-                      className={`px-3 py-2 text-xs font-medium transition-colors ${
-                        customerTip.method === m ? 'bg-pink-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Per-tech fields — auto-filled but fully editable */}
-              <div className="flex flex-col gap-2">
-                <div className="grid grid-cols-3 text-xs text-gray-400 font-medium px-0.5">
-                  <span className="w-20">Tech</span>
-                  <span>Cash Tip</span>
-                  <span>Card Tip</span>
-                </div>
-                {uniqueTechIds.map(techId => {
-                  const tech = techs.find(t => t.id === techId)
-                  const tip  = tips[techId] || { cash: '', card: '' }
-                  return (
-                    <div key={techId} className="flex items-center gap-3">
-                      <span className="text-sm font-medium text-gray-700 w-20 shrink-0">{tech?.name}</span>
-                      <input type="number" step="0.01" min="0" placeholder="0.00"
-                        value={tip.cash}
-                        onChange={e => updateTip(techId, 'cash', e.target.value)}
-                        className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                      />
-                      <input type="number" step="0.01" min="0" placeholder="0.00"
-                        value={tip.card}
-                        onChange={e => updateTip(techId, 'card', e.target.value)}
-                        className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                      />
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          </section>
-        )}
-
         {/* ── Discount ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Discount</h2>
@@ -568,6 +500,74 @@ export default function SlipForm() {
             )}
           </div>
         </section>
+
+        {/* ── Tips ── */}
+        {uniqueTechIds.length > 0 && (
+          <section className="bg-white rounded-xl border border-gray-200 p-5">
+            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Tips</h2>
+            <div className="flex flex-col gap-4">
+
+              {/* Customer total tip — auto-splits by service ratio */}
+              <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
+                <span className="text-sm font-medium text-gray-700 w-20 shrink-0">Customer</span>
+                <input
+                  type="number" step="0.01" min="0" placeholder="Total tip"
+                  value={customerTip.amount}
+                  onChange={e => {
+                    const amount = e.target.value
+                    setCustomerTip(t => ({ ...t, amount }))
+                    applyCustomerTip(amount, customerTip.method)
+                  }}
+                  className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                />
+                <div className="flex rounded-lg overflow-hidden border border-gray-300 shrink-0">
+                  {[['cash', 'Cash'], ['card', 'Card']].map(([m, label]) => (
+                    <button
+                      key={m} type="button"
+                      onClick={() => {
+                        setCustomerTip(t => ({ ...t, method: m }))
+                        if (customerTip.amount) applyCustomerTip(customerTip.amount, m)
+                      }}
+                      className={`px-3 py-2 text-xs font-medium transition-colors ${
+                        customerTip.method === m ? 'bg-pink-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Per-tech fields — auto-filled but fully editable */}
+              <div className="flex flex-col gap-2">
+                <div className="grid grid-cols-3 text-xs text-gray-400 font-medium px-0.5">
+                  <span className="w-20">Tech</span>
+                  <span>Cash Tip</span>
+                  <span>Card Tip</span>
+                </div>
+                {uniqueTechIds.map(techId => {
+                  const tech = techs.find(t => t.id === techId)
+                  const tip  = tips[techId] || { cash: '', card: '' }
+                  return (
+                    <div key={techId} className="flex items-center gap-3">
+                      <span className="text-sm font-medium text-gray-700 w-20 shrink-0">{tech?.name}</span>
+                      <input type="number" step="0.01" min="0" placeholder="0.00"
+                        value={tip.cash}
+                        onChange={e => updateTip(techId, 'cash', e.target.value)}
+                        className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                      />
+                      <input type="number" step="0.01" min="0" placeholder="0.00"
+                        value={tip.card}
+                        onChange={e => updateTip(techId, 'card', e.target.value)}
+                        className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* ── Payment ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
