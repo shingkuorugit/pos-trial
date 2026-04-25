@@ -236,6 +236,13 @@ export default function SlipForm() {
   const paymentTotal = calcPaymentTotal(payment)
   const remaining    = parseFloat((grandTotal - paymentTotal).toFixed(2))
 
+  // Tip mismatch — per-tech fields must sum to customer tip total when one is set
+  const customerTipTotal = parseFloat(customerTip.amount) || 0
+  const perTechTipSum    = parseFloat(
+    uniqueTechIds.reduce((s, id) => s + (parseFloat((tips[id] || {})[customerTip.method]) || 0), 0).toFixed(2)
+  )
+  const tipMismatch = customerTipTotal > 0 && Math.abs(perTechTipSum - customerTipTotal) > 0.01
+
   // "What if" totals — always shown when there are services so staff can quote the customer
   const baseTotal    = parseFloat((serviceTotal + tipsTotal).toFixed(2))
   const ifCashPct    = parseFloat(settings.cash_discount_pct)    || 0
@@ -251,6 +258,10 @@ export default function SlipForm() {
 
     if (lineItems.filter(l => l.techId && l.serviceId).length === 0) {
       setError('Add at least one service line')
+      return
+    }
+    if (tipMismatch) {
+      setError(`Tip breakdown ${fmt(perTechTipSum)} must equal the customer tip total ${fmt(customerTipTotal)}`)
       return
     }
     if (remaining !== 0) {
@@ -606,6 +617,12 @@ export default function SlipForm() {
                   )
                 })}
               </div>
+
+              {tipMismatch && (
+                <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">
+                  Tip breakdown {fmt(perTechTipSum)} — must equal customer tip {fmt(customerTipTotal)}
+                </p>
+              )}
             </div>
           </section>
         )}
