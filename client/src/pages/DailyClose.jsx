@@ -11,7 +11,7 @@ function StaffBreakdown({ slips }) {
     slips.forEach(slip => {
       slip.line_items?.forEach(li => {
         if (!map[li.techId]) map[li.techId] = { name: li.techName, revenue: 0, cash_tips: 0, card_tips: 0 }
-        map[li.techId].revenue += li.commission_base || 0
+        map[li.techId].revenue += li.price || 0
       })
       slip.tips?.forEach(tip => {
         if (!map[tip.techId]) map[tip.techId] = { name: tip.techName, revenue: 0, cash_tips: 0, card_tips: 0 }
@@ -111,8 +111,7 @@ export default function DailyClose() {
     gift_card: todaySlips.reduce((s, sl) => s + (sl.payment_gift_card || 0), 0),
   }), [todaySlips])
 
-  const totalServiceRevenue = todaySlips.reduce((s, sl) =>
-    s + (sl.line_items || []).reduce((a, li) => a + (li.commission_base || 0), 0), 0)
+  const totalServiceRevenue = todaySlips.reduce((s, sl) => s + (sl.subtotal || 0), 0)
   const totalTax       = todaySlips.reduce((s, sl) => s + (sl.tax_amount       || 0), 0)
   const totalSurcharge = todaySlips.reduce((s, sl) => s + (sl.surcharge_amount || 0), 0)
   const totalTips      = todaySlips.reduce((s, sl) =>
@@ -157,7 +156,7 @@ export default function DailyClose() {
     todaySlips.forEach(slip => {
       slip.line_items?.forEach(li => {
         if (!staffMap[li.techId]) staffMap[li.techId] = { name: li.techName, services: 0, cash_tips: 0, card_tips: 0 }
-        staffMap[li.techId].services += li.commission_base || 0
+        staffMap[li.techId].services += li.price || 0
       })
       slip.tips?.forEach(tip => {
         if (!staffMap[tip.techId]) staffMap[tip.techId] = { name: tip.techName, services: 0, cash_tips: 0, card_tips: 0 }
