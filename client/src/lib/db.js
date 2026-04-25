@@ -259,6 +259,10 @@ export const db = {
     return db.getSlip(slip.id)
   },
 
+  async updateSlipDate(id, date) {
+    await supabase.from('slips').update({ date }).eq('id', id)
+  },
+
   async updateSlip(id, { line_items, tips, clientId, clientName, ...rest }) {
     await supabase.from('slips').update({
       ...rest,

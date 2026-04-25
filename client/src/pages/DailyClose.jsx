@@ -79,10 +79,11 @@ const METHODS = [
 ]
 
 export default function DailyClose() {
-  const { user } = useAuth()
+  const { user, role } = useAuth()
 
   const [selectedDate, setSelectedDate] = useState(TODAY)
-  const isToday = selectedDate === TODAY
+  const isToday   = selectedDate === TODAY
+  const canEdit   = isToday || role === 'owner'
 
   const [todaySlips, setTodaySlips] = useState([])
   const [loading,    setLoading]    = useState(true)
@@ -316,13 +317,19 @@ export default function DailyClose() {
         </button>
       </div>
 
-      {!isToday && (
+      {!isToday && !canEdit && (
         <div className="bg-gray-50 border border-gray-200 text-gray-600 rounded-lg px-4 py-3 text-sm mb-5">
           Viewing past date — read only. Navigate to today to submit or edit a close.
         </div>
       )}
 
-      {isToday && submitted && (
+      {!isToday && canEdit && (
+        <div className="bg-blue-50 border border-blue-200 text-blue-700 rounded-lg px-4 py-3 text-sm mb-5">
+          Viewing past date — you can submit or update this close as owner.
+        </div>
+      )}
+
+      {submitted && (
         <div className="bg-green-50 border border-green-200 text-green-700 rounded-lg px-4 py-3 text-sm mb-5">
           Daily close submitted. You can update it below if needed.
         </div>
@@ -371,7 +378,7 @@ export default function DailyClose() {
                     type="number" step="0.01" min="0" placeholder="0.00"
                     value={actual[key]}
                     onChange={e => setActual(a => ({ ...a, [key]: e.target.value }))}
-                    disabled={!isToday}
+                    disabled={!canEdit}
                     className="w-24 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-50 disabled:text-gray-500"
                   />
                 </div>
@@ -399,12 +406,12 @@ export default function DailyClose() {
             rows={2} value={notes}
             onChange={e => setNotes(e.target.value)}
             placeholder="Any notes for today's close…"
-            disabled={!isToday}
+            disabled={!canEdit}
             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 resize-none disabled:bg-gray-50 disabled:text-gray-500"
           />
         </div>
 
-        {isToday && (
+        {canEdit && (
           <button
             type="submit"
             className="w-full flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-3 text-sm font-medium hover:bg-pink-700"

@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { fmt } from '../utils/calculations.js'
-import { Download, Search, ChevronDown } from 'lucide-react'
+import { Download, Search, ChevronDown, Upload, X } from 'lucide-react'
 import * as XLSX from 'xlsx'
 
 function localToday() {
@@ -110,6 +110,9 @@ export default function RawSlipReport() {
   const [selectedServices, setSelectedServices] = useState([])
   const [paymentMethod,    setPaymentMethod]    = useState('all')
   const [clientSearch,     setClientSearch]     = useState('')
+  const [correctionStatus,  setCorrectionStatus]  = useState(null)
+  const [correctionLoading, setCorrectionLoading] = useState(false)
+  const correctionFileRef = useRef(null)
 
   // Fetch techs and services once on mount
   useEffect(() => {
@@ -242,6 +245,76 @@ export default function RawSlipReport() {
     }))
   }, [rows])
 
+  async function handleUploadCorrections(file) {
+    if (!file) return
+    setCorrectionLoading(true)
+    setCorrectionStatus(null)
+    try {
+      const buf  = await file.arrayBuffer()
+      const wb   = XLSX.read(buf, { type: 'array' })
+      const ws   = wb.Sheets[wb.SheetNames[0]]
+      const rawRows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' })
+
+      // Find header row containing both "date" and "slip id"
+      const headerIdx = rawRows.findIndex(r => {
+        const lower = r.map(c => String(c).trim().toLowerCase())
+        return lower.includes('date') && lower.includes('slip id')
+      })
+      if (headerIdx === -1) {
+        setCorrectionStatus({ error: 'Could not find "Date" and "Slip ID" columns. Please use an exported Slip Report file.' })
+        setCorrectionLoading(false)
+        return
+      }
+
+      const headers  = rawRows[headerIdx].map(c => String(c).trim().toLowerCase())
+      const dateCol  = headers.indexOf('date')
+      const idCol    = headers.indexOf('slip id')
+      const dataRows = rawRows.slice(headerIdx + 1)
+
+      // Build map of slipId -> date, taking the first non-empty date per slip
+      const dateMap = {}
+      const dateRe  = /^\d{4}-\d{2}-\d{2}$/
+      for (const row of dataRows) {
+        const slipId = String(row[idCol] ?? '').trim()
+        const rawDate = String(row[dateCol] ?? '').trim()
+        if (!slipId || slipId.length < 8) continue
+        // Expand shortened IDs from the "abc123…" display format — skip those
+        if (slipId.endsWith('…') || slipId.endsWith('...')) continue
+        if (!dateMap[slipId] && dateRe.test(rawDate)) {
+          dateMap[slipId] = rawDate
+        }
+      }
+
+      const entries = Object.entries(dateMap)
+      if (entries.length === 0) {
+        setCorrectionStatus({ error: 'No valid Slip ID + Date pairs found. Make sure dates are in YYYY-MM-DD format and Slip IDs are full UUIDs (not the shortened display).' })
+        setCorrectionLoading(false)
+        return
+      }
+
+      let updated = 0
+      const errors = []
+      for (const [slipId, newDate] of entries) {
+        try {
+          await db.updateSlipDate(slipId, newDate)
+          updated++
+        } catch {
+          errors.push(slipId.slice(0, 8))
+        }
+      }
+
+      // Reload slips for the current date range
+      const fresh = await db.getSlipsByRange(dateFrom, dateTo)
+      setAllSlips(fresh)
+
+      setCorrectionStatus({ updated, errors })
+    } catch {
+      setCorrectionStatus({ error: 'Could not read the file. Make sure it is a valid .xlsx file.' })
+    }
+    setCorrectionLoading(false)
+    if (correctionFileRef.current) correctionFileRef.current.value = ''
+  }
+
   function handleExport() {
     if (rows.length === 0) return
     const headers = ['Date','Slip ID','Client Name','Service','Nail Tech','Service Price','Commission %','Commission Amt','Cash Tip','Card Tip','Discount Applied','Payment Method(s)','Subtotal','Tax','Total']
@@ -276,16 +349,46 @@ export default function RawSlipReport() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-start justify-between mb-4 gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Slip Report</h1>
           <p className="text-sm text-gray-500 mt-0.5">One row per service line item</p>
         </div>
-        <button onClick={handleExport} disabled={rows.length === 0}
-          className="flex items-center gap-2 border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
-          <Download size={16} /> Export to Excel
-        </button>
+        <div className="flex gap-2 flex-wrap justify-end">
+          <button
+            onClick={() => correctionFileRef.current?.click()}
+            disabled={correctionLoading}
+            className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-40"
+          >
+            <Upload size={16} /> {correctionLoading ? 'Updating…' : 'Upload Date Corrections'}
+          </button>
+          <button onClick={handleExport} disabled={rows.length === 0}
+            className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
+            <Download size={16} /> Export to Excel
+          </button>
+          <input
+            ref={correctionFileRef} type="file" accept=".xlsx,.xls" className="hidden"
+            onChange={e => { handleUploadCorrections(e.target.files[0]); e.target.value = '' }}
+          />
+        </div>
       </div>
+
+      {correctionStatus && (
+        <div className={`rounded-lg px-4 py-3 text-sm mb-4 flex items-start justify-between gap-3 ${correctionStatus.error ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-green-50 text-green-700 border border-green-200'}`}>
+          <div>
+            {correctionStatus.error ? correctionStatus.error : (
+              <>
+                <span className="font-medium">{correctionStatus.updated} slip{correctionStatus.updated !== 1 ? 's' : ''} updated.</span>
+                {correctionStatus.errors.length > 0 && (
+                  <p className="text-xs mt-0.5 opacity-80">Failed: {correctionStatus.errors.join(', ')}</p>
+                )}
+                <p className="text-xs mt-1 text-green-600">Remember to regenerate payroll for any affected weeks, and resubmit daily closes for the corrected dates.</p>
+              </>
+            )}
+          </div>
+          <button onClick={() => setCorrectionStatus(null)} className="shrink-0 opacity-60 hover:opacity-100"><X size={15} /></button>
+        </div>
+      )}
 
       <div className="bg-white rounded-xl border border-gray-200 p-5 mb-5">
         <div className="flex flex-wrap gap-2 mb-4">
