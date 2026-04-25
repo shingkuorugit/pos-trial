@@ -565,12 +565,18 @@ export default function SlipForm() {
               <span>Grand Total</span>
               <span>{fmt(grandTotal)}</span>
             </div>
-            {subtotal > 0 && ifCashPct > 0 && (
-              <div className="border-t border-gray-100 pt-2 mt-1">
-                <div className="flex justify-between text-xs text-green-700">
-                  <span>If paying cash ({ifCashPct}% discount)</span>
-                  <span className="font-medium">{fmt(ifCashTotal)}</span>
+            {subtotal > 0 && (
+              <div className="flex flex-col gap-1 border-t border-gray-100 pt-2 mt-1">
+                <div className="flex justify-between text-xs text-blue-700">
+                  <span>Clover Terminal Before Tax</span>
+                  <span className="font-medium">{fmt(Math.max(subtotal - discountAmt, 0))}</span>
                 </div>
+                {ifCashPct > 0 && (
+                  <div className="flex justify-between text-xs text-green-700">
+                    <span>If paying cash ({ifCashPct}% discount)</span>
+                    <span className="font-medium">{fmt(ifCashTotal)}</span>
+                  </div>
+                )}
               </div>
             )}
           </div>
