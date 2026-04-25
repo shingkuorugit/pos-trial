@@ -211,8 +211,59 @@ export default function DailyClose() {
       ;['A','B','C','D','E','F'].forEach(c => { if (ws[`${c}${r}`]) ws[`${c}${r}`].s = bold })
     })
 
+    // Slip Detail sheet — one row per slip with gift card number column
+    const slipHeaders = [
+      'Date', 'Client', 'Techs', 'Services',
+      'Subtotal', 'Discount', 'Tax', 'Surcharge', 'Total',
+      'Tips', 'Grand Total',
+      'Cash', 'Credit', 'Debit', 'Gift Card', 'Gift Card #',
+      'Notes',
+    ]
+    const slipRows = todaySlips
+      .filter(sl => !sl.is_voided)
+      .map(sl => {
+        const techNames  = [...new Set((sl.line_items ?? []).map(li => li.techName).filter(Boolean))].join(', ')
+        const svcNames   = (sl.line_items ?? []).map(li => li.serviceName).filter(Boolean).join(', ')
+        const tipsTotal  = (sl.tips ?? []).reduce((s, t) => s + (t.cash_tip || 0) + (t.card_tip || 0), 0)
+        const grandTotal = parseFloat(((sl.total || 0) + tipsTotal).toFixed(2))
+        return [
+          sl.date,
+          sl.clientName ?? 'Walk-in',
+          techNames,
+          svcNames,
+          sl.subtotal         || 0,
+          sl.discount_amount  || 0,
+          sl.tax_amount       || 0,
+          sl.surcharge_amount || 0,
+          sl.total            || 0,
+          tipsTotal,
+          grandTotal,
+          sl.payment_cash      || 0,
+          sl.payment_credit    || 0,
+          sl.payment_debit     || 0,
+          sl.payment_gift_card || 0,
+          sl.gift_card_number  || '',
+          sl.notes             || '',
+        ]
+      })
+    const ws2_data = [slipHeaders, ...slipRows]
+    const ws2 = XLSX.utils.aoa_to_sheet(ws2_data)
+    ws2['!cols'] = [
+      { wch: 12 }, { wch: 18 }, { wch: 18 }, { wch: 30 },
+      { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 },
+      { wch: 10 }, { wch: 12 },
+      { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 18 },
+      { wch: 20 },
+    ]
+    // Bold header row
+    slipHeaders.forEach((_, i) => {
+      const cell = XLSX.utils.encode_cell({ r: 0, c: i })
+      if (ws2[cell]) ws2[cell].s = { font: { bold: true } }
+    })
+
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Daily Close')
+    XLSX.utils.book_append_sheet(wb, ws2, 'Slip Detail')
     XLSX.writeFile(wb, `daily_close_${TODAY}.xlsx`)
   }
 

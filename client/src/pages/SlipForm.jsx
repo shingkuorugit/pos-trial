@@ -51,6 +51,9 @@ export default function SlipForm() {
   const [customerTip,    setCustomerTip]    = useState({ amount: '', method: 'cash' })
   const [discount,       setDiscount]       = useState({ amount: '', reason: '', mode: 'fixed' })
   const [payment,        setPayment]        = useState({ cash: '', credit: '', debit: '', gift_card: '' })
+  const [giftCardNumber, setGiftCardNumber] = useState('')
+  const [showGCModal,    setShowGCModal]    = useState(false)
+  const [gcModalInput,   setGcModalInput]   = useState('')
   const [notes,          setNotes]          = useState('')
   const [slipDate,       setSlipDate]       = useState(TODAY)
   const [error,          setError]          = useState('')
@@ -90,6 +93,7 @@ export default function SlipForm() {
           debit:     String(existingSlip.payment_debit     || ''),
           gift_card: String(existingSlip.payment_gift_card || ''),
         })
+        setGiftCardNumber(existingSlip.gift_card_number ?? '')
         setNotes(existingSlip.notes ?? '')
       } else {
         const defaultTechId = role === 'tech' && userTechId ? userTechId : ''
@@ -329,8 +333,9 @@ export default function SlipForm() {
       payment_cash:      parseFloat(payment.cash)      || 0,
       payment_credit:    parseFloat(payment.credit)    || 0,
       payment_debit:     parseFloat(payment.debit)     || 0,
-      payment_gift_card: parseFloat(payment.gift_card) || 0,
-      tax_rate:          taxRate,
+      payment_gift_card:  parseFloat(payment.gift_card) || 0,
+      gift_card_number:   giftCardNumber || null,
+      tax_rate:           taxRate,
       subtotal,
       tax_amount:        taxAmt,
       surcharge_amount:  surchargeAmt,
@@ -446,20 +451,20 @@ export default function SlipForm() {
               <div key={line._id} className="flex gap-2 items-start">
                 <div className="flex-1 grid grid-cols-2 gap-2">
                   <select
-                    value={line.techId}
-                    onChange={e => updateLine(line._id, 'techId', e.target.value)}
-                    className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                  >
-                    <option value="">Tech…</option>
-                    {techs.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  </select>
-                  <select
                     value={line.serviceId}
                     onChange={e => updateLine(line._id, 'serviceId', e.target.value)}
                     className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                   >
                     <option value="">Service…</option>
                     {services.map(s => <option key={s.id} value={s.id}>{s.name} — {s.price > 0 ? fmt(s.price) : 'Custom'}</option>)}
+                  </select>
+                  <select
+                    value={line.techId}
+                    onChange={e => updateLine(line._id, 'techId', e.target.value)}
+                    className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                  >
+                    <option value="">Tech…</option>
+                    {techs.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                   </select>
                   <div className="col-span-2">
                     <input
@@ -553,6 +558,53 @@ export default function SlipForm() {
           </div>
         </section>
 
+        {/* ── Payment ── */}
+        <section className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Payment</h2>
+          <div className="grid grid-cols-2 gap-3 mb-3">
+            {[['cash', 'Cash'], ['credit', 'Credit'], ['debit', 'Debit']].map(([key, label]) => (
+              <div key={key}>
+                <label className="block text-xs text-gray-500 mb-1">{label}</label>
+                <input
+                  type="number" step="0.01" min="0" placeholder="0.00"
+                  value={payment[key]}
+                  onChange={e => setPayment(p => ({ ...p, [key]: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                />
+              </div>
+            ))}
+            <div>
+              <label className="block text-xs text-gray-500 mb-1">Gift Card</label>
+              <input
+                type="number" step="0.01" min="0" placeholder="0.00"
+                value={payment.gift_card}
+                onChange={e => {
+                  const val = e.target.value
+                  setPayment(p => ({ ...p, gift_card: val }))
+                  if (!((parseFloat(val) || 0) > 0)) setGiftCardNumber('')
+                }}
+                onBlur={e => {
+                  if ((parseFloat(e.target.value) || 0) > 0) {
+                    setGcModalInput(giftCardNumber)
+                    setShowGCModal(true)
+                  }
+                }}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+              {giftCardNumber && (
+                <p className="text-xs text-purple-700 mt-1 flex items-center gap-1">
+                  <span className="truncate">#{giftCardNumber}</span>
+                  <button type="button" onClick={() => { setGcModalInput(giftCardNumber); setShowGCModal(true) }} className="underline shrink-0">edit</button>
+                </p>
+              )}
+            </div>
+          </div>
+          <div className={`flex justify-between text-sm font-semibold p-3 rounded-lg ${remaining === 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+            <span>Remaining</span>
+            <span>{fmt(remaining)}</span>
+          </div>
+        </section>
+
         {/* ── Tips ── */}
         {uniqueTechIds.length > 0 && (
           <section className="bg-white rounded-xl border border-gray-200 p-5">
@@ -627,28 +679,6 @@ export default function SlipForm() {
           </section>
         )}
 
-        {/* ── Payment ── */}
-        <section className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Payment</h2>
-          <div className="grid grid-cols-2 gap-3 mb-3">
-            {[['cash', 'Cash'], ['credit', 'Credit'], ['debit', 'Debit'], ['gift_card', 'Gift Card']].map(([key, label]) => (
-              <div key={key}>
-                <label className="block text-xs text-gray-500 mb-1">{label}</label>
-                <input
-                  type="number" step="0.01" min="0" placeholder="0.00"
-                  value={payment[key]}
-                  onChange={e => setPayment(p => ({ ...p, [key]: e.target.value }))}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                />
-              </div>
-            ))}
-          </div>
-          <div className={`flex justify-between text-sm font-semibold p-3 rounded-lg ${remaining === 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
-            <span>Remaining</span>
-            <span>{fmt(remaining)}</span>
-          </div>
-        </section>
-
         {/* ── Notes ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Notes</h2>
@@ -674,6 +704,47 @@ export default function SlipForm() {
           </button>
         </div>
       </form>
+
+      {/* ── Gift Card Number Modal ── */}
+      {showGCModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+          onClick={() => setShowGCModal(false)}
+        >
+          <div
+            className="bg-white rounded-xl p-6 w-80 shadow-xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <h3 className="font-semibold text-gray-900 mb-1">Gift Card Number</h3>
+            <p className="text-xs text-gray-500 mb-3">Enter the gift card number for your records.</p>
+            <input
+              type="text"
+              autoFocus
+              placeholder="e.g. GC-1234-5678"
+              value={gcModalInput}
+              onChange={e => setGcModalInput(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') { setGiftCardNumber(gcModalInput); setShowGCModal(false) } }}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-pink-500"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowGCModal(false)}
+                className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50"
+              >
+                Skip
+              </button>
+              <button
+                type="button"
+                onClick={() => { setGiftCardNumber(gcModalInput); setShowGCModal(false) }}
+                className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
