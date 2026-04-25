@@ -18,7 +18,7 @@ export default function Layout({ children }) {
   const navItems = [
     { to: '/slips/new', label: 'New Slip', icon: Plus },
     { to: '/slips', label: 'Individual Slips', icon: ClipboardList },
-    ...(isManager ? [{ to: '/daily-close', label: 'Daily Close', icon: BookOpen }] : []),
+    { to: '/daily-close', label: 'Daily Close', icon: BookOpen },
     ...(isManager ? [{ to: '/payroll', label: 'Payroll', icon: DollarSign }] : []),
     ...(isManager ? [{ to: '/reports', label: 'Reports', icon: BarChart2 }] : []),
     ...(isManager ? [{ to: '/raw-report', label: 'Slip Report', icon: FileSpreadsheet }] : []),
