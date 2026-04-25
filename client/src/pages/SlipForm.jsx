@@ -43,7 +43,7 @@ export default function SlipForm() {
   // ── Form state ────────────────────────────────────────────────────────────
   const [selectedClient, setSelectedClient] = useState(null)
   const [clientSearch,   setClientSearch]   = useState('')
-  const [newClientName,  setNewClientName]  = useState('')
+  const [newClient,      setNewClient]      = useState({ name: '', phone: '', email: '', notes: '' })
   const [showNewClient,  setShowNewClient]  = useState(false)
   const [lineItems,      setLineItems]      = useState([])
   const [tips,           setTips]           = useState({})
@@ -166,10 +166,15 @@ export default function SlipForm() {
     let clientId   = selectedClient?.id   ?? null
     let clientName = selectedClient?.name ?? 'Walk-in'
 
-    if (!clientId && newClientName.trim()) {
-      const newClient = await db.addClient({ name: newClientName.trim(), phone: '', email: '', notes: '' })
-      clientId   = newClient.id
-      clientName = newClient.name
+    if (!clientId && newClient.name.trim()) {
+      const saved = await db.addClient({
+        name:  newClient.name.trim(),
+        phone: newClient.phone.trim(),
+        email: newClient.email.trim(),
+        notes: newClient.notes.trim(),
+      })
+      clientId   = saved.id
+      clientName = saved.name
     }
 
     const builtLines = lineItems
@@ -291,13 +296,36 @@ export default function SlipForm() {
                 <button type="button" onClick={() => { setSelectedClient({ id: null, name: 'Walk-in' }); setClientSearch('') }} className="text-gray-500 hover:underline">Walk-in</button>
               </div>
               {showNewClient && (
-                <input
-                  type="text"
-                  placeholder="New client name"
-                  value={newClientName}
-                  onChange={e => setNewClientName(e.target.value)}
-                  className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                />
+                <div className="flex flex-col gap-2 p-3 bg-gray-50 rounded-lg border border-gray-200">
+                  <input
+                    type="text"
+                    placeholder="Name *"
+                    value={newClient.name}
+                    onChange={e => setNewClient(c => ({ ...c, name: e.target.value }))}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                  />
+                  <input
+                    type="tel"
+                    placeholder="Phone (optional)"
+                    value={newClient.phone}
+                    onChange={e => setNewClient(c => ({ ...c, phone: e.target.value }))}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                  />
+                  <input
+                    type="email"
+                    placeholder="Email (optional)"
+                    value={newClient.email}
+                    onChange={e => setNewClient(c => ({ ...c, email: e.target.value }))}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Notes (optional)"
+                    value={newClient.notes}
+                    onChange={e => setNewClient(c => ({ ...c, notes: e.target.value }))}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                  />
+                </div>
               )}
             </div>
           )}
