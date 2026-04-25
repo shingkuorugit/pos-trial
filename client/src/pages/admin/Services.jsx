@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { db } from '../../lib/db.js'
 import { fmt } from '../../utils/calculations.js'
-import { Plus, Edit2, ToggleLeft, ToggleRight } from 'lucide-react'
+import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload } from 'lucide-react'
+import * as XLSX from 'xlsx'
 
 const EMPTY = { name: '', category: '', price: '', is_active: true }
 
@@ -11,6 +12,8 @@ export default function Services() {
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(EMPTY)
   const [showForm, setShowForm] = useState(false)
+  const [importStatus, setImportStatus] = useState(null)
+  const fileInputRef = useRef(null)
 
   useEffect(() => {
     db.getServices().then(data => {
@@ -49,6 +52,80 @@ export default function Services() {
     await refresh()
   }
 
+  function downloadTemplate() {
+    const ws_data = [
+      ['Service Import Template — fill in rows below and upload'],
+      [],
+      ['Name', 'Category', 'Price', 'Active (yes/no)'],
+      ['Gel Manicure', 'Manicure', 45, 'yes'],
+      ['Regular Manicure', 'Manicure', 25, 'yes'],
+      ['Gel Pedicure', 'Pedicure', 55, 'yes'],
+    ]
+    const ws = XLSX.utils.aoa_to_sheet(ws_data)
+    ws['!cols'] = [{ wch: 28 }, { wch: 18 }, { wch: 10 }, { wch: 16 }]
+    ws['A1'].s = { font: { bold: true } }
+    ;['A3','B3','C3','D3'].forEach(c => { if (ws[c]) ws[c].s = { font: { bold: true } } })
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Services')
+    XLSX.writeFile(wb, 'service_import_template.xlsx')
+  }
+
+  async function handleImport(e) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    e.target.value = ''
+    setImportStatus({ state: 'loading', message: 'Importing…' })
+
+    try {
+      const buffer = await file.arrayBuffer()
+      const wb = XLSX.read(buffer)
+      const ws = wb.Sheets[wb.SheetNames[0]]
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1 })
+
+      // Find the header row (contains "Name" and "Category")
+      const headerIdx = rows.findIndex(r =>
+        r.some(cell => String(cell).toLowerCase() === 'name') &&
+        r.some(cell => String(cell).toLowerCase() === 'category')
+      )
+      if (headerIdx === -1) {
+        setImportStatus({ state: 'error', message: 'Could not find header row. Make sure your file has Name, Category, Price columns.' })
+        return
+      }
+
+      const headers = rows[headerIdx].map(h => String(h).toLowerCase().trim())
+      const nameIdx     = headers.indexOf('name')
+      const categoryIdx = headers.indexOf('category')
+      const priceIdx    = headers.indexOf('price')
+      const activeIdx   = headers.findIndex(h => h.includes('active'))
+
+      const dataRows = rows.slice(headerIdx + 1).filter(r => r[nameIdx]?.toString().trim())
+
+      let added = 0
+      let skipped = 0
+
+      for (const row of dataRows) {
+        const name     = String(row[nameIdx] ?? '').trim()
+        const category = String(row[categoryIdx] ?? '').trim()
+        const price    = parseFloat(row[priceIdx])
+        const activeRaw = activeIdx >= 0 ? String(row[activeIdx] ?? 'yes').toLowerCase() : 'yes'
+        const is_active = activeRaw !== 'no' && activeRaw !== 'false' && activeRaw !== '0'
+
+        if (!name || !category || isNaN(price) || price < 0) { skipped++; continue }
+
+        await db.addService({ name, category, price, is_active })
+        added++
+      }
+
+      await refresh()
+      setImportStatus({
+        state: 'success',
+        message: `Imported ${added} service${added !== 1 ? 's' : ''}${skipped > 0 ? ` · ${skipped} row${skipped !== 1 ? 's' : ''} skipped (missing data)` : ''}.`,
+      })
+    } catch {
+      setImportStatus({ state: 'error', message: 'Failed to read file. Make sure it is a valid .xlsx file.' })
+    }
+  }
+
   const categories = [...new Set(services.map(s => s.category))].sort()
 
   if (loading) {
@@ -59,10 +136,45 @@ export default function Services() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Services</h1>
-        <button onClick={startAdd} className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700">
-          <Plus size={16} /> Add Service
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={downloadTemplate}
+            className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50"
+          >
+            <Download size={15} /> Template
+          </button>
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50"
+          >
+            <Upload size={15} /> Import
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.xls"
+            onChange={handleImport}
+            className="hidden"
+          />
+          <button
+            onClick={startAdd}
+            className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700"
+          >
+            <Plus size={16} /> Add Service
+          </button>
+        </div>
       </div>
+
+      {importStatus && (
+        <div className={`rounded-lg px-4 py-3 text-sm mb-5 flex items-center justify-between ${
+          importStatus.state === 'success' ? 'bg-green-50 text-green-700 border border-green-200' :
+          importStatus.state === 'error'   ? 'bg-red-50 text-red-700 border border-red-200' :
+          'bg-blue-50 text-blue-700 border border-blue-200'
+        }`}>
+          <span>{importStatus.message}</span>
+          <button onClick={() => setImportStatus(null)} className="ml-4 text-current opacity-50 hover:opacity-100">✕</button>
+        </div>
+      )}
 
       {showForm && (
         <form onSubmit={handleSave} className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
@@ -113,6 +225,11 @@ export default function Services() {
       )}
 
       <div className="flex flex-col gap-4">
+        {categories.length === 0 && (
+          <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400 text-sm">
+            No services yet. Add one manually or download the template and import.
+          </div>
+        )}
         {categories.map(cat => (
           <div key={cat} className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             <div className="px-5 py-2 bg-gray-50 border-b border-gray-100">
