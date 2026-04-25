@@ -43,6 +43,7 @@ export default function AdminSettings() {
       value: parseFloat(newPreset.value),
       sort_order: presets.length,
     })
+    if (!saved) { setPresetError('Failed to save — please try again'); return }
     setPresets(prev => [...prev, saved])
     setNewPreset(EMPTY_PRESET)
   }
