@@ -1,9 +1,10 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
-import { fmt } from '../utils/calculations.js'
-import { Plus, Eye, AlertCircle, ChevronLeft, ChevronRight } from 'lucide-react'
+import { fmt, calcTax, calcTotal, calcCommission } from '../utils/calculations.js'
+import { Plus, Eye, AlertCircle, ChevronLeft, ChevronRight, Upload, Download, X, CheckCircle } from 'lucide-react'
+import * as XLSX from 'xlsx'
 
 function localToday() {
   const d = new Date()
@@ -33,6 +34,12 @@ export default function SlipList() {
   const [allSlips,     setAllSlips]     = useState([])
   const [loading,      setLoading]      = useState(true)
 
+  const [showBatch,   setShowBatch]   = useState(false)
+  const [batchDate,   setBatchDate]   = useState(TODAY)
+  const [batchStatus, setBatchStatus] = useState(null)
+  const [batchLoading, setBatchLoading] = useState(false)
+  const fileRef = useRef(null)
+
   useEffect(() => {
     setLoading(true)
     db.getSlipsByDate(selectedDate).then(data => {
@@ -49,6 +56,161 @@ export default function SlipList() {
 
   const activeSlips    = slips.filter(s => !s.is_voided)
   const totalRevenue   = activeSlips.reduce((sum, s) => sum + (s.total || 0), 0)
+
+  function openBatch() {
+    setBatchDate(selectedDate)
+    setBatchStatus(null)
+    setShowBatch(true)
+  }
+
+  function downloadTemplate() {
+    const headers = [
+      'Client Name', 'Tech Name', 'Service Name', 'Price',
+      'Cash Tip', 'Card Tip',
+      'Cash Payment', 'Credit Payment', 'Debit Payment', 'Gift Card Payment',
+      'Discount Amount', 'Discount Reason', 'Notes',
+    ]
+    const example = ['Jane Smith', 'Cherry', 'Gel Manicure', 45, 5, 0, 50, 0, 0, 0, 0, '', '']
+    const ws = XLSX.utils.aoa_to_sheet([headers, example])
+    ws['!cols'] = headers.map(() => ({ wch: 18 }))
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Batch Import')
+    XLSX.writeFile(wb, 'batch_slip_template.xlsx')
+  }
+
+  async function handleBatchImport(e) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    e.target.value = ''
+    setBatchLoading(true)
+    setBatchStatus(null)
+
+    const [techs, services, settings] = await Promise.all([
+      db.getTechs(), db.getServices(), db.getSettings(),
+    ])
+    const taxRate = settings.tax_rate ?? 0.13
+
+    const buf  = await file.arrayBuffer()
+    const wb   = XLSX.read(buf)
+    const ws   = wb.Sheets[wb.SheetNames[0]]
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1 })
+
+    const headerIdx = rows.findIndex(r =>
+      r.some(c => String(c ?? '').toLowerCase().includes('tech name'))
+    )
+    if (headerIdx < 0) {
+      setBatchStatus({ success: 0, errors: ['Could not find header row. Make sure you are using the downloaded template.'] })
+      setBatchLoading(false)
+      return
+    }
+
+    const headers = rows[headerIdx].map(h => String(h ?? '').toLowerCase().trim())
+    const col = name => headers.indexOf(name)
+    const dataRows = rows.slice(headerIdx + 1).filter(r =>
+      r.some(c => c !== null && c !== undefined && c !== '')
+    )
+
+    let success = 0
+    const errors = []
+
+    for (let i = 0; i < dataRows.length; i++) {
+      const r      = dataRows[i]
+      const rowNum = headerIdx + i + 2
+
+      const techName    = String(r[col('tech name')]    ?? '').trim()
+      const serviceName = String(r[col('service name')] ?? '').trim()
+      const price       = parseFloat(r[col('price')])   || 0
+
+      if (!techName || !serviceName || price <= 0) {
+        errors.push(`Row ${rowNum}: tech name, service name, and price are required`)
+        continue
+      }
+
+      const tech = techs.find(t => t.name.toLowerCase() === techName.toLowerCase())
+      if (!tech) {
+        errors.push(`Row ${rowNum}: tech "${techName}" not found — check spelling`)
+        continue
+      }
+
+      const svc       = services.find(s => s.name.toLowerCase() === serviceName.toLowerCase())
+      const cashTip   = parseFloat(r[col('cash tip')])           || 0
+      const cardTip   = parseFloat(r[col('card tip')])           || 0
+      const cashPay   = parseFloat(r[col('cash payment')])       || 0
+      const creditPay = parseFloat(r[col('credit payment')])     || 0
+      const debitPay  = parseFloat(r[col('debit payment')])      || 0
+      const giftPay   = parseFloat(r[col('gift card payment')])  || 0
+      const discAmt   = parseFloat(r[col('discount amount')])    || 0
+      const discReason = String(r[col('discount reason')] ?? '').trim()
+      const notes      = String(r[col('notes')]           ?? '').trim()
+      const clientName = String(r[col('client name')]     ?? '').trim() || 'Walk-in'
+
+      const taxAmt = calcTax(price, discAmt, taxRate)
+      const total  = calcTotal(price, discAmt, taxAmt)
+
+      const paySum = cashPay + creditPay + debitPay + giftPay
+      if (paySum > 0 && Math.abs(paySum - total) > 0.02) {
+        errors.push(`Row ${rowNum}: payments total ${fmt(paySum)} but slip total is ${fmt(total)} — check amounts`)
+        continue
+      }
+
+      const finalCash   = paySum === 0 ? total : cashPay
+      const finalCredit = paySum === 0 ? 0 : creditPay
+      const finalDebit  = paySum === 0 ? 0 : debitPay
+      const finalGift   = paySum === 0 ? 0 : giftPay
+
+      const commPct  = tech.commission_pct ?? 0
+      const commBase = (svc?.price > 0) ? svc.price : price
+
+      try {
+        await db.addSlip({
+          date:              batchDate,
+          clientId:          null,
+          clientName,
+          created_by:        user.id,
+          status:            'open',
+          is_voided:         false,
+          discount_amount:   discAmt,
+          discount_reason:   discReason || null,
+          payment_cash:      finalCash,
+          payment_credit:    finalCredit,
+          payment_debit:     finalDebit,
+          payment_gift_card: finalGift,
+          tax_rate:          taxRate,
+          subtotal:          price,
+          tax_amount:        taxAmt,
+          surcharge_amount:  0,
+          total,
+          notes:             notes || null,
+          line_items: [{
+            techId:            tech.id,
+            techName:          tech.name,
+            techCommissionPct: commPct,
+            serviceId:         svc?.id ?? null,
+            serviceName:       svc?.name ?? serviceName,
+            serviceCategory:   svc?.category ?? '',
+            price,
+            commission_base:   commBase,
+            commission_amount: calcCommission(commBase, commPct),
+          }],
+          tips: (cashTip > 0 || cardTip > 0) ? [{
+            techId:   tech.id,
+            techName: tech.name,
+            cash_tip: cashTip,
+            card_tip: cardTip,
+          }] : [],
+        })
+        success++
+      } catch (err) {
+        errors.push(`Row ${rowNum}: failed to save`)
+      }
+    }
+
+    setBatchStatus({ success, errors })
+    setBatchLoading(false)
+    if (success > 0 && batchDate === selectedDate) {
+      db.getSlipsByDate(selectedDate).then(setAllSlips)
+    }
+  }
 
   function stepDate(delta) {
     const next = addDays(selectedDate, delta)
@@ -87,13 +249,87 @@ export default function SlipList() {
           </div>
         </div>
 
-        <Link
-          to="/slips/new"
-          className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700 transition-colors"
-        >
-          <Plus size={16} /> New Slip
-        </Link>
+        <div className="flex gap-2">
+          {isManager && (
+            <button
+              onClick={openBatch}
+              className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm font-medium hover:bg-gray-50"
+            >
+              <Upload size={16} /> Batch Import
+            </button>
+          )}
+          <Link
+            to="/slips/new"
+            className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700 transition-colors"
+          >
+            <Plus size={16} /> New Slip
+          </Link>
+        </div>
       </div>
+
+      {/* Batch Import Modal */}
+      {showBatch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
+            <div className="flex items-center justify-between mb-5">
+              <h2 className="text-lg font-bold text-gray-900">Batch Import Slips</h2>
+              <button onClick={() => setShowBatch(false)} className="p-1 hover:bg-gray-100 rounded-lg">
+                <X size={18} className="text-gray-500" />
+              </button>
+            </div>
+
+            <div className="mb-4">
+              <label className="block text-sm font-medium text-gray-700 mb-1">Date for this batch</label>
+              <input
+                type="date"
+                value={batchDate}
+                max={TODAY}
+                onChange={e => { if (e.target.value <= TODAY) setBatchDate(e.target.value) }}
+                className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+            </div>
+
+            <div className="bg-gray-50 rounded-xl border border-gray-200 p-4 mb-4 text-sm text-gray-600">
+              <p className="font-medium text-gray-800 mb-1">How it works</p>
+              <ol className="list-decimal list-inside space-y-1 text-xs text-gray-500">
+                <li>Download the template below</li>
+                <li>Fill in one row per service (one slip per row)</li>
+                <li>Set the date above and upload the file</li>
+              </ol>
+            </div>
+
+            <button
+              onClick={downloadTemplate}
+              className="w-full flex items-center justify-center gap-2 border border-gray-300 text-gray-700 rounded-lg py-2.5 text-sm font-medium hover:bg-gray-50 mb-3"
+            >
+              <Download size={15} /> Download Template
+            </button>
+
+            <input ref={fileRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleBatchImport} />
+            <button
+              onClick={() => fileRef.current?.click()}
+              disabled={batchLoading}
+              className="w-full flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-pink-700 disabled:opacity-50 mb-4"
+            >
+              <Upload size={15} /> {batchLoading ? 'Importing…' : 'Upload & Import'}
+            </button>
+
+            {batchStatus && (
+              <div className="flex flex-col gap-2">
+                {batchStatus.success > 0 && (
+                  <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 rounded-lg px-3 py-2">
+                    <CheckCircle size={15} />
+                    {batchStatus.success} slip{batchStatus.success !== 1 ? 's' : ''} imported successfully
+                  </div>
+                )}
+                {batchStatus.errors.map((err, i) => (
+                  <div key={i} className="text-xs text-red-700 bg-red-50 rounded-lg px-3 py-2">{err}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-3 gap-4 mb-6">
         <div className="bg-white rounded-xl border border-gray-200 p-4">
