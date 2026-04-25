@@ -160,7 +160,7 @@ export default function SlipForm() {
   const ifCashPct    = parseFloat(settings.cash_discount_pct)    || 0
   const ifCreditVal  = parseFloat(settings.credit_surcharge_value) || 0
   const ifCreditMode = settings.credit_surcharge_mode ?? 'percent'
-  const ifCashTotal   = parseFloat((baseTotal - baseTotal * ifCashPct / 100).toFixed(2))
+  const ifCashTotal   = parseFloat((serviceTotal * (1 - ifCashPct / 100) + tipsTotal).toFixed(2))
   const ifCreditTotal = parseFloat((baseTotal + (ifCreditMode === 'fixed' ? ifCreditVal : baseTotal * ifCreditVal / 100)).toFixed(2))
 
   // ── Submit ────────────────────────────────────────────────────────────────

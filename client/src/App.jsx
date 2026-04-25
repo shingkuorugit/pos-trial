@@ -15,6 +15,7 @@ import Services from './pages/admin/Services'
 import Techs from './pages/admin/Techs'
 import AdminSettings from './pages/admin/Settings'
 import StaffSettings from './pages/StaffSettings'
+import AdminGuard from './components/AdminGuard'
 
 function AppRoutes() {
   return (
@@ -53,19 +54,19 @@ function AppRoutes() {
                 />
                 <Route
                   path="/admin/services"
-                  element={<ProtectedRoute requiredRole="manager"><Services /></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="manager"><AdminGuard><Services /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/techs"
-                  element={<ProtectedRoute requiredRole="manager"><Techs /></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="manager"><AdminGuard><Techs /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/settings"
-                  element={<ProtectedRoute requiredRole="manager"><AdminSettings /></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="manager"><AdminGuard><AdminSettings /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/staff-settings"
-                  element={<ProtectedRoute requiredRole="owner"><StaffSettings /></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><StaffSettings /></AdminGuard></ProtectedRoute>}
                 />
               </Routes>
             </Layout>

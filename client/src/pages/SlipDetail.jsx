@@ -95,12 +95,6 @@ export default function SlipDetail() {
                 </div>
               ))}
             </div>
-            {role === 'owner' && (
-              <div className="border-t border-gray-100 pt-2 flex justify-between text-xs text-gray-500">
-                <span>Commission ({(data.pct * 100).toFixed(0)}%)</span>
-                <span>{fmt(data.commission)}</span>
-              </div>
-            )}
           </div>
         ))}
 
