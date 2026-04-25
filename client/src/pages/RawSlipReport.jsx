@@ -160,6 +160,7 @@ export default function RawSlipReport() {
       if ((slip.payment_gift_card || 0) > 0) parts.push('Gift Card')
       const paymentStr = parts.join(' + ')
 
+      let firstLine = true
       ;(slip.line_items || []).forEach(li => {
         const tip = tipMap[li.techId] || {}
         result.push({
@@ -175,12 +176,15 @@ export default function RawSlipReport() {
           commissionAmount: li.commission_amount || 0,
           cashTip:          tip.cash_tip || 0,
           cardTip:          tip.card_tip || 0,
-          slipDiscount:     slip.discount_amount || 0,
-          paymentMethods:   paymentStr,
-          subtotal:         slip.subtotal || 0,
-          tax:              slip.tax_amount || 0,
-          total:            slip.total || 0,
+          // Slip-level fields only on the first line item to avoid double-counting
+          isFirstLine:      firstLine,
+          slipDiscount:     firstLine ? (slip.discount_amount || 0) : null,
+          paymentMethods:   firstLine ? paymentStr : '',
+          subtotal:         firstLine ? (slip.subtotal || 0) : null,
+          tax:              firstLine ? (slip.tax_amount || 0) : null,
+          total:            firstLine ? (slip.total || 0) : null,
         })
+        firstLine = false
       })
     })
 
@@ -244,8 +248,12 @@ export default function RawSlipReport() {
     const data = rows.map(r => [
       r.date, r.slipId, r.clientName, r.serviceName, r.techName,
       r.price, `${(r.commissionPct * 100).toFixed(0)}%`, r.commissionAmount,
-      r.cashTip || '', r.cardTip || '', r.slipDiscount || '',
-      r.paymentMethods, r.subtotal, r.tax, r.total,
+      r.cashTip || '', r.cardTip || '',
+      r.isFirstLine ? (r.slipDiscount || '') : '',
+      r.paymentMethods,
+      r.subtotal != null ? r.subtotal : '',
+      r.tax      != null ? r.tax      : '',
+      r.total    != null ? r.total    : '',
     ])
     data.push([])
     data.push([`${summary.slipCount} slips · ${summary.lineCount} lines`,'','','','',summary.totalRevenue,'',summary.totalCommission,summary.totalCashTips,summary.totalCardTips,summary.totalDiscounts > 0 ? -summary.totalDiscounts : '','','','',''])
@@ -367,11 +375,15 @@ export default function RawSlipReport() {
                     <td className="px-3 py-2 text-gray-800 text-right">{fmt(row.commissionAmount)}</td>
                     <td className="px-3 py-2 text-right">{row.cashTip > 0 ? <span className="text-gray-800">{fmt(row.cashTip)}</span> : <span className="text-gray-300">—</span>}</td>
                     <td className="px-3 py-2 text-right">{row.cardTip > 0 ? <span className="text-gray-800">{fmt(row.cardTip)}</span> : <span className="text-gray-300">—</span>}</td>
-                    <td className="px-3 py-2 text-right">{row.slipDiscount > 0 ? <span className="text-green-700">-{fmt(row.slipDiscount)}</span> : <span className="text-gray-300">—</span>}</td>
+                    <td className="px-3 py-2 text-right">
+                      {row.isFirstLine
+                        ? (row.slipDiscount > 0 ? <span className="text-green-700">-{fmt(row.slipDiscount)}</span> : <span className="text-gray-300">—</span>)
+                        : <span className="text-gray-300">—</span>}
+                    </td>
                     <td className="px-3 py-2 text-gray-600">{row.paymentMethods}</td>
-                    <td className="px-3 py-2 text-gray-700 text-right">{fmt(row.subtotal)}</td>
-                    <td className="px-3 py-2 text-gray-500 text-right">{fmt(row.tax)}</td>
-                    <td className="px-3 py-2 text-gray-900 font-semibold text-right">{fmt(row.total)}</td>
+                    <td className="px-3 py-2 text-gray-700 text-right">{row.subtotal != null ? fmt(row.subtotal) : <span className="text-gray-300">—</span>}</td>
+                    <td className="px-3 py-2 text-gray-500 text-right">{row.tax != null ? fmt(row.tax) : <span className="text-gray-300">—</span>}</td>
+                    <td className="px-3 py-2 text-gray-900 font-semibold text-right">{row.total != null ? fmt(row.total) : <span className="text-gray-300">—</span>}</td>
                   </tr>
                 ))}
               </tbody>
