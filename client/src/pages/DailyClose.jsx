@@ -63,6 +63,12 @@ function localToday() {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
 }
 
+function addDays(dateStr, n) {
+  const d = new Date(dateStr + 'T12:00:00')
+  d.setDate(d.getDate() + n)
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+}
+
 const TODAY = localToday()
 
 const METHODS = [
@@ -75,6 +81,9 @@ const METHODS = [
 export default function DailyClose() {
   const { user } = useAuth()
 
+  const [selectedDate, setSelectedDate] = useState(TODAY)
+  const isToday = selectedDate === TODAY
+
   const [todaySlips, setTodaySlips] = useState([])
   const [loading,    setLoading]    = useState(true)
 
@@ -83,10 +92,14 @@ export default function DailyClose() {
   const [submitted, setSubmitted] = useState(false)
 
   useEffect(() => {
+    setLoading(true)
+    setActual({ cash: '', credit: '', debit: '', gift_card: '' })
+    setNotes('')
+    setSubmitted(false)
     async function load() {
       const [slips, existingClose] = await Promise.all([
-        db.getSlipsByDate(TODAY),
-        db.getClose(TODAY),
+        db.getSlipsByDate(selectedDate),
+        db.getClose(selectedDate),
       ])
       setTodaySlips(slips.filter(s => !s.is_voided))
       if (existingClose) {
@@ -102,7 +115,7 @@ export default function DailyClose() {
       setLoading(false)
     }
     load()
-  }, [])
+  }, [selectedDate])
 
   const expected = useMemo(() => ({
     cash:      todaySlips.reduce((s, sl) => s + (sl.payment_cash      || 0), 0),
@@ -129,7 +142,7 @@ export default function DailyClose() {
   async function handleSubmit(e) {
     e.preventDefault()
     const data = {
-      date:               TODAY,
+      date:               selectedDate,
       expected_cash:      expected.cash,
       expected_credit:    expected.credit,
       expected_debit:     expected.debit,
@@ -170,7 +183,7 @@ export default function DailyClose() {
     const staffTotalCardTips  = staffRows.reduce((s, t) => s + t.card_tips, 0)
 
     const ws_data = [
-      [`Daily Close — ${TODAY}`],
+      [`Daily Close — ${selectedDate}`],
       [`Slips: ${todaySlips.length}`],
       [],
       // Revenue summary
@@ -264,7 +277,7 @@ export default function DailyClose() {
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Daily Close')
     XLSX.utils.book_append_sheet(wb, ws2, 'Slip Detail')
-    XLSX.writeFile(wb, `daily_close_${TODAY}.xlsx`)
+    XLSX.writeFile(wb, `daily_close_${selectedDate}.xlsx`)
   }
 
   if (loading) {
@@ -276,7 +289,24 @@ export default function DailyClose() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Daily Close</h1>
-          <p className="text-sm text-gray-500">{TODAY}</p>
+          <div className="flex items-center gap-1 mt-1">
+            <button
+              onClick={() => setSelectedDate(d => addDays(d, -1))}
+              className="p-1 hover:bg-gray-100 rounded text-gray-500 text-xl leading-none"
+            >&lsaquo;</button>
+            <span className="text-sm text-gray-600 font-medium px-1">{selectedDate}</span>
+            <button
+              onClick={() => setSelectedDate(d => addDays(d, 1))}
+              disabled={isToday}
+              className="p-1 hover:bg-gray-100 rounded text-gray-500 text-xl leading-none disabled:opacity-30"
+            >&rsaquo;</button>
+            {!isToday && (
+              <button
+                onClick={() => setSelectedDate(TODAY)}
+                className="ml-2 text-xs text-pink-600 hover:underline"
+              >Today</button>
+            )}
+          </div>
         </div>
         <button
           onClick={handleExport}
@@ -286,7 +316,13 @@ export default function DailyClose() {
         </button>
       </div>
 
-      {submitted && (
+      {!isToday && (
+        <div className="bg-gray-50 border border-gray-200 text-gray-600 rounded-lg px-4 py-3 text-sm mb-5">
+          Viewing past date — read only. Navigate to today to submit or edit a close.
+        </div>
+      )}
+
+      {isToday && submitted && (
         <div className="bg-green-50 border border-green-200 text-green-700 rounded-lg px-4 py-3 text-sm mb-5">
           Daily close submitted. You can update it below if needed.
         </div>
@@ -335,7 +371,8 @@ export default function DailyClose() {
                     type="number" step="0.01" min="0" placeholder="0.00"
                     value={actual[key]}
                     onChange={e => setActual(a => ({ ...a, [key]: e.target.value }))}
-                    className="w-24 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right focus:outline-none focus:ring-2 focus:ring-pink-500"
+                    disabled={!isToday}
+                    className="w-24 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-50 disabled:text-gray-500"
                   />
                 </div>
                 <span className={`text-sm text-right font-medium ${v === 0 ? 'text-gray-400' : v > 0 ? 'text-green-600' : 'text-red-600'}`}>
@@ -362,17 +399,20 @@ export default function DailyClose() {
             rows={2} value={notes}
             onChange={e => setNotes(e.target.value)}
             placeholder="Any notes for today's close…"
-            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 resize-none"
+            disabled={!isToday}
+            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 resize-none disabled:bg-gray-50 disabled:text-gray-500"
           />
         </div>
 
-        <button
-          type="submit"
-          className="w-full flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-3 text-sm font-medium hover:bg-pink-700"
-        >
-          <Lock size={16} />
-          {submitted ? 'Update Daily Close' : 'Submit Daily Close'}
-        </button>
+        {isToday && (
+          <button
+            type="submit"
+            className="w-full flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-3 text-sm font-medium hover:bg-pink-700"
+          >
+            <Lock size={16} />
+            {submitted ? 'Update Daily Close' : 'Submit Daily Close'}
+          </button>
+        )}
       </form>
     </div>
   )
