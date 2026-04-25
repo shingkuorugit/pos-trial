@@ -48,7 +48,7 @@ export default function SlipForm() {
   const [showNewClient,  setShowNewClient]  = useState(false)
   const [lineItems,      setLineItems]      = useState([])
   const [tips,           setTips]           = useState({})
-  const [discount,       setDiscount]       = useState({ amount: '', reason: '' })
+  const [discount,       setDiscount]       = useState({ amount: '', reason: '', mode: 'fixed' })
   const [payment,        setPayment]        = useState({ cash: '', credit: '', debit: '', gift_card: '' })
   const [notes,          setNotes]          = useState('')
   const [error,          setError]          = useState('')
@@ -141,7 +141,9 @@ export default function SlipForm() {
   // ── Calculations ──────────────────────────────────────────────────────────
   const taxRate        = settings.tax_rate ?? 0.13
   const subtotal       = calcSubtotal(lineItems.map(l => ({ price: l.price })))
-  const discountAmt    = calcDiscount(discount.amount)
+  const discountAmt    = discount.mode === 'percent'
+    ? parseFloat((subtotal * (parseFloat(discount.amount) || 0) / 100).toFixed(2))
+    : calcDiscount(discount.amount)
   const taxAmt         = calcTax(subtotal, discountAmt, taxRate)
   const serviceTotal   = calcTotal(subtotal, discountAmt, taxAmt)
   const creditSurcharge = calcCreditSurcharge(settings, serviceTotal, payment.credit)
@@ -153,17 +155,13 @@ export default function SlipForm() {
   const paymentTotal = calcPaymentTotal(payment)
   const remaining    = parseFloat((grandTotal - paymentTotal).toFixed(2))
 
-  // "What if" totals for display — calculated on full service+tips with each scenario
-  const baseTotal = parseFloat((serviceTotal + tipsTotal).toFixed(2))
-  const ifCashPct    = parseFloat(settings.cash_discount_pct)   || 0
+  // "What if" totals — always shown when there are services so staff can quote the customer
+  const baseTotal    = parseFloat((serviceTotal + tipsTotal).toFixed(2))
+  const ifCashPct    = parseFloat(settings.cash_discount_pct)    || 0
   const ifCreditVal  = parseFloat(settings.credit_surcharge_value) || 0
   const ifCreditMode = settings.credit_surcharge_mode ?? 'percent'
-  const ifCashTotal = ifCashPct > 0
-    ? parseFloat((baseTotal - baseTotal * ifCashPct / 100).toFixed(2))
-    : null
-  const ifCreditTotal = ifCreditVal > 0
-    ? parseFloat((baseTotal + (ifCreditMode === 'fixed' ? ifCreditVal : baseTotal * ifCreditVal / 100)).toFixed(2))
-    : null
+  const ifCashTotal   = parseFloat((baseTotal - baseTotal * ifCashPct / 100).toFixed(2))
+  const ifCreditTotal = parseFloat((baseTotal + (ifCreditMode === 'fixed' ? ifCreditVal : baseTotal * ifCreditVal / 100)).toFixed(2))
 
   // ── Submit ────────────────────────────────────────────────────────────────
   async function handleSubmit(e) {
@@ -423,11 +421,28 @@ export default function SlipForm() {
         {/* ── Discount ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Discount</h2>
-          <div className="flex gap-3">
-            <input type="number" step="0.01" min="0" placeholder="Amount ($)"
+          <div className="flex gap-2">
+            <div className="flex rounded-lg overflow-hidden border border-gray-300 shrink-0">
+              {[['fixed', '$'], ['percent', '%']].map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setDiscount(d => ({ ...d, mode: m, amount: '' }))}
+                  className={`px-3 py-2 text-sm font-medium transition-colors ${
+                    discount.mode === m ? 'bg-pink-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="number" step="0.01" min="0"
+              max={discount.mode === 'percent' ? 100 : undefined}
+              placeholder={discount.mode === 'percent' ? 'e.g. 10' : '0.00'}
               value={discount.amount}
               onChange={e => setDiscount(d => ({ ...d, amount: e.target.value }))}
-              className="w-32 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              className="w-28 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
             />
             <input type="text" placeholder="Reason"
               value={discount.reason}
@@ -458,20 +473,16 @@ export default function SlipForm() {
               <span>Grand Total</span>
               <span>{fmt(grandTotal)}</span>
             </div>
-            {(ifCashTotal !== null || ifCreditTotal !== null) && subtotal > 0 && (
+            {subtotal > 0 && (
               <div className="flex flex-col gap-1 border-t border-gray-100 pt-2 mt-1">
-                {ifCashTotal !== null && (
-                  <div className="flex justify-between text-xs text-green-700">
-                    <span>If paying cash ({ifCashPct}% discount)</span>
-                    <span className="font-medium">{fmt(ifCashTotal)}</span>
-                  </div>
-                )}
-                {ifCreditTotal !== null && (
-                  <div className="flex justify-between text-xs text-orange-600">
-                    <span>If paying credit ({ifCreditMode === 'percent' ? `${ifCreditVal}% fee` : `$${ifCreditVal.toFixed(2)} fee`})</span>
-                    <span className="font-medium">{fmt(ifCreditTotal)}</span>
-                  </div>
-                )}
+                <div className="flex justify-between text-xs text-green-700">
+                  <span>If paying cash{ifCashPct > 0 ? ` (${ifCashPct}% discount)` : ''}</span>
+                  <span className="font-medium">{fmt(ifCashTotal)}</span>
+                </div>
+                <div className="flex justify-between text-xs text-orange-600">
+                  <span>If paying credit{ifCreditVal > 0 ? ` (${ifCreditMode === 'percent' ? `${ifCreditVal}% fee` : `$${ifCreditVal.toFixed(2)} fee`})` : ''}</span>
+                  <span className="font-medium">{fmt(ifCreditTotal)}</span>
+                </div>
               </div>
             )}
           </div>
