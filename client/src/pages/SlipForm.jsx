@@ -48,7 +48,7 @@ export default function SlipForm() {
   const [showNewClient,  setShowNewClient]  = useState(false)
   const [lineItems,      setLineItems]      = useState([])
   const [tips,           setTips]           = useState({})
-  const [customerTip,    setCustomerTip]    = useState({ amount: '', method: 'cash' })
+  const [customerTip,    setCustomerTip]    = useState({ amount: '', method: '' })
   const [discount,       setDiscount]       = useState({ amount: '', reason: '', mode: 'fixed' })
   const [payment,        setPayment]        = useState({ cash: '', credit: '', debit: '', gift_card: '' })
   const [giftCardNumber, setGiftCardNumber] = useState('')
@@ -262,6 +262,10 @@ export default function SlipForm() {
 
     if (lineItems.filter(l => l.techId && l.serviceId).length === 0) {
       setError('Add at least one service line')
+      return
+    }
+    if (customerTipTotal > 0 && !customerTip.method) {
+      setError('Select Cash or Card for the tip payment method')
       return
     }
     if (tipMismatch) {
@@ -624,7 +628,7 @@ export default function SlipForm() {
                   }}
                   className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                 />
-                <div className="flex rounded-lg overflow-hidden border border-gray-300 shrink-0">
+                <div className={`flex rounded-lg overflow-hidden border shrink-0 ${customerTipTotal > 0 && !customerTip.method ? 'border-red-400' : 'border-gray-300'}`}>
                   {[['cash', 'Cash'], ['card', 'Card']].map(([m, label]) => (
                     <button
                       key={m} type="button"
