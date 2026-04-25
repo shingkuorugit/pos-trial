@@ -32,11 +32,11 @@ function StaffBreakdown({ slips }) {
     <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
       <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
         <h2 className="font-semibold text-gray-800 text-sm">Staff Summary</h2>
-        <p className="text-xs text-gray-400 mt-0.5">Service revenue and tips earned today</p>
+        <p className="text-xs text-gray-400 mt-0.5">Service revenue produced per tech today</p>
       </div>
       <div className="grid grid-cols-4 text-xs font-semibold text-gray-500 uppercase px-5 py-2 border-b border-gray-100">
         <span>Tech</span>
-        <span className="text-right">Revenue</span>
+        <span className="text-right">Services</span>
         <span className="text-right">Cash Tips</span>
         <span className="text-right">Card Tips</span>
       </div>
@@ -111,8 +111,11 @@ export default function DailyClose() {
     gift_card: todaySlips.reduce((s, sl) => s + (sl.payment_gift_card || 0), 0),
   }), [todaySlips])
 
-  const totalRevenue = todaySlips.reduce((s, sl) => s + (sl.total || 0), 0)
-  const totalTips    = todaySlips.reduce((s, sl) =>
+  const totalServiceRevenue = todaySlips.reduce((s, sl) =>
+    s + (sl.line_items || []).reduce((a, li) => a + (li.commission_base || 0), 0), 0)
+  const totalTax       = todaySlips.reduce((s, sl) => s + (sl.tax_amount       || 0), 0)
+  const totalSurcharge = todaySlips.reduce((s, sl) => s + (sl.surcharge_amount || 0), 0)
+  const totalTips      = todaySlips.reduce((s, sl) =>
     s + (sl.tips || []).reduce((t, tip) => t + (tip.cash_tip || 0) + (tip.card_tip || 0), 0), 0)
 
   const totalExpected = METHODS.reduce((s, m) => s + expected[m.key], 0)
@@ -149,31 +152,65 @@ export default function DailyClose() {
   }
 
   function handleExport() {
+    // Build staff breakdown rows for export
+    const staffMap = {}
+    todaySlips.forEach(slip => {
+      slip.line_items?.forEach(li => {
+        if (!staffMap[li.techId]) staffMap[li.techId] = { name: li.techName, services: 0, cash_tips: 0, card_tips: 0 }
+        staffMap[li.techId].services += li.commission_base || 0
+      })
+      slip.tips?.forEach(tip => {
+        if (!staffMap[tip.techId]) staffMap[tip.techId] = { name: tip.techName, services: 0, cash_tips: 0, card_tips: 0 }
+        staffMap[tip.techId].cash_tips += tip.cash_tip || 0
+        staffMap[tip.techId].card_tips += tip.card_tip || 0
+      })
+    })
+    const staffRows = Object.values(staffMap).sort((a, b) => a.name.localeCompare(b.name))
+    const staffTotalServices  = staffRows.reduce((s, t) => s + t.services, 0)
+    const staffTotalCashTips  = staffRows.reduce((s, t) => s + t.cash_tips, 0)
+    const staffTotalCardTips  = staffRows.reduce((s, t) => s + t.card_tips, 0)
+
     const ws_data = [
       [`Daily Close — ${TODAY}`],
+      [`Slips: ${todaySlips.length}`],
       [],
-      [`Slips: ${todaySlips.length}`, `Revenue: ${fmt(totalRevenue)}`, `Tips: ${fmt(totalTips)}`],
+      // Revenue summary
+      ['REVENUE SUMMARY', 'Services', 'Tax / HST', totalSurcharge !== 0 ? 'Surcharge / Disc.' : null, 'Tips', 'Total Collected'].filter(Boolean),
+      ['', totalServiceRevenue, totalTax, totalSurcharge !== 0 ? totalSurcharge : null, totalTips, totalExpected].filter(v => v !== null),
       [],
-      ['Method', 'Expected', 'Actual', 'Variance'],
+      // Payment reconciliation
+      ['PAYMENT RECONCILIATION', 'Expected', 'Actual', 'Variance'],
       ...METHODS.map(({ key, label }) => [
-        label, expected[key], parseFloat(actual[key]) || 0, variance(key),
+        label,
+        expected[key],
+        parseFloat(actual[key]) || 0,
+        variance(key),
       ]),
-      [],
       ['TOTAL', totalExpected, totalActual, totalVariance],
       [],
-      ['BALANCE (Total Variance)', '', '', totalVariance],
+      // Staff breakdown
+      ['STAFF BREAKDOWN', 'Services', 'Cash Tips', 'Card Tips', 'Total Tips'],
+      ...staffRows.map(t => [
+        t.name,
+        t.services,
+        t.cash_tips,
+        t.card_tips,
+        t.cash_tips + t.card_tips,
+      ]),
+      ['TOTAL', staffTotalServices, staffTotalCashTips, staffTotalCardTips, staffTotalCashTips + staffTotalCardTips],
       [],
       ['Notes', notes || ''],
     ]
 
     const ws = XLSX.utils.aoa_to_sheet(ws_data)
-    ws['!cols'] = [{ wch: 24 }, { wch: 13 }, { wch: 13 }, { wch: 13 }]
+    ws['!cols'] = [{ wch: 26 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }]
 
-    const bold   = { font: { bold: true } }
-    const boldLg = { font: { bold: true, sz: 13 } }
-    ;['A','B','C','D'].forEach(c => { if (ws[`${c}5`])  ws[`${c}5`].s  = bold   })
-    ;['A','B','C','D'].forEach(c => { if (ws[`${c}11`]) ws[`${c}11`].s = bold   })
-    ;['A','B','C','D'].forEach(c => { if (ws[`${c}13`]) ws[`${c}13`].s = boldLg })
+    const bold = { font: { bold: true } }
+    // Bold the section header rows: row 4 (index 3→row4), row 8 (index 7→row8), row 13+ staff header
+    const headerRows = [4, 8, 13 + staffRows.length + 2]
+    headerRows.forEach(r => {
+      ;['A','B','C','D','E','F'].forEach(c => { if (ws[`${c}${r}`]) ws[`${c}${r}`].s = bold })
+    })
 
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Daily Close')
@@ -205,14 +242,23 @@ export default function DailyClose() {
         </div>
       )}
 
-      <div className="grid grid-cols-3 gap-4 mb-6">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
         <div className="bg-white rounded-xl border border-gray-200 p-4">
           <p className="text-xs text-gray-500 mb-1">Slips</p>
           <p className="text-2xl font-bold">{todaySlips.length}</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-500 mb-1">Revenue</p>
-          <p className="text-2xl font-bold text-pink-700">{fmt(totalRevenue)}</p>
+          <p className="text-xs text-gray-500 mb-1">Services</p>
+          <p className="text-2xl font-bold text-pink-700">{fmt(totalServiceRevenue)}</p>
+        </div>
+        <div className="bg-white rounded-xl border border-gray-200 p-4">
+          <p className="text-xs text-gray-500 mb-1">Tax / HST</p>
+          <p className="text-2xl font-bold text-gray-700">{fmt(totalTax)}</p>
+          {totalSurcharge !== 0 && (
+            <p className="text-xs text-gray-400 mt-0.5">
+              {totalSurcharge > 0 ? `+${fmt(totalSurcharge)} surcharge` : `${fmt(totalSurcharge)} cash disc.`}
+            </p>
+          )}
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4">
           <p className="text-xs text-gray-500 mb-1">Tips</p>
