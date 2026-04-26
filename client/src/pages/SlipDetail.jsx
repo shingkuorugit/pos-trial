@@ -3,7 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { fmt } from '../utils/calculations.js'
-import { Edit2, AlertTriangle, ArrowLeft } from 'lucide-react'
+import { Edit2, AlertTriangle, ArrowLeft, X } from 'lucide-react'
 
 export default function SlipDetail() {
   const { id } = useParams()
@@ -11,8 +11,11 @@ export default function SlipDetail() {
   const { role } = useAuth()
   const isManager = role === 'manager' || role === 'owner'
 
-  const [slip,    setSlip]    = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [slip,       setSlip]       = useState(null)
+  const [loading,    setLoading]    = useState(true)
+  const [voidModal,  setVoidModal]  = useState(false)
+  const [voidReason, setVoidReason] = useState('')
+  const [voiding,    setVoiding]    = useState(false)
 
   useEffect(() => {
     db.getSlip(id).then(data => {
@@ -21,10 +24,14 @@ export default function SlipDetail() {
     })
   }, [id])
 
-  async function handleVoid() {
-    if (!confirm('Void this slip? This cannot be undone.')) return
-    await db.updateSlip(id, { is_voided: true })
+  async function handleVoid(e) {
+    e.preventDefault()
+    setVoiding(true)
+    await db.updateSlip(id, { is_voided: true, void_reason: voidReason.trim() || null })
     setSlip(await db.getSlip(id))
+    setVoidModal(false)
+    setVoidReason('')
+    setVoiding(false)
   }
 
   if (loading) {
@@ -74,7 +81,7 @@ export default function SlipDetail() {
               <Edit2 size={14} /> Edit
             </Link>
             <button
-              onClick={handleVoid}
+              onClick={() => setVoidModal(true)}
               className="flex items-center gap-1.5 border border-red-300 text-red-700 px-3 py-1.5 rounded-lg text-sm hover:bg-red-50"
             >
               <AlertTriangle size={14} /> Void
@@ -165,7 +172,42 @@ export default function SlipDetail() {
             <p className="text-sm text-gray-600">{slip.notes}</p>
           </div>
         )}
+
+        {slip.is_voided && slip.void_reason && (
+          <div className="bg-red-50 border border-red-200 rounded-xl p-5">
+            <h2 className="font-semibold text-red-700 mb-1">Void Reason</h2>
+            <p className="text-sm text-red-600">{slip.void_reason}</p>
+          </div>
+        )}
       </div>
+
+      {voidModal && (
+        <div className="fixed inset-0 bg-black/30 z-40 flex items-center justify-center p-4" onClick={() => setVoidModal(false)}>
+          <div className="bg-white rounded-2xl w-full max-w-sm p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold text-gray-900">Void Slip</h2>
+              <button onClick={() => setVoidModal(false)} className="p-1.5 hover:bg-gray-100 rounded-lg"><X size={18} /></button>
+            </div>
+            <p className="text-sm text-gray-500 mb-4">This cannot be undone. Optionally enter a reason.</p>
+            <form onSubmit={handleVoid}>
+              <input
+                type="text"
+                placeholder="Reason (optional)"
+                value={voidReason}
+                onChange={e => setVoidReason(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-red-400"
+                autoFocus
+              />
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setVoidModal(false)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
+                <button type="submit" disabled={voiding} className="flex-1 bg-red-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-red-700 disabled:opacity-50">
+                  {voiding ? 'Voiding…' : 'Void Slip'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -361,6 +361,14 @@ export const db = {
     return data?.[0] ?? null
   },
 
+  async getAllCloses() {
+    const { data } = await supabase
+      .from('daily_closes')
+      .select('*')
+      .order('date', { ascending: false })
+    return data ?? []
+  },
+
   async upsertClose(payload) {
     const { data: existing } = await supabase
       .from('daily_closes')

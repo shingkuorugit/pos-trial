@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
@@ -150,8 +151,12 @@ function Tooltip({ text }) {
 
 export default function DailyClose() {
   const { user, role } = useAuth()
+  const [searchParams] = useSearchParams()
 
-  const [selectedDate, setSelectedDate] = useState(TODAY)
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const d = searchParams.get('date')
+    return (d && d <= TODAY) ? d : TODAY
+  })
   const isToday    = selectedDate === TODAY
   const daysAgo    = Math.round((new Date(TODAY + 'T12:00:00') - new Date(selectedDate + 'T12:00:00')) / 86400000)
   const canEdit    = daysAgo <= 1 || role === 'owner'

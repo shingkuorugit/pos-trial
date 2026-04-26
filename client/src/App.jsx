@@ -15,6 +15,7 @@ import Services from './pages/admin/Services'
 import Techs from './pages/admin/Techs'
 import AdminSettings from './pages/admin/Settings'
 import StaffSettings from './pages/StaffSettings'
+import DailyCloseHistory from './pages/DailyCloseHistory'
 import AdminGuard from './components/AdminGuard'
 
 function AppRoutes() {
@@ -35,6 +36,10 @@ function AppRoutes() {
                 <Route
                   path="/daily-close"
                   element={<ProtectedRoute requiredRole="tech"><DailyClose /></ProtectedRoute>}
+                />
+                <Route
+                  path="/close-history"
+                  element={<ProtectedRoute requiredRole="manager"><DailyCloseHistory /></ProtectedRoute>}
                 />
                 <Route
                   path="/payroll"

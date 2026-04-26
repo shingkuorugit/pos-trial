@@ -108,6 +108,12 @@ function ClientDetail({ client, onClose }) {
                 <span className="text-gray-700 italic">{client.notes}</span>
               </div>
             )}
+            {client.created_at && (
+              <div className="flex gap-3">
+                <span className="text-gray-400 w-14 shrink-0">Since</span>
+                <span className="text-gray-500">{formatDate(client.created_at.slice(0, 10))}</span>
+              </div>
+            )}
           </div>
 
           {visitDates.length > 0 && (

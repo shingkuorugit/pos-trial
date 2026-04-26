@@ -2,7 +2,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import {
   ClipboardList, Plus, BarChart2, Users, Settings,
-  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog
+  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History
 } from 'lucide-react'
 import { useState } from 'react'
 
@@ -24,6 +24,7 @@ export default function Layout({ children }) {
     ...(isManager ? [{ to: '/raw-report', label: 'Slip Report', icon: FileSpreadsheet }] : []),
     ...(isManager ? [{ to: '/clients', label: 'Clients', icon: Users }] : []),
     ...(isOwner  ? [{ to: '/staff-settings', label: 'Staff', icon: UserCog }] : []),
+    ...(isManager ? [{ to: '/close-history', label: 'History', icon: History }] : []),
     ...(isManager ? [{ to: '/admin/settings', label: 'Admin', icon: Settings }] : []),
   ]
 
