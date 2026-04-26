@@ -145,14 +145,18 @@ export default function DailyClose() {
   const [todaySlips, setTodaySlips] = useState([])
   const [loading,    setLoading]    = useState(true)
 
-  const [actual,    setActual]    = useState({ cash: '', credit: '', debit: '', gift_card: '' })
-  const [notes,     setNotes]     = useState('')
-  const [submitted, setSubmitted] = useState(false)
+  const [actual,             setActual]             = useState({ cash: '', credit: '', debit: '', gift_card: '' })
+  const [notes,              setNotes]              = useState('')
+  const [cashExpenses,       setCashExpenses]       = useState('')
+  const [cashExpensesNotes,  setCashExpensesNotes]  = useState('')
+  const [submitted,          setSubmitted]          = useState(false)
 
   useEffect(() => {
     setLoading(true)
     setActual({ cash: '', credit: '', debit: '', gift_card: '' })
     setNotes('')
+    setCashExpenses('')
+    setCashExpensesNotes('')
     setSubmitted(false)
     async function load() {
       const [slips, existingClose] = await Promise.all([
@@ -168,6 +172,8 @@ export default function DailyClose() {
           gift_card: String(existingClose.actual_gift_card),
         })
         setNotes(existingClose.notes ?? '')
+        setCashExpenses(existingClose.cash_expenses ? String(existingClose.cash_expenses) : '')
+        setCashExpensesNotes(existingClose.cash_expenses_notes ?? '')
         setSubmitted(true)
       }
       setLoading(false)
@@ -185,16 +191,23 @@ export default function DailyClose() {
   const totalServiceRevenue = todaySlips.reduce((s, sl) => s + (sl.subtotal || 0), 0)
   const totalTax       = todaySlips.reduce((s, sl) => s + (sl.tax_amount       || 0), 0)
   const totalSurcharge = todaySlips.reduce((s, sl) => s + (sl.surcharge_amount || 0), 0)
-  const totalTips      = todaySlips.reduce((s, sl) =>
-    s + (sl.tips || []).reduce((t, tip) => t + (tip.cash_tip || 0) + (tip.card_tip || 0), 0), 0)
+  const totalCashTips  = todaySlips.reduce((s, sl) =>
+    s + (sl.tips || []).reduce((t, tip) => t + (tip.cash_tip || 0), 0), 0)
+  const totalCardTips  = todaySlips.reduce((s, sl) =>
+    s + (sl.tips || []).reduce((t, tip) => t + (tip.card_tip || 0), 0), 0)
+  const totalTips      = totalCashTips + totalCardTips
 
-  const totalExpected = METHODS.reduce((s, m) => s + expected[m.key], 0)
+  const cashExpensesAmt  = parseFloat(cashExpenses) || 0
+  const expectedCashNet  = parseFloat((expected.cash - totalCashTips - cashExpensesAmt).toFixed(2))
+
+  const totalExpected = parseFloat((expectedCashNet + expected.credit + expected.debit + expected.gift_card).toFixed(2))
   const totalActual   = METHODS.reduce((s, m) => s + (parseFloat(actual[m.key]) || 0), 0)
   const totalVariance = parseFloat((totalActual - totalExpected).toFixed(2))
 
   function variance(method) {
     const act = parseFloat(actual[method]) || 0
-    return parseFloat((act - expected[method]).toFixed(2))
+    const exp = method === 'cash' ? expectedCashNet : expected[method]
+    return parseFloat((act - exp).toFixed(2))
   }
 
   async function handleSubmit(e) {
@@ -213,9 +226,11 @@ export default function DailyClose() {
       variance_credit:    variance('credit'),
       variance_debit:     variance('debit'),
       variance_gift_card: variance('gift_card'),
-      closed_by:  user.id,
-      closed_at:  new Date().toISOString(),
-      notes:      notes || null,
+      closed_by:            user.id,
+      closed_at:            new Date().toISOString(),
+      notes:                notes || null,
+      cash_expenses:        cashExpensesAmt,
+      cash_expenses_notes:  cashExpensesNotes || null,
     }
     await db.upsertClose(data)
     setSubmitted(true)
@@ -257,6 +272,13 @@ export default function DailyClose() {
         variance(key),
       ]),
       ['TOTAL', totalExpected, totalActual, totalVariance],
+      [],
+      // Cash adjustments
+      ['CASH ADJUSTMENTS', ''],
+      ['Cash tips paid out to techs', -totalCashTips],
+      ['Cash expenses', cashExpensesAmt > 0 ? -cashExpensesAmt : 0],
+      ...(cashExpensesNotes ? [['Expense notes', cashExpensesNotes]] : []),
+      ['Expected cash in envelope', Math.max(expectedCashNet, 0)],
       [],
       // Staff breakdown
       ['STAFF BREAKDOWN', 'Services', 'Cash Tips', 'Card Tips', 'Total Tips'],
@@ -456,6 +478,49 @@ export default function DailyClose() {
         </div>
 
         <StaffBreakdown slips={todaySlips} />
+
+        {/* ── Cash Adjustments ── */}
+        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
+          <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
+            <h2 className="font-semibold text-gray-800 text-sm">Cash Adjustments</h2>
+            <p className="text-xs text-gray-400 mt-0.5">Deducted from expected cash before envelope is counted</p>
+          </div>
+          <div className="px-5 py-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-gray-600">Cash tips paid out to techs</span>
+              <span className="font-medium text-gray-800">− {fmt(totalCashTips)}</span>
+            </div>
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-3">
+                <label className="text-sm text-gray-600 shrink-0">Cash expenses</label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-gray-400 text-sm">−</span>
+                  <input
+                    type="number" step="0.01" min="0" placeholder="0.00"
+                    value={cashExpenses}
+                    onChange={e => setCashExpenses(e.target.value)}
+                    disabled={!canEdit}
+                    className="w-28 border border-gray-300 rounded-lg px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-50 disabled:text-gray-500"
+                  />
+                </div>
+              </div>
+              {(canEdit || cashExpensesNotes) && (
+                <input
+                  type="text"
+                  placeholder="Expense notes (e.g. supplies, float top-up…)"
+                  value={cashExpensesNotes}
+                  onChange={e => setCashExpensesNotes(e.target.value)}
+                  disabled={!canEdit}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-50 disabled:text-gray-500"
+                />
+              )}
+            </div>
+            <div className="flex items-center justify-between text-sm font-semibold border-t border-gray-100 pt-3">
+              <span className="text-gray-700">Expected cash in envelope</span>
+              <span className="text-gray-900">{fmt(Math.max(expectedCashNet, 0))}</span>
+            </div>
+          </div>
+        </div>
 
         <div className="bg-white rounded-xl border border-gray-200 p-5 mb-5">
           <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
