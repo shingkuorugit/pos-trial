@@ -156,8 +156,9 @@ export default function DailyClose() {
   const daysAgo    = Math.round((new Date(TODAY + 'T12:00:00') - new Date(selectedDate + 'T12:00:00')) / 86400000)
   const canEdit    = daysAgo <= 1 || role === 'owner'
 
-  const [todaySlips, setTodaySlips] = useState([])
-  const [loading,    setLoading]    = useState(true)
+  const [todaySlips,  setTodaySlips]  = useState([])
+  const [tillFloat,   setTillFloat]   = useState(150)
+  const [loading,     setLoading]     = useState(true)
 
   const [actual,             setActual]             = useState({ cash: '', credit: '', debit: '', etransfer: '', gift_card: '' })
   const [notes,              setNotes]              = useState('')
@@ -178,10 +179,12 @@ export default function DailyClose() {
     setSubmitted(false)
     setSaveError('')
     async function load() {
-      const [slips, existingClose] = await Promise.all([
+      const [slips, existingClose, settings] = await Promise.all([
         db.getSlipsByDate(selectedDate),
         db.getClose(selectedDate),
+        db.getSettings(),
       ])
+      setTillFloat(settings.till_float ?? 150)
       setTodaySlips(slips.filter(s => !s.is_voided))
       if (existingClose) {
         setActual({
@@ -509,7 +512,7 @@ export default function DailyClose() {
       <form onSubmit={handleSubmit}>
 
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-4 py-3 text-sm mb-5 font-medium">
-          Before you do anything — put <span className="font-bold">$150</span> back in the cash till.
+          Before you do anything — put <span className="font-bold">${tillFloat.toFixed(0)}</span> back in the cash till.
         </div>
 
         {/* ── Cash Adjustments ── */}

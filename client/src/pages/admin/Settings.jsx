@@ -113,6 +113,17 @@ export default function AdminSettings() {
               <p className="text-xs text-gray-400 mt-1">Ontario HST = 13%</p>
             </div>
             <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Till Float ($)</label>
+              <input
+                type="number" step="1" min="0"
+                value={settings.till_float ?? 150}
+                onChange={e => set('till_float', parseFloat(e.target.value) || 0)}
+                placeholder="e.g. 150"
+                className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+              <p className="text-xs text-gray-400 mt-1">Amount to return to the cash till before closing</p>
+            </div>
+            <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Currency</label>
               <select
                 value={settings.currency || 'CAD'}
