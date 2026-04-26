@@ -329,8 +329,8 @@ export default function DailyClose() {
       ['PAYMENT RECONCILIATION', 'Expected', 'Actual', 'Variance'],
       ...METHODS.map(({ key, label }) => [
         label,
-        expected[key],
-        parseFloat(actual[key]) || 0,
+        key === 'cash' ? expectedCashNet : expected[key],
+        effectiveActual(key),
         variance(key),
       ]),
       ['TOTAL', totalExpected, totalActual, totalVariance],
@@ -354,10 +354,18 @@ export default function DailyClose() {
       ['TOTAL', staffTotalServices, staffTotalCashTips, staffTotalCardTips, staffTotalCashTips + staffTotalCardTips],
       [],
       ['Notes', notes || ''],
+      [],
+      // Day Detail summary row
+      ['', 'Services', 'HST', 'Card Tips', 'Discounts/Surcharge', 'Total', 'Clover Credit', 'Clover Debit', 'E-Transfer', 'Gift Card', 'Cash', 'Total Received', 'Variance'],
+      ['DAY DETAIL', totalServiceRevenue, totalTax, totalCardTips, totalSurcharge, totalExpected, cloverCreditAmt, cloverDebitAmt, effectiveActual('etransfer'), effectiveActual('gift_card'), parseFloat(actual.cash) || 0, totalActual, totalVariance],
     ]
 
     const ws = XLSX.utils.aoa_to_sheet(ws_data)
-    ws['!cols'] = [{ wch: 26 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }]
+    ws['!cols'] = [
+      { wch: 26 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 18 },
+      { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 12 },
+      { wch: 12 }, { wch: 16 }, { wch: 12 },
+    ]
 
     const bold = { font: { bold: true } }
     // Bold the section header rows: row 4 (index 3→row4), row 8 (index 7→row8), row 13+ staff header
