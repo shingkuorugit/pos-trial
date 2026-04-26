@@ -452,24 +452,26 @@ export default function SlipForm() {
           <div className="flex flex-col gap-3">
             {lineItems.map(line => (
               <div key={line._id} className="flex gap-2 items-start">
-                <div className="flex-1 grid grid-cols-3 gap-2">
+                <div className="flex-1 flex gap-2 min-w-0">
                   <SearchableSelect
                     value={line.serviceId}
                     onChange={val => updateLine(line._id, 'serviceId', val)}
                     options={services.map(s => ({ id: s.id, label: `${s.name} — ${s.price > 0 ? fmt(s.price) : 'Custom'}` }))}
                     placeholder="Service…"
+                    className="flex-[3] min-w-0"
                   />
                   <SearchableSelect
                     value={line.techId}
                     onChange={val => updateLine(line._id, 'techId', val)}
                     options={techs.map(t => ({ id: t.id, label: t.name }))}
                     placeholder="Tech…"
+                    className="flex-[1.5] min-w-0"
                   />
                   <input
-                    type="number" step="0.01" min="0" placeholder="Price ($)"
+                    type="number" step="0.01" min="0" placeholder="$"
                     value={line.price}
                     onChange={e => updateLine(line._id, 'price', e.target.value)}
-                    className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                    className="w-20 shrink-0 border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                   />
                 </div>
                 {lineItems.length > 1 && (
