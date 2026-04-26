@@ -8,6 +8,7 @@ import {
   calcCreditSurcharge, calcCashDiscount, fmt, torontoToday
 } from '../utils/calculations.js'
 import { Plus, Trash2, Save, AlertCircle } from 'lucide-react'
+import SearchableSelect from '../components/SearchableSelect.jsx'
 
 function uid() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -366,7 +367,7 @@ export default function SlipForm() {
 
   return (
     <div className="max-w-2xl mx-auto">
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">{isEdit ? 'Edit Slip' : 'New Slip'}</h1>
+      <h1 className="text-2xl font-bold text-gray-900 mb-6">{isEdit ? 'Edit Entry' : 'New Entry'}</h1>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
 
@@ -452,22 +453,18 @@ export default function SlipForm() {
             {lineItems.map(line => (
               <div key={line._id} className="flex gap-2 items-start">
                 <div className="flex-1 grid grid-cols-3 gap-2">
-                  <select
+                  <SearchableSelect
                     value={line.serviceId}
-                    onChange={e => updateLine(line._id, 'serviceId', e.target.value)}
-                    className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                  >
-                    <option value="">Service…</option>
-                    {services.map(s => <option key={s.id} value={s.id}>{s.name} — {s.price > 0 ? fmt(s.price) : 'Custom'}</option>)}
-                  </select>
-                  <select
+                    onChange={val => updateLine(line._id, 'serviceId', val)}
+                    options={services.map(s => ({ id: s.id, label: `${s.name} — ${s.price > 0 ? fmt(s.price) : 'Custom'}` }))}
+                    placeholder="Service…"
+                  />
+                  <SearchableSelect
                     value={line.techId}
-                    onChange={e => updateLine(line._id, 'techId', e.target.value)}
-                    className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                  >
-                    <option value="">Tech…</option>
-                    {techs.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  </select>
+                    onChange={val => updateLine(line._id, 'techId', val)}
+                    options={techs.map(t => ({ id: t.id, label: t.name }))}
+                    placeholder="Tech…"
+                  />
                   <input
                     type="number" step="0.01" min="0" placeholder="Price ($)"
                     value={line.price}
@@ -492,21 +489,19 @@ export default function SlipForm() {
         <section className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Discount</h2>
           {discountPresets.length > 0 && (
-            <select
+            <SearchableSelect
               value=""
-              onChange={e => {
-                const preset = discountPresets.find(p => p.id === e.target.value)
+              onChange={id => {
+                const preset = discountPresets.find(p => p.id === id)
                 if (preset) setDiscount({ mode: preset.mode, amount: String(preset.value), reason: preset.name })
               }}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-pink-500"
-            >
-              <option value="">Quick discount…</option>
-              {discountPresets.map(p => (
-                <option key={p.id} value={p.id}>
-                  {p.name} — {p.mode === 'percent' ? `${parseFloat(p.value)}%` : `$${parseFloat(p.value).toFixed(2)}`} off
-                </option>
-              ))}
-            </select>
+              options={discountPresets.map(p => ({
+                id: p.id,
+                label: `${p.name} — ${p.mode === 'percent' ? `${parseFloat(p.value)}%` : `$${parseFloat(p.value).toFixed(2)}`} off`,
+              }))}
+              placeholder="Quick discount…"
+              className="w-full mb-2"
+            />
           )}
           <div className="flex gap-2">
             <div className="flex rounded-lg overflow-hidden border border-gray-300 shrink-0">
@@ -618,9 +613,13 @@ export default function SlipForm() {
               )}
             </div>
           </div>
-          <div className={`flex justify-between text-sm font-semibold p-3 rounded-lg ${remaining === 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
-            <span>Remaining</span>
-            <span>{fmt(remaining)}</span>
+          <div className={`flex justify-between text-sm font-semibold p-3 rounded-lg ${
+            remaining === 0 ? 'bg-green-50 text-green-700' :
+            remaining < 0  ? 'bg-green-50 text-green-700' :
+                             'bg-red-50 text-red-700'
+          }`}>
+            <span>{remaining < 0 ? 'Change' : 'Remaining'}</span>
+            <span>{remaining < 0 ? fmt(Math.abs(remaining)) : fmt(remaining)}</span>
           </div>
         </section>
 

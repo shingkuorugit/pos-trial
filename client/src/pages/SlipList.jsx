@@ -212,7 +212,7 @@ export default function SlipList() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Individual Slips</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Transactions</h1>
           <div className="flex items-center gap-0.5 mt-1.5">
             <button onClick={() => stepDate(-1)} className="p-1 hover:bg-gray-100 rounded text-gray-500" title="Previous day">
               <ChevronLeft size={16} />
@@ -253,7 +253,7 @@ export default function SlipList() {
             to="/slips/new"
             className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700 transition-colors"
           >
-            <Plus size={16} /> New Slip
+            <Plus size={16} /> New Entry
           </Link>
         </div>
       </div>

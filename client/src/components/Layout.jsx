@@ -16,8 +16,8 @@ export default function Layout({ children }) {
   const isManager = role === 'manager' || isOwner
 
   const navItems = [
-    { to: '/slips/new', label: 'New Slip', icon: Plus },
-    { to: '/slips', label: 'Individual Slips', icon: ClipboardList },
+    { to: '/slips/new', label: 'New Entry', icon: Plus },
+    { to: '/slips', label: 'Transactions', icon: ClipboardList },
     { to: '/daily-close', label: 'Daily Close', icon: BookOpen },
     ...(isManager ? [{ to: '/payroll', label: 'Payroll', icon: DollarSign }] : []),
     ...(isManager ? [{ to: '/reports', label: 'Reports', icon: BarChart2 }] : []),

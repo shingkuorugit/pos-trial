@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { supabase } from '../lib/supabase.js'
 import { Plus, Edit2, ToggleLeft, ToggleRight, UserPlus, Eye, EyeOff, Trash2 } from 'lucide-react'
+import SearchableSelect from '../components/SearchableSelect.jsx'
 
 const ROLES = [
   { value: 'tech',    label: 'Nail Tech',  desc: 'Can enter their own slips only' },
@@ -304,16 +305,13 @@ export default function StaffSettings() {
               {loginDraft.role === 'tech' && (
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Link to Tech Profile (optional)</label>
-                  <select
+                  <SearchableSelect
                     value={loginDraft.techId}
-                    onChange={e => setLoginDraft(d => ({ ...d, techId: e.target.value }))}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                  >
-                    <option value="">— None —</option>
-                    {techs.filter(t => t.is_active).map(t => (
-                      <option key={t.id} value={t.id}>{t.name}</option>
-                    ))}
-                  </select>
+                    onChange={val => setLoginDraft(d => ({ ...d, techId: val }))}
+                    options={techs.filter(t => t.is_active).map(t => ({ id: t.id, label: t.name }))}
+                    placeholder="— None —"
+                    className="w-full"
+                  />
                   <p className="text-xs text-gray-400 mt-1">Allows this login to be the default tech on new slips</p>
                 </div>
               )}

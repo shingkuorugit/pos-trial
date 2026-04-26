@@ -3,6 +3,7 @@ import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { DollarSign, ChevronDown, ChevronUp, Download, FileText, Users } from 'lucide-react'
+import SearchableSelect from '../components/SearchableSelect.jsx'
 import * as XLSX from 'xlsx'
 
 function toDateStr(d) {
@@ -351,14 +352,12 @@ export default function Payroll() {
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Tech</label>
-            <select
+            <SearchableSelect
               value={payslipTech}
-              onChange={e => setPayslipTech(e.target.value)}
-              className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-            >
-              <option value="">Select tech…</option>
-              {techs.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
+              onChange={setPayslipTech}
+              options={techs.map(t => ({ id: t.id, label: t.name }))}
+              placeholder="Select tech…"
+            />
           </div>
           <button
             onClick={handleGeneratePayslip}
