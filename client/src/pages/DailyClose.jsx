@@ -129,11 +129,22 @@ function addDays(dateStr, n) {
 const TODAY = torontoToday()
 
 const METHODS = [
-  { key: 'cash',      label: 'Cash' },
-  { key: 'credit',    label: 'Credit' },
-  { key: 'debit',     label: 'Debit' },
-  { key: 'gift_card', label: 'Gift Card' },
+  { key: 'cash',      label: 'Cash',      tooltip: 'Envelope Cash' },
+  { key: 'credit',    label: 'Credit',    tooltip: 'Total Credit Amount Received — Credit Sales + HST + Card Tips' },
+  { key: 'debit',     label: 'Debit',     tooltip: 'Total Debit Amount Received — Debit Sales + HST + Card Tips' },
+  { key: 'gift_card', label: 'Gift Card', tooltip: null },
 ]
+
+function Tooltip({ text }) {
+  return (
+    <span className="relative group inline-flex items-center ml-1.5 cursor-help">
+      <span className="w-3.5 h-3.5 rounded-full bg-gray-200 text-gray-500 text-[10px] font-bold flex items-center justify-center leading-none select-none">?</span>
+      <span className="pointer-events-none absolute left-5 top-0 z-50 hidden group-hover:block bg-gray-800 text-white text-xs rounded-lg px-2.5 py-1.5 w-56 whitespace-normal shadow-lg">
+        {text}
+      </span>
+    </span>
+  )
+}
 
 export default function DailyClose() {
   const { user, role } = useAuth()
@@ -200,6 +211,13 @@ export default function DailyClose() {
 
   const cashExpensesAmt  = parseFloat(cashExpenses) || 0
   const expectedCashNet  = parseFloat((expected.cash - totalCashTips - cashExpensesAmt).toFixed(2))
+
+  const txCounts = {
+    cash:      todaySlips.filter(s => (s.payment_cash      || 0) > 0).length,
+    credit:    todaySlips.filter(s => (s.payment_credit    || 0) > 0).length,
+    debit:     todaySlips.filter(s => (s.payment_debit     || 0) > 0).length,
+    gift_card: todaySlips.filter(s => (s.payment_gift_card || 0) > 0).length,
+  }
 
   const totalExpected = parseFloat((expectedCashNet + expected.credit + expected.debit + expected.gift_card).toFixed(2))
   const totalActual   = METHODS.reduce((s, m) => s + (parseFloat(actual[m.key]) || 0), 0)
@@ -443,6 +461,10 @@ export default function DailyClose() {
 
       <form onSubmit={handleSubmit}>
 
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-4 py-3 text-sm mb-5 font-medium">
+          Before you do anything — put <span className="font-bold">$150</span> back in the cash till.
+        </div>
+
         {/* ── Cash Adjustments ── */}
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
           <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
@@ -498,12 +520,19 @@ export default function DailyClose() {
             <span className="text-right">Actual</span>
             <span className="text-right">Variance</span>
           </div>
-          {METHODS.map(({ key, label }) => {
+          {METHODS.map(({ key, label, tooltip }) => {
             const v   = variance(key)
             const exp = key === 'cash' ? expectedCashNet : expected[key]
+            const count = txCounts[key]
             return (
               <div key={key} className="grid grid-cols-4 items-center px-5 py-3 border-b border-gray-100 last:border-0">
-                <span className="text-sm font-medium text-gray-700">{label}</span>
+                <div>
+                  <div className="flex items-center text-sm font-medium text-gray-700">
+                    {label}
+                    {tooltip && <Tooltip text={tooltip} />}
+                  </div>
+                  <div className="text-xs text-gray-400 mt-0.5">{count} transaction{count !== 1 ? 's' : ''}</div>
+                </div>
                 <span className="text-sm text-right text-gray-600">{fmt(exp)}</span>
                 <div className="flex justify-end">
                   <input
