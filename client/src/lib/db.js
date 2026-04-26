@@ -355,12 +355,22 @@ export const db = {
       .from('daily_closes')
       .select('*')
       .eq('date', date)
-      .maybeSingle()
-    return data ?? null
+      .order('created_at', { ascending: false })
+      .limit(1)
+    return data?.[0] ?? null
   },
 
-  async upsertClose(data) {
-    await supabase.from('daily_closes').upsert(data, { onConflict: 'date' })
+  async upsertClose(payload) {
+    const { data: existing } = await supabase
+      .from('daily_closes')
+      .select('id')
+      .eq('date', payload.date)
+      .limit(1)
+    if (existing?.[0]) {
+      await supabase.from('daily_closes').update(payload).eq('id', existing[0].id)
+    } else {
+      await supabase.from('daily_closes').insert(payload)
+    }
   },
 
   // ── Payroll ────────────────────────────────────────────────────────────────
