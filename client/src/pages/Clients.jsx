@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { db } from '../lib/db.js'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { Search, UserPlus, X, ChevronDown, ChevronUp, Download, Upload } from 'lucide-react'
+import ExportButton from '../components/ExportButton.jsx'
 import * as XLSX from 'xlsx'
 
 function formatClientId(num) {
@@ -305,13 +306,7 @@ export default function Clients() {
           >
             <Upload size={16} /> {importLoading ? 'Importing…' : 'Import'}
           </button>
-          <button
-            onClick={handleExport}
-            disabled={clients.length === 0}
-            className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-40"
-          >
-            <Download size={16} /> Export
-          </button>
+          <ExportButton onExport={handleExport} label="Export" disabled={clients.length === 0} />
           <button
             onClick={() => setShowAdd(o => !o)}
             className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700"

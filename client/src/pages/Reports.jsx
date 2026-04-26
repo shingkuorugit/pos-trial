@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { db } from '../lib/db.js'
 import { fmt, torontoToday } from '../utils/calculations.js'
-import { BarChart2, Download } from 'lucide-react'
+import { BarChart2 } from 'lucide-react'
+import ExportButton from '../components/ExportButton.jsx'
 
 const TODAY = torontoToday()
 
@@ -100,11 +101,7 @@ export default function Reports() {
           >
             <BarChart2 size={16} /> {loading ? 'Loading…' : 'Run Report'}
           </button>
-          {report && (
-            <button onClick={handleExport} className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50">
-              <Download size={16} /> Export CSV
-            </button>
-          )}
+          {report && <ExportButton onExport={handleExport} label="Export CSV" />}
         </div>
       </div>
 

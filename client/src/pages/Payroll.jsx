@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
-import { DollarSign, ChevronDown, ChevronUp, Download, FileText, Users } from 'lucide-react'
+import { DollarSign, ChevronDown, ChevronUp, FileText, Users } from 'lucide-react'
+import ExportButton from '../components/ExportButton.jsx'
 import SearchableSelect from '../components/SearchableSelect.jsx'
 import * as XLSX from 'xlsx'
 
@@ -237,12 +238,7 @@ export default function Payroll() {
             {items.length ? 'Regenerate' : 'Generate Payroll'}
           </button>
           {items.length > 0 && (
-            <button
-              onClick={handleExport}
-              className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50"
-            >
-              <Download size={16} /> Export to Excel
-            </button>
+            <ExportButton onExport={handleExport} />
           )}
         </div>
       </div>
@@ -359,20 +355,19 @@ export default function Payroll() {
               placeholder="Select tech…"
             />
           </div>
-          <button
-            onClick={handleGeneratePayslip}
+          <ExportButton
+            onExport={handleGeneratePayslip}
+            label="Generate Slip"
+            icon={<FileText size={15} />}
             disabled={!payslipTech || payslipLoading}
-            className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <FileText size={15} /> Generate Slip
-          </button>
-          <button
-            onClick={handleGenerateAllPayslips}
+            className="bg-pink-600 text-white border-pink-600 hover:bg-pink-700 hover:border-pink-700"
+          />
+          <ExportButton
+            onExport={handleGenerateAllPayslips}
+            label="Generate All Slips"
+            icon={<Users size={15} />}
             disabled={techs.length === 0 || payslipLoading}
-            className="flex items-center gap-2 border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Users size={15} /> Generate All Slips
-          </button>
+          />
         </div>
       </div>
     </div>

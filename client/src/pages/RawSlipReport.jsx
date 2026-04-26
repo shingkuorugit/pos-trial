@@ -1,7 +1,8 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { fmt, torontoToday } from '../utils/calculations.js'
-import { Download, Search, ChevronDown, Upload, X } from 'lucide-react'
+import { Search, ChevronDown, Upload, X } from 'lucide-react'
+import ExportButton from '../components/ExportButton.jsx'
 import * as XLSX from 'xlsx'
 
 function parseExcelDate(val) {
@@ -380,10 +381,7 @@ export default function RawSlipReport() {
           >
             <Upload size={16} /> {correctionLoading ? 'Updating…' : 'Upload Date Corrections'}
           </button>
-          <button onClick={handleExport} disabled={rows.length === 0}
-            className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
-            <Download size={16} /> Export to Excel
-          </button>
+          <ExportButton onExport={handleExport} disabled={rows.length === 0} />
           <input
             ref={correctionFileRef} type="file" accept=".xlsx,.xls" className="hidden"
             onChange={e => { handleUploadCorrections(e.target.files[0]); e.target.value = '' }}

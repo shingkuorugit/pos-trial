@@ -2,7 +2,8 @@ import { useState, useMemo, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
-import { Lock, Download, ChevronDown, ChevronUp } from 'lucide-react'
+import { Lock, ChevronDown, ChevronUp } from 'lucide-react'
+import ExportButton from '../components/ExportButton.jsx'
 import * as XLSX from 'xlsx'
 
 function StaffBreakdown({ slips }) {
@@ -450,12 +451,7 @@ export default function DailyClose() {
             )}
           </div>
         </div>
-        <button
-          onClick={handleExport}
-          className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50"
-        >
-          <Download size={16} /> Export to Excel
-        </button>
+        <ExportButton onExport={handleExport} />
       </div>
 
       {!isToday && !canEdit && (
