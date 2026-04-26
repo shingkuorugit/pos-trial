@@ -354,7 +354,17 @@ export default function SlipList() {
       ) : (
         <div className="flex flex-col gap-3">
           {slips.map(slip => {
-            const techNames = [...new Set(slip.line_items?.map(li => li.techName).filter(Boolean))]
+            const techMap = {}
+            slip.line_items?.forEach(li => {
+              if (!techMap[li.techId]) techMap[li.techId] = { name: li.techName, services: [], revenue: 0, tip: 0 }
+              techMap[li.techId].services.push(li.serviceName)
+              techMap[li.techId].revenue += li.price || 0
+            })
+            slip.tips?.forEach(t => {
+              if (techMap[t.techId]) techMap[t.techId].tip += (t.cash_tip || 0) + (t.card_tip || 0)
+            })
+            const techLines = Object.values(techMap)
+            const multiTech = techLines.length > 1
             return (
               <Link
                 key={slip.id}
@@ -370,7 +380,13 @@ export default function SlipList() {
                       <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full shrink-0">Voided</span>
                     )}
                   </div>
-                  <p className="text-xs text-gray-500 truncate">{techNames.join(' · ') || '—'}</p>
+                  <div className={`flex flex-col ${multiTech ? 'gap-0' : ''}`}>
+                    {techLines.map((t, i) => (
+                      <p key={i} className={`${multiTech ? 'text-[10px] leading-[1.35]' : 'text-xs'} text-gray-500 truncate`}>
+                        {t.name} – {t.services.join(', ')} – {fmt(t.revenue)}{t.tip > 0 ? ` – ${fmt(t.tip)}` : ''}
+                      </p>
+                    ))}
+                  </div>
                 </div>
                 <div className="text-right shrink-0">
                   <p className="font-semibold text-gray-900">{fmt(slip.total)}</p>
