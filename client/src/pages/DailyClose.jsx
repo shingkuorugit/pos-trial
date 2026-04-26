@@ -129,10 +129,11 @@ function addDays(dateStr, n) {
 const TODAY = torontoToday()
 
 const METHODS = [
-  { key: 'cash',      label: 'Cash',      tooltip: 'Envelope Cash' },
-  { key: 'credit',    label: 'Credit',    tooltip: 'Total Credit Amount Received — Credit Sales + HST + Card Tips' },
-  { key: 'debit',     label: 'Debit',     tooltip: 'Total Debit Amount Received — Debit Sales + HST + Card Tips' },
-  { key: 'gift_card', label: 'Gift Card', tooltip: null },
+  { key: 'cash',      label: 'Cash',       tooltip: 'Envelope Cash' },
+  { key: 'credit',    label: 'Credit',     tooltip: 'Total Credit Amount Received — Credit Sales + HST + Card Tips' },
+  { key: 'debit',     label: 'Debit',      tooltip: 'Total Debit Amount Received — Debit Sales + HST + Card Tips' },
+  { key: 'etransfer', label: 'E-Transfer', tooltip: null },
+  { key: 'gift_card', label: 'Gift Card',  tooltip: null },
 ]
 
 function Tooltip({ text }) {
@@ -157,7 +158,7 @@ export default function DailyClose() {
   const [todaySlips, setTodaySlips] = useState([])
   const [loading,    setLoading]    = useState(true)
 
-  const [actual,             setActual]             = useState({ cash: '', credit: '', debit: '', gift_card: '' })
+  const [actual,             setActual]             = useState({ cash: '', credit: '', debit: '', etransfer: '', gift_card: '' })
   const [notes,              setNotes]              = useState('')
   const [cashExpenses,       setCashExpenses]       = useState('')
   const [cashExpensesNotes,  setCashExpensesNotes]  = useState('')
@@ -166,7 +167,7 @@ export default function DailyClose() {
 
   useEffect(() => {
     setLoading(true)
-    setActual({ cash: '', credit: '', debit: '', gift_card: '' })
+    setActual({ cash: '', credit: '', debit: '', etransfer: '', gift_card: '' })
     setNotes('')
     setCashExpenses('')
     setCashExpensesNotes('')
@@ -183,6 +184,7 @@ export default function DailyClose() {
           cash:      String(existingClose.actual_cash),
           credit:    String(existingClose.actual_credit),
           debit:     String(existingClose.actual_debit),
+          etransfer: String(existingClose.actual_etransfer ?? ''),
           gift_card: String(existingClose.actual_gift_card),
         })
         setNotes(existingClose.notes ?? '')
@@ -203,10 +205,11 @@ export default function DailyClose() {
   }, [selectedDate])
 
   const expected = useMemo(() => ({
-    cash:      todaySlips.reduce((s, sl) => s + (sl.payment_cash      || 0), 0),
-    credit:    todaySlips.reduce((s, sl) => s + (sl.payment_credit    || 0), 0),
-    debit:     todaySlips.reduce((s, sl) => s + (sl.payment_debit     || 0), 0),
-    gift_card: todaySlips.reduce((s, sl) => s + (sl.payment_gift_card || 0), 0),
+    cash:      todaySlips.reduce((s, sl) => s + (sl.payment_cash       || 0), 0),
+    credit:    todaySlips.reduce((s, sl) => s + (sl.payment_credit     || 0), 0),
+    debit:     todaySlips.reduce((s, sl) => s + (sl.payment_debit      || 0), 0),
+    etransfer: todaySlips.reduce((s, sl) => s + (sl.payment_etransfer  || 0), 0),
+    gift_card: todaySlips.reduce((s, sl) => s + (sl.payment_gift_card  || 0), 0),
   }), [todaySlips])
 
   const totalServiceRevenue = todaySlips.reduce((s, sl) => s + (sl.subtotal || 0), 0)
@@ -222,10 +225,11 @@ export default function DailyClose() {
   const expectedCashNet  = parseFloat((expected.cash - totalCashTips - cashExpensesAmt).toFixed(2))
 
   const txCounts = {
-    cash:      todaySlips.filter(s => (s.payment_cash      || 0) > 0).length,
-    credit:    todaySlips.filter(s => (s.payment_credit    || 0) > 0).length,
-    debit:     todaySlips.filter(s => (s.payment_debit     || 0) > 0).length,
-    gift_card: todaySlips.filter(s => (s.payment_gift_card || 0) > 0).length,
+    cash:      todaySlips.filter(s => (s.payment_cash       || 0) > 0).length,
+    credit:    todaySlips.filter(s => (s.payment_credit     || 0) > 0).length,
+    debit:     todaySlips.filter(s => (s.payment_debit      || 0) > 0).length,
+    etransfer: todaySlips.filter(s => (s.payment_etransfer  || 0) > 0).length,
+    gift_card: todaySlips.filter(s => (s.payment_gift_card  || 0) > 0).length,
   }
 
   const cloverCreditAmt  = (parseFloat(clover.visa) || 0) + (parseFloat(clover.mc) || 0) + (parseFloat(clover.amex) || 0)
@@ -239,7 +243,7 @@ export default function DailyClose() {
     return parseFloat(actual[method]) || 0
   }
 
-  const totalExpected = parseFloat((expectedCashNet + expected.credit + expected.debit + expected.gift_card).toFixed(2))
+  const totalExpected = parseFloat((expectedCashNet + expected.credit + expected.debit + expected.etransfer + expected.gift_card).toFixed(2))
   const totalActual   = parseFloat(METHODS.reduce((s, m) => s + effectiveActual(m.key), 0).toFixed(2))
   const totalVariance = parseFloat((totalActual - totalExpected).toFixed(2))
 
@@ -252,18 +256,21 @@ export default function DailyClose() {
     e.preventDefault()
     const data = {
       date:               selectedDate,
-      expected_cash:      expected.cash,
-      expected_credit:    expected.credit,
-      expected_debit:     expected.debit,
-      expected_gift_card: expected.gift_card,
-      actual_cash:        parseFloat(actual.cash)      || 0,
-      actual_credit:      parseFloat(actual.credit)    || 0,
-      actual_debit:       parseFloat(actual.debit)     || 0,
-      actual_gift_card:   parseFloat(actual.gift_card) || 0,
-      variance_cash:      variance('cash'),
-      variance_credit:    variance('credit'),
-      variance_debit:     variance('debit'),
-      variance_gift_card: variance('gift_card'),
+      expected_cash:       expected.cash,
+      expected_credit:     expected.credit,
+      expected_debit:      expected.debit,
+      expected_etransfer:  expected.etransfer,
+      expected_gift_card:  expected.gift_card,
+      actual_cash:         parseFloat(actual.cash)       || 0,
+      actual_credit:       parseFloat(actual.credit)     || 0,
+      actual_debit:        parseFloat(actual.debit)      || 0,
+      actual_etransfer:    parseFloat(actual.etransfer)  || 0,
+      actual_gift_card:    parseFloat(actual.gift_card)  || 0,
+      variance_cash:       variance('cash'),
+      variance_credit:     variance('credit'),
+      variance_debit:      variance('debit'),
+      variance_etransfer:  variance('etransfer'),
+      variance_gift_card:  variance('gift_card'),
       closed_by:            user.id,
       closed_at:            new Date().toISOString(),
       notes:                notes || null,
@@ -352,7 +359,7 @@ export default function DailyClose() {
       'Date', 'Client', 'Techs', 'Services',
       'Subtotal', 'Discount', 'Tax', 'Surcharge', 'Total',
       'Tips', 'Grand Total',
-      'Cash', 'Credit', 'Debit', 'Gift Card', 'Gift Card #',
+      'Cash', 'Credit', 'Debit', 'E-Transfer', 'Gift Card', 'Gift Card #',
       'Notes',
     ]
     const slipRows = todaySlips
@@ -374,10 +381,11 @@ export default function DailyClose() {
           sl.total            || 0,
           tipsTotal,
           grandTotal,
-          sl.payment_cash      || 0,
-          sl.payment_credit    || 0,
-          sl.payment_debit     || 0,
-          sl.payment_gift_card || 0,
+          sl.payment_cash       || 0,
+          sl.payment_credit     || 0,
+          sl.payment_debit      || 0,
+          sl.payment_etransfer  || 0,
+          sl.payment_gift_card  || 0,
           sl.gift_card_number  || '',
           sl.notes             || '',
         ]
@@ -388,7 +396,7 @@ export default function DailyClose() {
       { wch: 12 }, { wch: 18 }, { wch: 18 }, { wch: 30 },
       { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 },
       { wch: 10 }, { wch: 12 },
-      { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 18 },
+      { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 18 },
       { wch: 20 },
     ]
     // Bold header row

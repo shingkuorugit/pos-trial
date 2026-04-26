@@ -27,10 +27,11 @@ export function calcGrandTotal(total, tipsTotal) {
 
 export function calcPaymentTotal(payment) {
   return (
-    (parseFloat(payment.cash) || 0) +
-    (parseFloat(payment.credit) || 0) +
-    (parseFloat(payment.debit) || 0) +
-    (parseFloat(payment.gift_card) || 0)
+    (parseFloat(payment.cash)       || 0) +
+    (parseFloat(payment.credit)     || 0) +
+    (parseFloat(payment.debit)      || 0) +
+    (parseFloat(payment.gift_card)  || 0) +
+    (parseFloat(payment.etransfer)  || 0)
   )
 }
 

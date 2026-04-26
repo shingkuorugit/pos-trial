@@ -148,7 +148,7 @@ export default function SlipDetail() {
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="font-semibold text-gray-800 mb-3">Payment</h2>
           <div className="flex flex-col gap-1.5 text-sm">
-            {[['Cash', slip.payment_cash], ['Credit', slip.payment_credit], ['Debit', slip.payment_debit], ['Gift Card', slip.payment_gift_card]]
+            {[['Cash', slip.payment_cash], ['Credit', slip.payment_credit], ['Debit', slip.payment_debit], ['Gift Card', slip.payment_gift_card], ['E-Transfer', slip.payment_etransfer]]
               .filter(([, v]) => (v || 0) > 0)
               .map(([label, value]) => (
                 <div key={label} className="flex justify-between">

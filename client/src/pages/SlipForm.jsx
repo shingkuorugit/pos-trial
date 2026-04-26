@@ -47,7 +47,7 @@ export default function SlipForm() {
   const [customerTip,    setCustomerTip]    = useState({ amount: '', method: '' })
   const [discountPresets, setDiscountPresets] = useState([])
   const [discount,        setDiscount]        = useState({ amount: '', reason: '', mode: 'fixed' })
-  const [payment,        setPayment]        = useState({ cash: '', credit: '', debit: '', gift_card: '' })
+  const [payment,        setPayment]        = useState({ cash: '', credit: '', debit: '', gift_card: '', etransfer: '' })
   const [giftCardNumber, setGiftCardNumber] = useState('')
   const [showGCModal,    setShowGCModal]    = useState(false)
   const [gcModalInput,   setGcModalInput]   = useState('')
@@ -87,10 +87,11 @@ export default function SlipForm() {
           reason: existingSlip.discount_reason ?? '',
         })
         setPayment({
-          cash:      String(existingSlip.payment_cash      || ''),
-          credit:    String(existingSlip.payment_credit    || ''),
-          debit:     String(existingSlip.payment_debit     || ''),
-          gift_card: String(existingSlip.payment_gift_card || ''),
+          cash:      String(existingSlip.payment_cash       || ''),
+          credit:    String(existingSlip.payment_credit     || ''),
+          debit:     String(existingSlip.payment_debit      || ''),
+          gift_card: String(existingSlip.payment_gift_card  || ''),
+          etransfer: String(existingSlip.payment_etransfer  || ''),
         })
         setGiftCardNumber(existingSlip.gift_card_number ?? '')
         setNotes(existingSlip.notes ?? '')
@@ -333,10 +334,11 @@ export default function SlipForm() {
       is_voided:         false,
       discount_amount:   discountAmt,
       discount_reason:   discount.reason || null,
-      payment_cash:      parseFloat(payment.cash)      || 0,
-      payment_credit:    parseFloat(payment.credit)    || 0,
-      payment_debit:     parseFloat(payment.debit)     || 0,
-      payment_gift_card:  parseFloat(payment.gift_card) || 0,
+      payment_cash:      parseFloat(payment.cash)       || 0,
+      payment_credit:    parseFloat(payment.credit)     || 0,
+      payment_debit:     parseFloat(payment.debit)      || 0,
+      payment_gift_card: parseFloat(payment.gift_card)  || 0,
+      payment_etransfer: parseFloat(payment.etransfer)  || 0,
       gift_card_number:   giftCardNumber || null,
       tax_rate:           taxRate,
       subtotal,
@@ -578,7 +580,7 @@ export default function SlipForm() {
         <section className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Payment</h2>
           <div className="grid grid-cols-2 gap-3 mb-3">
-            {[['cash', 'Cash'], ['credit', 'Credit'], ['debit', 'Debit']].map(([key, label]) => (
+            {[['cash', 'Cash'], ['credit', 'Credit'], ['debit', 'Debit'], ['etransfer', 'E-Transfer']].map(([key, label]) => (
               <div key={key}>
                 <label className="block text-xs text-gray-500 mb-1">{label}</label>
                 <input
