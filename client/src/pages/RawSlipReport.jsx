@@ -1,12 +1,31 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { db } from '../lib/db.js'
-import { fmt } from '../utils/calculations.js'
+import { fmt, torontoToday } from '../utils/calculations.js'
 import { Download, Search, ChevronDown, Upload, X } from 'lucide-react'
 import * as XLSX from 'xlsx'
 
-function localToday() {
-  const d = new Date()
-  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+function parseExcelDate(val) {
+  if (val == null || val === '') return null
+  if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim())) return val.trim()
+  if (val instanceof Date) {
+    const y = val.getUTCFullYear()
+    const m = String(val.getUTCMonth() + 1).padStart(2, '0')
+    const d = String(val.getUTCDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
+  }
+  if (typeof val === 'number') {
+    // Excel serial → UTC date (Excel epoch is 1900-01-01, offset 25569 days to Unix epoch)
+    const d = new Date((val - 25569) * 86400 * 1000)
+    const y = d.getUTCFullYear()
+    const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+    const day = String(d.getUTCDate()).padStart(2, '0')
+    return `${y}-${m}-${day}`
+  }
+  const d = new Date(String(val))
+  if (!isNaN(d.getTime())) {
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+  }
+  return null
 }
 
 function addDays(dateStr, n) {
@@ -16,7 +35,7 @@ function addDays(dateStr, n) {
 }
 
 function getPresetRange(preset) {
-  const today = localToday()
+  const today = torontoToday()
   const dow = new Date(today + 'T12:00:00').getDay()
   const daysToMon = dow === 0 ? -6 : -(dow - 1)
   const thisMonday = addDays(today, daysToMon)
@@ -251,7 +270,7 @@ export default function RawSlipReport() {
     setCorrectionStatus(null)
     try {
       const buf  = await file.arrayBuffer()
-      const wb   = XLSX.read(buf, { type: 'array' })
+      const wb   = XLSX.read(buf, { type: 'array', cellDates: true })
       const ws   = wb.Sheets[wb.SheetNames[0]]
       const rawRows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' })
 
@@ -273,21 +292,20 @@ export default function RawSlipReport() {
 
       // Build map of slipId -> date, taking the first non-empty date per slip
       const dateMap = {}
-      const dateRe  = /^\d{4}-\d{2}-\d{2}$/
       for (const row of dataRows) {
         const slipId = String(row[idCol] ?? '').trim()
-        const rawDate = String(row[dateCol] ?? '').trim()
         if (!slipId || slipId.length < 8) continue
-        // Expand shortened IDs from the "abc123…" display format — skip those
+        // Skip shortened IDs from the "abc123…" display format
         if (slipId.endsWith('…') || slipId.endsWith('...')) continue
-        if (!dateMap[slipId] && dateRe.test(rawDate)) {
-          dateMap[slipId] = rawDate
+        const parsedDate = parseExcelDate(row[dateCol])
+        if (!dateMap[slipId] && parsedDate) {
+          dateMap[slipId] = parsedDate
         }
       }
 
       const entries = Object.entries(dateMap)
       if (entries.length === 0) {
-        setCorrectionStatus({ error: 'No valid Slip ID + Date pairs found. Make sure dates are in YYYY-MM-DD format and Slip IDs are full UUIDs (not the shortened display).' })
+        setCorrectionStatus({ error: 'No valid Slip ID + Date pairs found. Make sure you are uploading an exported Slip Report file with full Slip IDs (use the Export to Excel button, then re-upload that file).' })
         setCorrectionLoading(false)
         return
       }

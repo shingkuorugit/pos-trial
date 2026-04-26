@@ -67,3 +67,9 @@ export function calcCashDiscount(settings, serviceTotal, payment) {
 export function fmt(amount) {
   return `$${parseFloat(amount || 0).toFixed(2)}`
 }
+
+// Always returns today's date as YYYY-MM-DD in Toronto (Eastern) time.
+// Uses Intl so it stays correct regardless of the device's system timezone.
+export function torontoToday() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' })
+}

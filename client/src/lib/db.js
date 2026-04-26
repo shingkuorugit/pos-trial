@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js'
+import { torontoToday } from '../utils/calculations.js'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
 // Supabase returns snake_case. Pages use camelCase for nested objects.
@@ -112,7 +113,7 @@ export const db = {
   },
 
   async incrementVisit(clientId) {
-    const today = new Date().toISOString().split('T')[0]
+    const today = torontoToday()
     const { data: client } = await supabase
       .from('clients')
       .select('visit_count, visit_dates')

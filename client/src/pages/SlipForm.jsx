@@ -5,17 +5,12 @@ import { useAuth } from '../context/AuthContext'
 import {
   calcSubtotal, calcDiscount, calcTax, calcTotal,
   calcTipsTotal, calcGrandTotal, calcPaymentTotal, calcCommission,
-  calcCreditSurcharge, calcCashDiscount, fmt
+  calcCreditSurcharge, calcCashDiscount, fmt, torontoToday
 } from '../utils/calculations.js'
 import { Plus, Trash2, Save, AlertCircle } from 'lucide-react'
 
 function uid() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
-}
-
-function localToday() {
-  const d = new Date()
-  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
 }
 
 function buildLineFromSlip(li) {

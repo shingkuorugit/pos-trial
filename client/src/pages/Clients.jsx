@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { db } from '../lib/db.js'
-import { fmt } from '../utils/calculations.js'
+import { fmt, torontoToday } from '../utils/calculations.js'
 import { Search, UserPlus, X, ChevronDown, ChevronUp, Download, Upload } from 'lucide-react'
 import * as XLSX from 'xlsx'
 
@@ -271,7 +271,7 @@ export default function Clients() {
     ws['!cols'] = [{ wch: 14 }, { wch: 22 }, { wch: 16 }, { wch: 28 }, { wch: 13 }, { wch: 14 }, { wch: 30 }]
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Clients')
-    XLSX.writeFile(wb, `clients_${new Date().toISOString().split('T')[0]}.xlsx`)
+    XLSX.writeFile(wb, `clients_${torontoToday()}.xlsx`)
   }
 
   const filtered = useMemo(() => {

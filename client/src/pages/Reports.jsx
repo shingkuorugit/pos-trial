@@ -1,14 +1,9 @@
 import { useState } from 'react'
 import { db } from '../lib/db.js'
-import { fmt } from '../utils/calculations.js'
+import { fmt, torontoToday } from '../utils/calculations.js'
 import { BarChart2, Download } from 'lucide-react'
 
-function localToday() {
-  const d = new Date()
-  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
-}
-
-const TODAY = localToday()
+const TODAY = torontoToday()
 
 export default function Reports() {
   const [dateFrom, setDateFrom] = useState(TODAY)

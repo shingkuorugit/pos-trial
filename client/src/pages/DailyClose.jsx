@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
-import { fmt } from '../utils/calculations.js'
+import { fmt, torontoToday } from '../utils/calculations.js'
 import { Lock, Download } from 'lucide-react'
 import * as XLSX from 'xlsx'
 
@@ -58,18 +58,13 @@ function StaffBreakdown({ slips }) {
   )
 }
 
-function localToday() {
-  const d = new Date()
-  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
-}
-
 function addDays(dateStr, n) {
   const d = new Date(dateStr + 'T12:00:00')
   d.setDate(d.getDate() + n)
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
 }
 
-const TODAY = localToday()
+const TODAY = torontoToday()
 
 const METHODS = [
   { key: 'cash',      label: 'Cash' },

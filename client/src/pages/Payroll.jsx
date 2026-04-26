@@ -1,18 +1,23 @@
 import { useState, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
-import { fmt } from '../utils/calculations.js'
+import { fmt, torontoToday } from '../utils/calculations.js'
 import { DollarSign, ChevronDown, ChevronUp, Download, FileText, Users } from 'lucide-react'
 import * as XLSX from 'xlsx'
 
+function toDateStr(d) {
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+}
+
 function getMondaySunday(offset = 0) {
-  const now = new Date()
+  // Anchor to Toronto's current date so the week boundaries are correct in Eastern time
+  const now = new Date(torontoToday() + 'T12:00:00')
   const day = now.getDay()
   const monday = new Date(now)
   monday.setDate(now.getDate() - ((day + 6) % 7) + offset * 7)
   const sunday = new Date(monday)
   sunday.setDate(monday.getDate() + 6)
-  return [monday.toISOString().split('T')[0], sunday.toISOString().split('T')[0]]
+  return [toDateStr(monday), toDateStr(sunday)]
 }
 
 function formatRangeLabel(from, to) {

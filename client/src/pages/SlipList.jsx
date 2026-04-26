@@ -2,18 +2,9 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
-import { fmt, calcTax, calcTotal, calcCommission } from '../utils/calculations.js'
+import { fmt, calcTax, calcTotal, calcCommission, torontoToday } from '../utils/calculations.js'
 import { Plus, Eye, AlertCircle, ChevronLeft, ChevronRight, Upload, Download, X, CheckCircle } from 'lucide-react'
 import * as XLSX from 'xlsx'
-
-function localToday() {
-  const d = new Date()
-  return [
-    d.getFullYear(),
-    String(d.getMonth() + 1).padStart(2, '0'),
-    String(d.getDate()).padStart(2, '0'),
-  ].join('-')
-}
 
 function addDays(dateStr, n) {
   const d = new Date(dateStr + 'T12:00:00')
@@ -28,7 +19,7 @@ function addDays(dateStr, n) {
 export default function SlipList() {
   const { user, role } = useAuth()
   const isManager = role === 'manager' || role === 'owner'
-  const TODAY = localToday()
+  const TODAY = torontoToday()
 
   const [selectedDate, setSelectedDate] = useState(TODAY)
   const [allSlips,     setAllSlips]     = useState([])
