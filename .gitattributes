@@ -1,2 +1,10 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Enforce LF line endings for all text files (prevents Windows CRLF creep)
+* text=auto eol=lf
+
+# Explicitly mark binary files so git never touches them
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.ico  binary
+*.xlsx binary
+*.pdf  binary
