@@ -367,9 +367,11 @@ export const db = {
       .eq('date', payload.date)
       .limit(1)
     if (existing?.[0]) {
-      await supabase.from('daily_closes').update(payload).eq('id', existing[0].id)
+      const { error } = await supabase.from('daily_closes').update(payload).eq('id', existing[0].id)
+      if (error) throw new Error(error.message)
     } else {
-      await supabase.from('daily_closes').insert(payload)
+      const { error } = await supabase.from('daily_closes').insert(payload)
+      if (error) throw new Error(error.message)
     }
   },
 

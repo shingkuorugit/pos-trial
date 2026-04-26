@@ -164,6 +164,8 @@ export default function DailyClose() {
   const [cashExpensesNotes,  setCashExpensesNotes]  = useState('')
   const [clover,             setClover]             = useState({ tips: '', visa: '', mc: '', amex: '', interac: '' })
   const [submitted,          setSubmitted]          = useState(false)
+  const [saveError,          setSaveError]          = useState('')
+  const [saving,             setSaving]             = useState(false)
 
   useEffect(() => {
     setLoading(true)
@@ -173,6 +175,7 @@ export default function DailyClose() {
     setCashExpensesNotes('')
     setClover({ tips: '', visa: '', mc: '', amex: '', interac: '' })
     setSubmitted(false)
+    setSaveError('')
     async function load() {
       const [slips, existingClose] = await Promise.all([
         db.getSlipsByDate(selectedDate),
@@ -254,6 +257,8 @@ export default function DailyClose() {
 
   async function handleSubmit(e) {
     e.preventDefault()
+    setSaveError('')
+    setSaving(true)
     const data = {
       date:               selectedDate,
       expected_cash:       expected.cash,
@@ -282,8 +287,14 @@ export default function DailyClose() {
       clover_amex:          parseFloat(clover.amex)    || null,
       clover_interac:       parseFloat(clover.interac) || null,
     }
-    await db.upsertClose(data)
-    setSubmitted(true)
+    try {
+      await db.upsertClose(data)
+      setSubmitted(true)
+    } catch (err) {
+      setSaveError(err.message || 'Failed to save — check your connection and try again')
+    } finally {
+      setSaving(false)
+    }
   }
 
   function handleExport() {
@@ -642,13 +653,21 @@ export default function DailyClose() {
           />
         </div>
 
+        {saveError && (
+          <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm mb-2">
+            <p className="font-medium mb-0.5">Save failed</p>
+            <p className="text-xs">{saveError}</p>
+          </div>
+        )}
+
         {canEdit && (
           <button
             type="submit"
-            className="w-full flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-3 text-sm font-medium hover:bg-pink-700"
+            disabled={saving}
+            className="w-full flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-3 text-sm font-medium hover:bg-pink-700 disabled:opacity-60"
           >
             <Lock size={16} />
-            {submitted ? 'Update Daily Close' : 'Submit Daily Close'}
+            {saving ? 'Saving…' : submitted ? 'Update Daily Close' : 'Submit Daily Close'}
           </button>
         )}
       </form>
