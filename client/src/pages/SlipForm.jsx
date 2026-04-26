@@ -271,7 +271,7 @@ export default function SlipForm() {
       setError(`Tip breakdown ${fmt(perTechTipSum)} must equal the customer tip total ${fmt(customerTipTotal)}`)
       return
     }
-    if (remaining !== 0) {
+    if (Math.abs(remaining) > 0.03) {
       setError(`Payment is ${remaining > 0 ? fmt(remaining) + ' short' : fmt(Math.abs(remaining)) + ' over'}`)
       return
     }

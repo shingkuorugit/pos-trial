@@ -2,25 +2,44 @@ import { useState, useMemo, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
-import { Lock, Download } from 'lucide-react'
+import { Lock, Download, ChevronDown, ChevronUp } from 'lucide-react'
 import * as XLSX from 'xlsx'
 
 function StaffBreakdown({ slips }) {
+  const [expandedTech, setExpandedTech] = useState(null)
+
   const byTech = useMemo(() => {
     const map = {}
     slips.forEach(slip => {
       slip.line_items?.forEach(li => {
-        if (!map[li.techId]) map[li.techId] = { name: li.techName, revenue: 0, cash_tips: 0, card_tips: 0 }
+        if (!map[li.techId]) map[li.techId] = { techId: li.techId, name: li.techName, revenue: 0, cash_tips: 0, card_tips: 0 }
         map[li.techId].revenue += li.price || 0
       })
       slip.tips?.forEach(tip => {
-        if (!map[tip.techId]) map[tip.techId] = { name: tip.techName, revenue: 0, cash_tips: 0, card_tips: 0 }
+        if (!map[tip.techId]) map[tip.techId] = { techId: tip.techId, name: tip.techName, revenue: 0, cash_tips: 0, card_tips: 0 }
         map[tip.techId].cash_tips += tip.cash_tip || 0
         map[tip.techId].card_tips += tip.card_tip || 0
       })
     })
     return Object.values(map).sort((a, b) => a.name.localeCompare(b.name))
   }, [slips])
+
+  function getTechDetail(techId) {
+    const rows = []
+    slips.forEach(slip => {
+      const lines = (slip.line_items || []).filter(li => li.techId === techId)
+      if (lines.length === 0) return
+      const tip = (slip.tips || []).find(t => t.techId === techId) || {}
+      rows.push({
+        clientName:  slip.clientName || 'Walk-in',
+        services:    lines.map(li => li.serviceName).join(', '),
+        amount:      lines.reduce((s, li) => s + (li.price || 0), 0),
+        cashTip:     tip.cash_tip || 0,
+        cardTip:     tip.card_tip || 0,
+      })
+    })
+    return rows
+  }
 
   if (byTech.length === 0) return null
 
@@ -32,7 +51,7 @@ function StaffBreakdown({ slips }) {
     <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
       <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
         <h2 className="font-semibold text-gray-800 text-sm">Staff Summary</h2>
-        <p className="text-xs text-gray-400 mt-0.5">Service revenue produced per tech today</p>
+        <p className="text-xs text-gray-400 mt-0.5">Click a tech to see their transaction detail</p>
       </div>
       <div className="grid grid-cols-4 text-xs font-semibold text-gray-500 uppercase px-5 py-2 border-b border-gray-100">
         <span>Tech</span>
@@ -40,14 +59,57 @@ function StaffBreakdown({ slips }) {
         <span className="text-right">Cash Tips</span>
         <span className="text-right">Card Tips</span>
       </div>
-      {byTech.map(tech => (
-        <div key={tech.name} className="grid grid-cols-4 items-center px-5 py-3 border-b border-gray-100 last:border-0 text-sm">
-          <span className="font-medium text-gray-800">{tech.name}</span>
-          <span className="text-right text-gray-700">{fmt(tech.revenue)}</span>
-          <span className="text-right text-gray-600">{tech.cash_tips > 0 ? fmt(tech.cash_tips) : '—'}</span>
-          <span className="text-right text-gray-600">{tech.card_tips > 0 ? fmt(tech.card_tips) : '—'}</span>
-        </div>
-      ))}
+      {byTech.map(tech => {
+        const isOpen = expandedTech === tech.techId
+        const detail = isOpen ? getTechDetail(tech.techId) : []
+        return (
+          <div key={tech.techId} className="border-b border-gray-100 last:border-0">
+            <button
+              type="button"
+              onClick={() => setExpandedTech(isOpen ? null : tech.techId)}
+              className="w-full grid grid-cols-4 items-center px-5 py-3 text-sm hover:bg-gray-50 text-left"
+            >
+              <span className="font-medium text-gray-800 flex items-center gap-1.5">
+                {isOpen ? <ChevronUp size={13} className="text-pink-500 shrink-0" /> : <ChevronDown size={13} className="text-gray-400 shrink-0" />}
+                {tech.name}
+              </span>
+              <span className="text-right text-gray-700">{fmt(tech.revenue)}</span>
+              <span className="text-right text-gray-600">{tech.cash_tips > 0 ? fmt(tech.cash_tips) : '—'}</span>
+              <span className="text-right text-gray-600">{tech.card_tips > 0 ? fmt(tech.card_tips) : '—'}</span>
+            </button>
+            {isOpen && (
+              <div className="bg-pink-50 border-t border-pink-100 px-5 pb-3 pt-2">
+                <div className="grid grid-cols-4 text-xs font-semibold text-pink-400 uppercase mb-1.5">
+                  <span>Client</span>
+                  <span>Service(s)</span>
+                  <span className="text-right">Amount</span>
+                  <span className="text-right">Tips</span>
+                </div>
+                {detail.map((row, i) => (
+                  <div key={i} className="grid grid-cols-4 text-xs text-gray-700 py-1.5 border-t border-pink-100 first:border-0">
+                    <span className="font-medium truncate pr-2">{row.clientName}</span>
+                    <span className="text-gray-500 truncate pr-2">{row.services}</span>
+                    <span className="text-right">{fmt(row.amount)}</span>
+                    <span className="text-right">
+                      {row.cashTip > 0 && <span className="text-green-700">${row.cashTip.toFixed(2)} cash</span>}
+                      {row.cashTip > 0 && row.cardTip > 0 && <span className="text-gray-300 mx-1">/</span>}
+                      {row.cardTip > 0 && <span className="text-blue-600">${row.cardTip.toFixed(2)} card</span>}
+                      {row.cashTip === 0 && row.cardTip === 0 && <span className="text-gray-300">—</span>}
+                    </span>
+                  </div>
+                ))}
+                <div className="grid grid-cols-4 text-xs font-semibold text-gray-700 pt-1.5 mt-1 border-t border-pink-200">
+                  <span className="col-span-2">Total</span>
+                  <span className="text-right">{fmt(detail.reduce((s, r) => s + r.amount, 0))}</span>
+                  <span className="text-right text-gray-600">
+                    {fmt(detail.reduce((s, r) => s + r.cashTip + r.cardTip, 0))}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )
+      })}
       <div className="grid grid-cols-4 items-center px-5 py-3 bg-gray-50 font-semibold text-sm border-t border-gray-200">
         <span>Total</span>
         <span className="text-right">{fmt(totalRevenue)}</span>
