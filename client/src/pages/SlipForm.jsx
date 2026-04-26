@@ -358,7 +358,7 @@ export default function SlipForm() {
       if (clientId) await db.incrementVisit(clientId)
     }
 
-    navigate(`/slips/${savedId}`)
+    navigate(isEdit ? `/slips/${savedId}` : '/slips')
   }
 
   if (loading) {
