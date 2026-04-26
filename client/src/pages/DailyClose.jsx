@@ -139,8 +139,9 @@ export default function DailyClose() {
   const { user, role } = useAuth()
 
   const [selectedDate, setSelectedDate] = useState(TODAY)
-  const isToday   = selectedDate === TODAY
-  const canEdit   = isToday || role === 'owner'
+  const isToday    = selectedDate === TODAY
+  const daysAgo    = Math.round((new Date(TODAY + 'T12:00:00') - new Date(selectedDate + 'T12:00:00')) / 86400000)
+  const canEdit    = daysAgo <= 1 || role === 'owner'
 
   const [todaySlips, setTodaySlips] = useState([])
   const [loading,    setLoading]    = useState(true)
@@ -398,13 +399,15 @@ export default function DailyClose() {
 
       {!isToday && !canEdit && (
         <div className="bg-gray-50 border border-gray-200 text-gray-600 rounded-lg px-4 py-3 text-sm mb-5">
-          Viewing past date — read only. Navigate to today to submit or edit a close.
+          Read only — closes can only be edited within 2 days.
         </div>
       )}
 
       {!isToday && canEdit && (
         <div className="bg-blue-50 border border-blue-200 text-blue-700 rounded-lg px-4 py-3 text-sm mb-5">
-          Viewing past date — you can submit or update this close as owner.
+          {role === 'owner' && daysAgo > 1
+            ? 'Viewing past date — you can submit or update this close as owner.'
+            : 'Previous day — you can still submit or update this close.'}
         </div>
       )}
 
