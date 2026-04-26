@@ -351,12 +351,13 @@ export const db = {
 
   // ── Daily Closes ───────────────────────────────────────────────────────────
   async getClose(date) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('daily_closes')
       .select('*')
       .eq('date', date)
-      .order('created_at', { ascending: false })
+      .order('closed_at', { ascending: false })
       .limit(1)
+    if (error) console.error('getClose error:', error.message)
     return data?.[0] ?? null
   },
 
