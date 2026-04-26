@@ -161,6 +161,7 @@ export default function DailyClose() {
   const [notes,              setNotes]              = useState('')
   const [cashExpenses,       setCashExpenses]       = useState('')
   const [cashExpensesNotes,  setCashExpensesNotes]  = useState('')
+  const [clover,             setClover]             = useState({ tips: '', visa: '', mc: '', interac: '' })
   const [submitted,          setSubmitted]          = useState(false)
 
   useEffect(() => {
@@ -169,6 +170,7 @@ export default function DailyClose() {
     setNotes('')
     setCashExpenses('')
     setCashExpensesNotes('')
+    setClover({ tips: '', visa: '', mc: '', interac: '' })
     setSubmitted(false)
     async function load() {
       const [slips, existingClose] = await Promise.all([
@@ -186,6 +188,12 @@ export default function DailyClose() {
         setNotes(existingClose.notes ?? '')
         setCashExpenses(existingClose.cash_expenses ? String(existingClose.cash_expenses) : '')
         setCashExpensesNotes(existingClose.cash_expenses_notes ?? '')
+        setClover({
+          tips:    existingClose.clover_tips    != null ? String(existingClose.clover_tips)    : '',
+          visa:    existingClose.clover_visa    != null ? String(existingClose.clover_visa)    : '',
+          mc:      existingClose.clover_mc      != null ? String(existingClose.clover_mc)      : '',
+          interac: existingClose.clover_interac != null ? String(existingClose.clover_interac) : '',
+        })
         setSubmitted(true)
       }
       setLoading(false)
@@ -219,14 +227,24 @@ export default function DailyClose() {
     gift_card: todaySlips.filter(s => (s.payment_gift_card || 0) > 0).length,
   }
 
+  const cloverCreditAmt  = (parseFloat(clover.visa) || 0) + (parseFloat(clover.mc) || 0)
+  const cloverDebitAmt   = parseFloat(clover.interac) || 0
+  const hasCloverCredit  = cloverCreditAmt > 0
+  const hasCloverDebit   = cloverDebitAmt  > 0
+
+  function effectiveActual(method) {
+    if (method === 'credit' && hasCloverCredit) return cloverCreditAmt
+    if (method === 'debit'  && hasCloverDebit)  return cloverDebitAmt
+    return parseFloat(actual[method]) || 0
+  }
+
   const totalExpected = parseFloat((expectedCashNet + expected.credit + expected.debit + expected.gift_card).toFixed(2))
-  const totalActual   = METHODS.reduce((s, m) => s + (parseFloat(actual[m.key]) || 0), 0)
+  const totalActual   = parseFloat(METHODS.reduce((s, m) => s + effectiveActual(m.key), 0).toFixed(2))
   const totalVariance = parseFloat((totalActual - totalExpected).toFixed(2))
 
   function variance(method) {
-    const act = parseFloat(actual[method]) || 0
     const exp = method === 'cash' ? expectedCashNet : expected[method]
-    return parseFloat((act - exp).toFixed(2))
+    return parseFloat((effectiveActual(method) - exp).toFixed(2))
   }
 
   async function handleSubmit(e) {
@@ -250,6 +268,10 @@ export default function DailyClose() {
       notes:                notes || null,
       cash_expenses:        cashExpensesAmt,
       cash_expenses_notes:  cashExpensesNotes || null,
+      clover_tips:          parseFloat(clover.tips)    || null,
+      clover_visa:          parseFloat(clover.visa)    || null,
+      clover_mc:            parseFloat(clover.mc)      || null,
+      clover_interac:       parseFloat(clover.interac) || null,
     }
     await db.upsertClose(data)
     setSubmitted(true)
@@ -512,6 +534,40 @@ export default function DailyClose() {
           </div>
         </div>
 
+        {/* ── Clover Batch Summary ── */}
+        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
+          <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
+            <h2 className="font-semibold text-gray-800 text-sm">Clover Batch Summary</h2>
+            <p className="text-xs text-gray-400 mt-0.5">Enter numbers from your Clover end-of-day report — Credit and Debit will fill automatically</p>
+          </div>
+          <div className="px-5 py-4 grid grid-cols-2 gap-3">
+            {[
+              { key: 'tips',    label: 'Tips',    hint: 'Total card tips on Clover report' },
+              { key: 'visa',    label: 'VISA',    hint: 'VISA total → goes to Credit' },
+              { key: 'mc',      label: 'MC',      hint: 'Mastercard total → goes to Credit' },
+              { key: 'interac', label: 'Interac', hint: 'Interac total → goes to Debit' },
+            ].map(({ key, label, hint }) => (
+              <div key={key}>
+                <label className="block text-xs font-medium text-gray-600 mb-1">{label}</label>
+                <input
+                  type="number" step="0.01" min="0" placeholder="0.00"
+                  value={clover[key]}
+                  onChange={e => setClover(c => ({ ...c, [key]: e.target.value }))}
+                  disabled={!canEdit}
+                  title={hint}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-right focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-50 disabled:text-gray-500"
+                />
+              </div>
+            ))}
+          </div>
+          {(hasCloverCredit || hasCloverDebit) && (
+            <div className="px-5 pb-4 flex flex-col gap-1 text-xs text-gray-500">
+              {hasCloverCredit && <span className="text-blue-600">Credit auto-filled: VISA {clover.visa || '0'} + MC {clover.mc || '0'} = <strong>{fmt(cloverCreditAmt)}</strong></span>}
+              {hasCloverDebit  && <span className="text-blue-600">Debit auto-filled: Interac = <strong>{fmt(cloverDebitAmt)}</strong></span>}
+            </div>
+          )}
+        </div>
+
         {/* ── Reconciliation table ── */}
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
           <div className="grid grid-cols-4 text-xs font-semibold text-gray-500 uppercase px-5 py-3 border-b border-gray-100 bg-gray-50">
@@ -535,13 +591,16 @@ export default function DailyClose() {
                 </div>
                 <span className="text-sm text-right text-gray-600">{fmt(exp)}</span>
                 <div className="flex justify-end">
-                  <input
-                    type="number" step="0.01" min="0" placeholder="0.00"
-                    value={actual[key]}
-                    onChange={e => setActual(a => ({ ...a, [key]: e.target.value }))}
-                    disabled={!canEdit}
-                    className="w-24 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-50 disabled:text-gray-500"
-                  />
+                  {(key === 'credit' && hasCloverCredit) || (key === 'debit' && hasCloverDebit)
+                    ? <span className="w-24 text-sm text-right text-blue-600 font-medium py-1 px-2">{fmt(effectiveActual(key))}</span>
+                    : <input
+                        type="number" step="0.01" min="0" placeholder="0.00"
+                        value={actual[key]}
+                        onChange={e => setActual(a => ({ ...a, [key]: e.target.value }))}
+                        disabled={!canEdit}
+                        className="w-24 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-50 disabled:text-gray-500"
+                      />
+                  }
                 </div>
                 <span className={`text-sm text-right font-medium ${v === 0 ? 'text-gray-400' : v > 0 ? 'text-green-600' : 'text-red-600'}`}>
                   {v > 0 ? '+' : ''}{fmt(v)}
