@@ -623,6 +623,18 @@ export default function SlipForm() {
             <span>{remaining < 0 ? 'Change' : 'Remaining'}</span>
             <span>{remaining < 0 ? fmt(Math.abs(remaining)) : fmt(remaining)}</span>
           </div>
+          {(() => {
+            const creditAmt  = parseFloat(payment.credit) || 0
+            const surchargeRate = parseFloat(settings?.credit_surcharge_value) || 0
+            const surchargeMode = settings?.credit_surcharge_mode ?? 'percent'
+            if (remaining >= 0 || creditAmt <= 0 || surchargeRate <= 0 || surchargeMode !== 'percent') return null
+            const netTip = parseFloat((Math.abs(remaining) * (1 - surchargeRate / 100)).toFixed(2))
+            return (
+              <p className="text-xs text-blue-600 text-right px-1 mt-1">
+                Card tip after {surchargeRate}% fee: <span className="font-semibold">{fmt(netTip)}</span>
+              </p>
+            )
+          })()}
         </section>
 
         {/* ── Tips ── */}
