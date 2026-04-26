@@ -442,53 +442,18 @@ export default function DailyClose() {
       </div>
 
       <form onSubmit={handleSubmit}>
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
-          <div className="grid grid-cols-4 text-xs font-semibold text-gray-500 uppercase px-5 py-3 border-b border-gray-100 bg-gray-50">
-            <span>Method</span>
-            <span className="text-right">Expected</span>
-            <span className="text-right">Actual</span>
-            <span className="text-right">Variance</span>
-          </div>
-          {METHODS.map(({ key, label }) => {
-            const v = variance(key)
-            return (
-              <div key={key} className="grid grid-cols-4 items-center px-5 py-3 border-b border-gray-100 last:border-0">
-                <span className="text-sm font-medium text-gray-700">{label}</span>
-                <span className="text-sm text-right text-gray-600">{fmt(expected[key])}</span>
-                <div className="flex justify-end">
-                  <input
-                    type="number" step="0.01" min="0" placeholder="0.00"
-                    value={actual[key]}
-                    onChange={e => setActual(a => ({ ...a, [key]: e.target.value }))}
-                    disabled={!canEdit}
-                    className="w-24 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-50 disabled:text-gray-500"
-                  />
-                </div>
-                <span className={`text-sm text-right font-medium ${v === 0 ? 'text-gray-400' : v > 0 ? 'text-green-600' : 'text-red-600'}`}>
-                  {v > 0 ? '+' : ''}{fmt(v)}
-                </span>
-              </div>
-            )
-          })}
-          <div className="grid grid-cols-4 items-center px-5 py-3 bg-gray-50 font-semibold text-sm border-t border-gray-200">
-            <span>Total</span>
-            <span className="text-right">{fmt(totalExpected)}</span>
-            <span className="text-right">{fmt(totalActual)}</span>
-            <span className={`text-right ${totalVariance === 0 ? 'text-gray-400' : 'text-red-600'}`}>
-              {totalVariance > 0 ? '+' : ''}{fmt(totalVariance)}
-            </span>
-          </div>
-        </div>
-
-        <StaffBreakdown slips={todaySlips} />
 
         {/* ── Cash Adjustments ── */}
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
           <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
             <h2 className="font-semibold text-gray-800 text-sm">Cash Adjustments</h2>
-            <p className="text-xs text-gray-400 mt-0.5">Deducted from expected cash before envelope is counted</p>
+            <p className="text-xs text-gray-400 mt-0.5">Enter these before counting the envelope — sets the expected cash below</p>
           </div>
           <div className="px-5 py-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-gray-600">Cash collected from slips</span>
+              <span className="font-medium text-gray-800">{fmt(expected.cash)}</span>
+            </div>
             <div className="flex items-center justify-between text-sm">
               <span className="text-gray-600">Cash tips paid out to techs</span>
               <span className="font-medium text-gray-800">− {fmt(totalCashTips)}</span>
@@ -520,10 +485,52 @@ export default function DailyClose() {
             </div>
             <div className="flex items-center justify-between text-sm font-semibold border-t border-gray-100 pt-3">
               <span className="text-gray-700">Expected cash in envelope</span>
-              <span className="text-gray-900">{fmt(Math.max(expectedCashNet, 0))}</span>
+              <span className="text-pink-700">{fmt(Math.max(expectedCashNet, 0))}</span>
             </div>
           </div>
         </div>
+
+        {/* ── Reconciliation table ── */}
+        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
+          <div className="grid grid-cols-4 text-xs font-semibold text-gray-500 uppercase px-5 py-3 border-b border-gray-100 bg-gray-50">
+            <span>Method</span>
+            <span className="text-right">Expected</span>
+            <span className="text-right">Actual</span>
+            <span className="text-right">Variance</span>
+          </div>
+          {METHODS.map(({ key, label }) => {
+            const v   = variance(key)
+            const exp = key === 'cash' ? expectedCashNet : expected[key]
+            return (
+              <div key={key} className="grid grid-cols-4 items-center px-5 py-3 border-b border-gray-100 last:border-0">
+                <span className="text-sm font-medium text-gray-700">{label}</span>
+                <span className="text-sm text-right text-gray-600">{fmt(exp)}</span>
+                <div className="flex justify-end">
+                  <input
+                    type="number" step="0.01" min="0" placeholder="0.00"
+                    value={actual[key]}
+                    onChange={e => setActual(a => ({ ...a, [key]: e.target.value }))}
+                    disabled={!canEdit}
+                    className="w-24 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-50 disabled:text-gray-500"
+                  />
+                </div>
+                <span className={`text-sm text-right font-medium ${v === 0 ? 'text-gray-400' : v > 0 ? 'text-green-600' : 'text-red-600'}`}>
+                  {v > 0 ? '+' : ''}{fmt(v)}
+                </span>
+              </div>
+            )
+          })}
+          <div className="grid grid-cols-4 items-center px-5 py-3 bg-gray-50 font-semibold text-sm border-t border-gray-200">
+            <span>Total</span>
+            <span className="text-right">{fmt(totalExpected)}</span>
+            <span className="text-right">{fmt(totalActual)}</span>
+            <span className={`text-right ${totalVariance === 0 ? 'text-gray-400' : 'text-red-600'}`}>
+              {totalVariance > 0 ? '+' : ''}{fmt(totalVariance)}
+            </span>
+          </div>
+        </div>
+
+        <StaffBreakdown slips={todaySlips} />
 
         <div className="bg-white rounded-xl border border-gray-200 p-5 mb-5">
           <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
