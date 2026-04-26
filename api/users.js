@@ -70,6 +70,18 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({ id: newUser.id, name: name.trim(), role, email: email.trim() })
   }
 
+  // ── PATCH — reset another user's password (admin, no current pw needed) ────
+  if (req.method === 'PATCH') {
+    const { userId, password } = req.body ?? {}
+    if (!userId || !password) return res.status(400).json({ error: 'userId and password required' })
+    if (password.length < 6)  return res.status(400).json({ error: 'Password must be at least 6 characters' })
+
+    const { error } = await admin.auth.admin.updateUserById(userId, { password })
+    if (error) return res.status(400).json({ error: error.message })
+
+    return res.status(200).json({ ok: true })
+  }
+
   // ── DELETE — remove a user login ──────────────────────────────────────────
   if (req.method === 'DELETE') {
     const { userId } = req.body ?? {}

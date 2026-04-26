@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { supabase } from '../lib/supabase.js'
-import { Plus, Edit2, ToggleLeft, ToggleRight, UserPlus, Eye, EyeOff, Trash2 } from 'lucide-react'
+import { Plus, Edit2, ToggleLeft, ToggleRight, UserPlus, Eye, EyeOff, Trash2, KeyRound } from 'lucide-react'
 import SearchableSelect from '../components/SearchableSelect.jsx'
+import { useAuth } from '../context/AuthContext'
 
 const ROLES = [
   { value: 'tech',    label: 'Nail Tech',  desc: 'Can enter their own slips only' },
@@ -79,6 +80,8 @@ async function apiRequest(method, body) {
 }
 
 export default function StaffSettings() {
+  const { user: currentUser } = useAuth()
+
   // ── Tech profile state ─────────────────────────────────────────────────────
   const [techs,     setTechs]     = useState([])
   const [loading,   setLoading]   = useState(true)
@@ -135,6 +138,58 @@ export default function StaffSettings() {
   async function toggleActive(tech) {
     await db.updateTech(tech.id, { is_active: !tech.is_active })
     await refreshTechs()
+  }
+
+  // ── Password reset state ───────────────────────────────────────────────────
+  const [pwUserId,    setPwUserId]    = useState(null)   // which row is open
+  const [pwEmail,     setPwEmail]     = useState('')     // email of that user
+  const [isSelf,      setIsSelf]      = useState(false)  // is it the logged-in user?
+  const [pwCurrent,   setPwCurrent]   = useState('')
+  const [pwNew,       setPwNew]       = useState('')
+  const [pwConfirm,   setPwConfirm]   = useState('')
+  const [pwShowCur,   setPwShowCur]   = useState(false)
+  const [pwShowNew,   setPwShowNew]   = useState(false)
+  const [pwShowCon,   setPwShowCon]   = useState(false)
+  const [pwError,     setPwError]     = useState('')
+  const [pwSuccess,   setPwSuccess]   = useState(false)
+  const [pwSaving,    setPwSaving]    = useState(false)
+
+  function openPwForm(u) {
+    setPwUserId(u.id)
+    setPwEmail(u.email)
+    setIsSelf(u.id === currentUser?.id)
+    setPwCurrent(''); setPwNew(''); setPwConfirm('')
+    setPwError(''); setPwSuccess(false)
+    setPwShowCur(false); setPwShowNew(false); setPwShowCon(false)
+  }
+  function closePwForm() { setPwUserId(null) }
+
+  async function handlePasswordReset(e) {
+    e.preventDefault()
+    setPwError(''); setPwSuccess(false)
+    if (pwNew.length < 6)                  { setPwError('New password must be at least 6 characters'); return }
+    if (pwNew !== pwConfirm)               { setPwError('New passwords do not match'); return }
+    if (isSelf && !pwCurrent)              { setPwError('Enter your current password'); return }
+    setPwSaving(true)
+
+    if (isSelf) {
+      // Verify current password first
+      const { error: verifyErr } = await supabase.auth.signInWithPassword({
+        email: pwEmail, password: pwCurrent,
+      })
+      if (verifyErr) { setPwError('Current password is incorrect'); setPwSaving(false); return }
+      // Update password
+      const { error: updateErr } = await supabase.auth.updateUser({ password: pwNew })
+      if (updateErr) { setPwError(updateErr.message); setPwSaving(false); return }
+    } else {
+      // Admin reset — no current password needed
+      const { ok, data } = await apiRequest('PATCH', { userId: pwUserId, password: pwNew })
+      if (!ok) { setPwError(data.error ?? 'Failed to reset password'); setPwSaving(false); return }
+    }
+
+    setPwSuccess(true)
+    setPwCurrent(''); setPwNew(''); setPwConfirm('')
+    setPwSaving(false)
   }
 
   // ── Login handlers ─────────────────────────────────────────────────────────
@@ -334,28 +389,104 @@ export default function StaffSettings() {
         ) : (
           <div className="flex flex-col gap-2">
             {users.map(u => (
-              <div key={u.id} className="bg-white rounded-xl border border-gray-200 px-5 py-4 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center shrink-0">
-                    <span className="text-sm font-bold text-gray-600">{(u.name || u.email).charAt(0).toUpperCase()}</span>
+              <div key={u.id} className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+                <div className="px-5 py-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center shrink-0">
+                      <span className="text-sm font-bold text-gray-600">{(u.name || u.email).charAt(0).toUpperCase()}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-medium text-gray-900 truncate">{u.name}</p>
+                      <p className="text-xs text-gray-400 truncate">{u.email}</p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="font-medium text-gray-900 truncate">{u.name}</p>
-                    <p className="text-xs text-gray-400 truncate">{u.email}</p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${ROLE_COLORS[u.role] ?? 'bg-gray-100 text-gray-600'}`}>
+                      {ROLES.find(r => r.value === u.role)?.label ?? u.role}
+                    </span>
+                    <button
+                      onClick={() => pwUserId === u.id ? closePwForm() : openPwForm(u)}
+                      className={`p-1.5 rounded-lg transition-colors ${pwUserId === u.id ? 'text-pink-600 bg-pink-50' : 'text-gray-300 hover:text-pink-500 hover:bg-pink-50'}`}
+                      title="Change password"
+                    >
+                      <KeyRound size={14} />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteLogin(u.id, u.name)}
+                      className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg"
+                      title="Remove login"
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${ROLE_COLORS[u.role] ?? 'bg-gray-100 text-gray-600'}`}>
-                    {ROLES.find(r => r.value === u.role)?.label ?? u.role}
-                  </span>
-                  <button
-                    onClick={() => handleDeleteLogin(u.id, u.name)}
-                    className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg"
-                    title="Remove login"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
+
+                {pwUserId === u.id && (
+                  <form onSubmit={handlePasswordReset} className="border-t border-pink-100 bg-pink-50 px-5 py-4">
+                    <p className="text-xs font-semibold text-pink-700 uppercase tracking-wide mb-3">
+                      {isSelf ? 'Change Your Password' : `Reset Password — ${u.name}`}
+                    </p>
+                    <div className="flex flex-col gap-2.5">
+                      {isSelf && (
+                        <div>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">Current Password</label>
+                          <div className="relative">
+                            <input
+                              type={pwShowCur ? 'text' : 'password'}
+                              autoFocus
+                              value={pwCurrent}
+                              onChange={e => { setPwCurrent(e.target.value); setPwError('') }}
+                              placeholder="Current password"
+                              className="w-full border border-gray-300 rounded-lg px-3 py-2 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white"
+                            />
+                            <button type="button" onClick={() => setPwShowCur(v => !v)} className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-600">
+                              {pwShowCur ? <EyeOff size={14} /> : <Eye size={14} />}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">New Password</label>
+                        <div className="relative">
+                          <input
+                            type={pwShowNew ? 'text' : 'password'}
+                            autoFocus={!isSelf}
+                            value={pwNew}
+                            onChange={e => { setPwNew(e.target.value); setPwError('') }}
+                            placeholder="Min. 6 characters"
+                            className="w-full border border-gray-300 rounded-lg px-3 py-2 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white"
+                          />
+                          <button type="button" onClick={() => setPwShowNew(v => !v)} className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-600">
+                            {pwShowNew ? <EyeOff size={14} /> : <Eye size={14} />}
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">Confirm New Password</label>
+                        <div className="relative">
+                          <input
+                            type={pwShowCon ? 'text' : 'password'}
+                            value={pwConfirm}
+                            onChange={e => { setPwConfirm(e.target.value); setPwError('') }}
+                            placeholder="Repeat new password"
+                            className="w-full border border-gray-300 rounded-lg px-3 py-2 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white"
+                          />
+                          <button type="button" onClick={() => setPwShowCon(v => !v)} className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-600">
+                            {pwShowCon ? <EyeOff size={14} /> : <Eye size={14} />}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    {pwError   && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 mt-2">{pwError}</p>}
+                    {pwSuccess && <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 mt-2">Password updated successfully.</p>}
+                    <div className="flex gap-2 mt-3">
+                      <button type="button" onClick={closePwForm} className="flex-1 border border-gray-300 bg-white text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
+                      <button type="submit" disabled={pwSaving} className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-pink-700 disabled:opacity-50">
+                        {pwSaving ? 'Saving…' : 'Update Password'}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
             ))}
           </div>
