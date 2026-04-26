@@ -28,7 +28,7 @@ export default function SlipForm() {
   const isEdit = Boolean(id)
   const { user, role, techId: userTechId } = useAuth()
   const navigate = useNavigate()
-  const TODAY = localToday()
+  const TODAY = torontoToday()
 
   // ── Data loading ──────────────────────────────────────────────────────────
   const [techs,    setTechs]    = useState([])
