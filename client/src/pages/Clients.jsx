@@ -239,11 +239,11 @@ export default function Clients() {
         })
       }
 
-      const { added, failed } = await db.bulkAddClients(toInsert)
+      const { added, skipped, failed } = await db.bulkAddClients(toInsert)
       failed.forEach(name => errors.push(`Failed to add: ${name}`))
 
       await refresh()
-      setImportStatus({ added, errors })
+      setImportStatus({ added, skipped, errors })
     } catch {
       setImportStatus({ error: 'Could not read the file. Make sure it is a valid .xlsx file.' })
     }
@@ -331,6 +331,9 @@ export default function Clients() {
             {importStatus.error
               ? importStatus.error
               : <><span className="font-medium">{importStatus.added} client{importStatus.added !== 1 ? 's' : ''} added.</span>
+                  {importStatus.skipped > 0 && (
+                    <p className="text-xs mt-0.5 opacity-80">{importStatus.skipped} skipped — already exist (duplicate ID).</p>
+                  )}
                   {importStatus.errors.length > 0 && (
                     <ul className="mt-1 list-disc list-inside text-xs opacity-80">
                       {importStatus.errors.map((e, i) => <li key={i}>{e}</li>)}

@@ -82,8 +82,17 @@ export const db = {
 
   // ── Clients ────────────────────────────────────────────────────────────────
   async getClients() {
-    const { data } = await supabase.from('clients').select('*').order('name')
-    return data ?? []
+    const PAGE = 1000
+    const all = []
+    let from = 0
+    while (true) {
+      const { data } = await supabase.from('clients').select('*').order('name').range(from, from + PAGE - 1)
+      if (!data || data.length === 0) break
+      all.push(...data)
+      if (data.length < PAGE) break
+      from += PAGE
+    }
+    return all
   },
 
   async getNextClientId() {
@@ -101,6 +110,7 @@ export const db = {
   async bulkAddClients(clients) {
     const CHUNK = 500
     let added = 0
+    let skipped = 0
     const failed = []
     for (let i = 0; i < clients.length; i += CHUNK) {
       const chunk = clients.slice(i, i + CHUNK).map(c => ({
@@ -109,13 +119,23 @@ export const db = {
         visit_dates: [],
       }))
       const { error } = await supabase.from('clients').insert(chunk)
-      if (error) {
-        failed.push(...chunk.map(c => c.name))
-      } else {
+      if (!error) {
         added += chunk.length
+      } else {
+        // Chunk failed (likely a duplicate) — retry one-by-one to skip only the conflicts
+        for (const row of chunk) {
+          const { error: rowErr } = await supabase.from('clients').insert(row)
+          if (!rowErr) {
+            added++
+          } else if (rowErr.code === '23505') {
+            skipped++ // duplicate client_id_number — silently skip
+          } else {
+            failed.push(row.name)
+          }
+        }
       }
     }
-    return { added, failed }
+    return { added, skipped, failed }
   },
 
   async addClient(data) {
