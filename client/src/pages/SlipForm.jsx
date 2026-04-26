@@ -631,7 +631,7 @@ export default function SlipForm() {
             const netTip = parseFloat((Math.abs(remaining) * (1 - surchargeRate / 100)).toFixed(2))
             return (
               <p className="text-xs text-blue-600 text-right px-1 mt-1">
-                Card tip after {surchargeRate}% fee: <span className="font-semibold">{fmt(netTip)}</span>
+                Clover tip amount: <span className="font-semibold">{fmt(netTip)}</span>
               </p>
             )
           })()}
