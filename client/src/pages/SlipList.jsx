@@ -46,7 +46,7 @@ export default function SlipList() {
   }, [allSlips, isManager, user.id])
 
   const activeSlips    = slips.filter(s => !s.is_voided)
-  const totalRevenue   = activeSlips.reduce((sum, s) => sum + (s.total || 0), 0)
+  const totalRevenue   = activeSlips.reduce((sum, s) => sum + (s.subtotal || 0) - (s.discount_amount || 0), 0)
 
   function openBatch() {
     setBatchDate(selectedDate)
@@ -328,7 +328,7 @@ export default function SlipList() {
           <p className="text-2xl font-bold text-gray-900">{loading ? '—' : activeSlips.length}</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-500 mb-1">Revenue</p>
+          <p className="text-xs text-gray-500 mb-1">Revenue (pre-tax)</p>
           <p className="text-2xl font-bold text-gray-900">{loading ? '—' : fmt(totalRevenue)}</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4">
