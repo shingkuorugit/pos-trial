@@ -161,7 +161,7 @@ export default function DailyClose() {
   const [notes,              setNotes]              = useState('')
   const [cashExpenses,       setCashExpenses]       = useState('')
   const [cashExpensesNotes,  setCashExpensesNotes]  = useState('')
-  const [clover,             setClover]             = useState({ tips: '', visa: '', mc: '', interac: '' })
+  const [clover,             setClover]             = useState({ tips: '', visa: '', mc: '', amex: '', interac: '' })
   const [submitted,          setSubmitted]          = useState(false)
 
   useEffect(() => {
@@ -170,7 +170,7 @@ export default function DailyClose() {
     setNotes('')
     setCashExpenses('')
     setCashExpensesNotes('')
-    setClover({ tips: '', visa: '', mc: '', interac: '' })
+    setClover({ tips: '', visa: '', mc: '', amex: '', interac: '' })
     setSubmitted(false)
     async function load() {
       const [slips, existingClose] = await Promise.all([
@@ -192,6 +192,7 @@ export default function DailyClose() {
           tips:    existingClose.clover_tips    != null ? String(existingClose.clover_tips)    : '',
           visa:    existingClose.clover_visa    != null ? String(existingClose.clover_visa)    : '',
           mc:      existingClose.clover_mc      != null ? String(existingClose.clover_mc)      : '',
+          amex:    existingClose.clover_amex    != null ? String(existingClose.clover_amex)    : '',
           interac: existingClose.clover_interac != null ? String(existingClose.clover_interac) : '',
         })
         setSubmitted(true)
@@ -227,7 +228,7 @@ export default function DailyClose() {
     gift_card: todaySlips.filter(s => (s.payment_gift_card || 0) > 0).length,
   }
 
-  const cloverCreditAmt  = (parseFloat(clover.visa) || 0) + (parseFloat(clover.mc) || 0)
+  const cloverCreditAmt  = (parseFloat(clover.visa) || 0) + (parseFloat(clover.mc) || 0) + (parseFloat(clover.amex) || 0)
   const cloverDebitAmt   = parseFloat(clover.interac) || 0
   const hasCloverCredit  = cloverCreditAmt > 0
   const hasCloverDebit   = cloverDebitAmt  > 0
@@ -271,6 +272,7 @@ export default function DailyClose() {
       clover_tips:          parseFloat(clover.tips)    || null,
       clover_visa:          parseFloat(clover.visa)    || null,
       clover_mc:            parseFloat(clover.mc)      || null,
+      clover_amex:          parseFloat(clover.amex)    || null,
       clover_interac:       parseFloat(clover.interac) || null,
     }
     await db.upsertClose(data)
@@ -545,6 +547,7 @@ export default function DailyClose() {
               { key: 'tips',    label: 'Tips',    hint: 'Total card tips on Clover report' },
               { key: 'visa',    label: 'VISA',    hint: 'VISA total → goes to Credit' },
               { key: 'mc',      label: 'MC',      hint: 'Mastercard total → goes to Credit' },
+              { key: 'amex',    label: 'AMEX',    hint: 'American Express total → goes to Credit' },
               { key: 'interac', label: 'Interac', hint: 'Interac total → goes to Debit' },
             ].map(({ key, label, hint }) => (
               <div key={key}>
@@ -562,7 +565,7 @@ export default function DailyClose() {
           </div>
           {(hasCloverCredit || hasCloverDebit) && (
             <div className="px-5 pb-4 flex flex-col gap-1 text-xs text-gray-500">
-              {hasCloverCredit && <span className="text-blue-600">Credit auto-filled: VISA {clover.visa || '0'} + MC {clover.mc || '0'} = <strong>{fmt(cloverCreditAmt)}</strong></span>}
+              {hasCloverCredit && <span className="text-blue-600">Credit auto-filled: VISA {clover.visa || '0'} + MC {clover.mc || '0'}{parseFloat(clover.amex) > 0 ? ` + AMEX ${clover.amex}` : ''} = <strong>{fmt(cloverCreditAmt)}</strong></span>}
               {hasCloverDebit  && <span className="text-blue-600">Debit auto-filled: Interac = <strong>{fmt(cloverDebitAmt)}</strong></span>}
             </div>
           )}
