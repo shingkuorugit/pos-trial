@@ -220,9 +220,8 @@ export default function Clients() {
         r.some(cell => String(cell).trim() !== '')
       )
 
-      let added = 0
       const errors = []
-      // Get starting auto-ID once so the loop doesn't race with itself
+      const toInsert = []
       let nextAutoId = await db.getNextClientId()
 
       for (const row of dataRows) {
@@ -231,19 +230,17 @@ export default function Clients() {
         const providedId = parseClientId(row[col('client id')])
         const clientIdNumber = providedId ?? nextAutoId
         if (!providedId) nextAutoId++
-        try {
-          await db.addClient({
-            name,
-            phone:            String(row[col('phone')] ?? '').trim(),
-            email:            String(row[col('email')] ?? '').trim(),
-            notes:            String(row[col('notes')] ?? '').trim(),
-            client_id_number: clientIdNumber,
-          })
-          added++
-        } catch {
-          errors.push(`Failed to add: ${name}`)
-        }
+        toInsert.push({
+          name,
+          phone:            String(row[col('phone')] ?? '').trim(),
+          email:            String(row[col('email')] ?? '').trim(),
+          notes:            String(row[col('notes')] ?? '').trim(),
+          client_id_number: clientIdNumber,
+        })
       }
+
+      const { added, failed } = await db.bulkAddClients(toInsert)
+      failed.forEach(name => errors.push(`Failed to add: ${name}`))
 
       await refresh()
       setImportStatus({ added, errors })

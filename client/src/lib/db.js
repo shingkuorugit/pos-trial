@@ -98,6 +98,26 @@ export const db = {
     return (data?.client_id_number ?? 0) + 1
   },
 
+  async bulkAddClients(clients) {
+    const CHUNK = 500
+    let added = 0
+    const failed = []
+    for (let i = 0; i < clients.length; i += CHUNK) {
+      const chunk = clients.slice(i, i + CHUNK).map(c => ({
+        ...c,
+        visit_count: 0,
+        visit_dates: [],
+      }))
+      const { error } = await supabase.from('clients').insert(chunk)
+      if (error) {
+        failed.push(...chunk.map(c => c.name))
+      } else {
+        added += chunk.length
+      }
+    }
+    return { added, failed }
+  },
+
   async addClient(data) {
     const clientIdNumber = data.client_id_number ?? await db.getNextClientId()
     const { data: client } = await supabase
