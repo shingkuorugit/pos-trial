@@ -31,7 +31,7 @@ export default function Services() {
   function startEdit(svc) {
     setEditing(svc.id)
     setForm({ name: svc.name, category: svc.category, price: String(svc.price), is_active: svc.is_active })
-    setShowForm(true)
+    setShowForm(false) // edit is inline, not the top form
   }
   function cancel() { setShowForm(false); setEditing(null); setForm(EMPTY) }
 
@@ -236,27 +236,65 @@ export default function Services() {
               <h2 className="font-semibold text-gray-700 text-sm">{cat}</h2>
             </div>
             {services.filter(s => s.category === cat).map(svc => (
-              <div
-                key={svc.id}
-                className={`flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0 ${!svc.is_active ? 'opacity-50' : ''}`}
-              >
-                <div>
-                  <p className="font-medium text-gray-900 text-sm">{svc.name}</p>
-                  {!svc.is_active && <span className="text-xs text-red-500">Inactive</span>}
+              editing === svc.id ? (
+                <form key={svc.id} onSubmit={handleSave} className="px-5 py-3 border-b border-gray-100 last:border-0 bg-pink-50">
+                  <div className="grid grid-cols-2 gap-2 mb-2">
+                    <div className="col-span-2">
+                      <input
+                        required
+                        value={form.name}
+                        onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                        placeholder="Name"
+                        className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                      />
+                    </div>
+                    <input
+                      required
+                      value={form.category}
+                      onChange={e => setForm(f => ({ ...f, category: e.target.value }))}
+                      list="categories"
+                      placeholder="Category"
+                      className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                    />
+                    <input
+                      required
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={form.price}
+                      onChange={e => setForm(f => ({ ...f, price: e.target.value }))}
+                      placeholder="Price ($)"
+                      className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-1.5 text-sm hover:bg-gray-50">Cancel</button>
+                    <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-1.5 text-sm font-medium hover:bg-pink-700">Save</button>
+                  </div>
+                </form>
+              ) : (
+                <div
+                  key={svc.id}
+                  className={`flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0 ${!svc.is_active ? 'opacity-50' : ''}`}
+                >
+                  <div>
+                    <p className="font-medium text-gray-900 text-sm">{svc.name}</p>
+                    {!svc.is_active && <span className="text-xs text-red-500">Inactive</span>}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-semibold text-gray-700">{svc.price > 0 ? fmt(svc.price) : 'Custom'}</span>
+                    <button onClick={() => startEdit(svc)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700">
+                      <Edit2 size={14} />
+                    </button>
+                    <button
+                      onClick={() => toggleActive(svc)}
+                      className={`p-1.5 rounded-lg ${svc.is_active ? 'text-green-600 hover:bg-green-50' : 'text-gray-400 hover:bg-gray-100'}`}
+                    >
+                      {svc.is_active ? <ToggleRight size={18} /> : <ToggleLeft size={18} />}
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="font-semibold text-gray-700">{svc.price > 0 ? fmt(svc.price) : 'Custom'}</span>
-                  <button onClick={() => startEdit(svc)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700">
-                    <Edit2 size={14} />
-                  </button>
-                  <button
-                    onClick={() => toggleActive(svc)}
-                    className={`p-1.5 rounded-lg ${svc.is_active ? 'text-green-600 hover:bg-green-50' : 'text-gray-400 hover:bg-gray-100'}`}
-                  >
-                    {svc.is_active ? <ToggleRight size={18} /> : <ToggleLeft size={18} />}
-                  </button>
-                </div>
-              </div>
+              )
             ))}
           </div>
         ))}
