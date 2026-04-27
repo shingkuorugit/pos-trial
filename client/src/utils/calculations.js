@@ -65,6 +65,23 @@ export function calcCashDiscount(settings, serviceTotal, payment) {
   return parseFloat((serviceTotal * pct / 100).toFixed(2))
 }
 
+// Format a phone number as "# ###-###-####".
+// Strips non-digits, caps at 11. Auto-prepend happens on blur (see PhoneInput).
+export function formatPhone(raw) {
+  const digits = raw.replace(/\D/g, '').slice(0, 11)
+  if (!digits) return ''
+  let out = digits[0]
+  if (digits.length > 1) out += ' ' + digits.slice(1, Math.min(digits.length, 4))
+  if (digits.length > 4) out += '-' + digits.slice(4, Math.min(digits.length, 7))
+  if (digits.length > 7) out += '-' + digits.slice(7)
+  return out
+}
+
+// Normalize to last 10 digits for format-agnostic comparison.
+export function phoneDigits(phone) {
+  return (phone || '').replace(/\D/g, '').slice(-10)
+}
+
 export function fmt(amount) {
   return `$${parseFloat(amount || 0).toFixed(2)}`
 }

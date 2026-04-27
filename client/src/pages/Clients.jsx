@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { db } from '../lib/db.js'
-import { fmt, torontoToday } from '../utils/calculations.js'
+import { fmt, torontoToday, formatPhone } from '../utils/calculations.js'
 import { Search, UserPlus, X, ChevronDown, ChevronUp, Download, Upload } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
 import * as XLSX from 'xlsx'
@@ -96,7 +96,7 @@ function ClientDetail({ client, onClose }) {
             {client.phone && (
               <div className="flex gap-3">
                 <span className="text-gray-400 w-14 shrink-0">Phone</span>
-                <span className="text-gray-800">{client.phone}</span>
+                <span className="text-gray-800">{formatPhone(client.phone)}</span>
               </div>
             )}
             {client.email && (
@@ -268,7 +268,7 @@ export default function Clients() {
       .map(c => [
         formatClientId(c.client_id_number),
         c.name,
-        c.phone || '',
+        c.phone ? formatPhone(c.phone) : '',
         c.email || '',
         c.visit_count || 0,
         c.last_visit_date || '',
@@ -366,8 +366,14 @@ export default function Clients() {
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Phone</label>
               <input
+                type="tel"
+                placeholder="1 416-555-0101"
                 value={form.phone}
-                onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
+                onChange={e => setForm(f => ({ ...f, phone: formatPhone(e.target.value) }))}
+                onBlur={e => {
+                  const d = e.target.value.replace(/\D/g, '')
+                  if (d.length === 10) setForm(f => ({ ...f, phone: formatPhone('1' + d) }))
+                }}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </div>
@@ -422,7 +428,7 @@ export default function Clients() {
                 <div className="min-w-0">
                   <p className="font-medium text-gray-900">{client.name}</p>
                   <p className="text-xs text-gray-500 truncate">
-                    {[client.phone, client.email].filter(Boolean).join(' · ') || 'No contact info'}
+                    {[client.phone ? formatPhone(client.phone) : null, client.email].filter(Boolean).join(' · ') || 'No contact info'}
                   </p>
                   {client.client_id_number && (
                     <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>

@@ -5,7 +5,8 @@ import { useAuth } from '../context/AuthContext'
 import {
   calcSubtotal, calcDiscount, calcTax, calcTotal,
   calcTipsTotal, calcGrandTotal, calcPaymentTotal, calcCommission,
-  calcCreditSurcharge, calcCashDiscount, fmt, torontoToday
+  calcCreditSurcharge, calcCashDiscount, fmt, torontoToday,
+  formatPhone, phoneDigits
 } from '../utils/calculations.js'
 import { Plus, Trash2, Save, AlertCircle } from 'lucide-react'
 import SearchableSelect from '../components/SearchableSelect.jsx'
@@ -296,7 +297,7 @@ export default function SlipForm() {
         setError('Referral discount only applies to new customers')
         return
       }
-      if (newClient.phone.trim() && allClients.some(c => c.phone === newClient.phone.trim())) {
+      if (newClient.phone.trim() && allClients.some(c => phoneDigits(c.phone) === phoneDigits(newClient.phone))) {
         setError('This phone number is already registered — not a new customer')
         return
       }
@@ -451,7 +452,7 @@ export default function SlipForm() {
                         onClick={() => { setSelectedClient({ id: c.id, name: c.name, credits: c.referral_credits || 0 }); setClientSearch('') }}
                       >
                         <span className="font-medium">{c.name}</span>
-                        {c.phone && <span className="text-gray-400">{c.phone}</span>}
+                        {c.phone && <span className="text-gray-400">{formatPhone(c.phone)}</span>}
                       </button>
                     ))}
                   </div>
@@ -473,9 +474,13 @@ export default function SlipForm() {
                   />
                   <input
                     type="tel"
-                    placeholder="Phone (optional)"
+                    placeholder="1 416-555-0101"
                     value={newClient.phone}
-                    onChange={e => setNewClient(c => ({ ...c, phone: e.target.value }))}
+                    onChange={e => setNewClient(c => ({ ...c, phone: formatPhone(e.target.value) }))}
+                    onBlur={e => {
+                      const d = e.target.value.replace(/\D/g, '')
+                      if (d.length === 10) setNewClient(c => ({ ...c, phone: formatPhone('1' + d) }))
+                    }}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                   />
                   <input
@@ -562,13 +567,27 @@ export default function SlipForm() {
               <label className="text-xs font-medium text-gray-600">Referrer's phone number</label>
               <input
                 type="tel"
-                placeholder="e.g. 416-555-0101"
+                placeholder="1 416-555-0101"
                 value={referralPhone}
                 onChange={e => {
-                  const phone = e.target.value
-                  setReferralPhone(phone)
-                  const found = allClients.find(c => c.phone === phone.trim())
-                  setReferralReferrer(found ? { id: found.id, name: found.name } : null)
+                  const formatted = formatPhone(e.target.value)
+                  setReferralPhone(formatted)
+                  const d = formatted.replace(/\D/g, '')
+                  if (d.length >= 10) {
+                    const found = allClients.find(c => phoneDigits(c.phone) === phoneDigits(d))
+                    setReferralReferrer(found ? { id: found.id, name: found.name } : null)
+                  } else {
+                    setReferralReferrer(null)
+                  }
+                }}
+                onBlur={e => {
+                  const d = e.target.value.replace(/\D/g, '')
+                  if (d.length === 10) {
+                    const formatted = formatPhone('1' + d)
+                    setReferralPhone(formatted)
+                    const found = allClients.find(c => phoneDigits(c.phone) === phoneDigits(d))
+                    setReferralReferrer(found ? { id: found.id, name: found.name } : null)
+                  }
                 }}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
