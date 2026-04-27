@@ -61,7 +61,7 @@ export default function SlipList() {
       'Cash Payment', 'Credit Payment', 'Debit Payment', 'Gift Card Payment',
       'Discount Amount', 'Discount Reason', 'Notes',
     ]
-    const example = ['Jane Smith', 'Cherry', 'Gel Manicure', 45, 5, 0, 50, 0, 0, 0, 0, '', '']
+    const example = ['Jane Smith', 'Cherry', 'Gel Manicure', 45, 5, 0, 55.85, 0, 0, 0, 0, '', '']
     const ws = XLSX.utils.aoa_to_sheet([headers, example])
     ws['!cols'] = headers.map(() => ({ wch: 18 }))
     const wb = XLSX.utils.book_new()
@@ -139,7 +139,18 @@ export default function SlipList() {
       const total  = calcTotal(price, discAmt, taxAmt)
 
       const paySum = cashPay + creditPay + debitPay + giftPay
-      const expectedTotal = total + cashTip + cardTip
+
+      // If payment exceeds service total and no explicit tips were entered,
+      // treat the excess as a tip on whichever payment method was used.
+      let derivedCashTip = cashTip
+      let derivedCardTip = cardTip
+      if (cashTip === 0 && cardTip === 0 && paySum > total + 0.02) {
+        const excess = parseFloat((paySum - total).toFixed(2))
+        if (cashPay > 0) derivedCashTip = excess
+        else derivedCardTip = excess
+      }
+
+      const expectedTotal = total + derivedCashTip + derivedCardTip
       if (paySum > 0 && Math.abs(paySum - expectedTotal) > 0.02) {
         errors.push(`Row ${rowNum}: payments total ${fmt(paySum)} but slip total is ${fmt(expectedTotal)} — check amounts`)
         continue
@@ -184,11 +195,11 @@ export default function SlipList() {
             commission_base:   commBase,
             commission_amount: calcCommission(commBase, commPct),
           }],
-          tips: (cashTip > 0 || cardTip > 0) ? [{
+          tips: (derivedCashTip > 0 || derivedCardTip > 0) ? [{
             techId:   tech.id,
             techName: tech.name,
-            cash_tip: cashTip,
-            card_tip: cardTip,
+            cash_tip: derivedCashTip,
+            card_tip: derivedCardTip,
           }] : [],
         })
         success++
