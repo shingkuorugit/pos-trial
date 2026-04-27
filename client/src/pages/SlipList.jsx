@@ -139,12 +139,13 @@ export default function SlipList() {
       const total  = calcTotal(price, discAmt, taxAmt)
 
       const paySum = cashPay + creditPay + debitPay + giftPay
-      if (paySum > 0 && Math.abs(paySum - total) > 0.02) {
-        errors.push(`Row ${rowNum}: payments total ${fmt(paySum)} but slip total is ${fmt(total)} — check amounts`)
+      const expectedTotal = total + cashTip + cardTip
+      if (paySum > 0 && Math.abs(paySum - expectedTotal) > 0.02) {
+        errors.push(`Row ${rowNum}: payments total ${fmt(paySum)} but slip total is ${fmt(expectedTotal)} — check amounts`)
         continue
       }
 
-      const finalCash   = paySum === 0 ? total : cashPay
+      const finalCash   = paySum === 0 ? expectedTotal : cashPay
       const finalCredit = paySum === 0 ? 0 : creditPay
       const finalDebit  = paySum === 0 ? 0 : debitPay
       const finalGift   = paySum === 0 ? 0 : giftPay
