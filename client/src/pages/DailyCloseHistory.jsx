@@ -67,9 +67,9 @@ export default function DailyCloseHistory() {
               <span className="text-right">Notes</span>
             </div>
             {closes.map(c => {
-              const expected = (c.expected_cash || 0) + (c.expected_credit || 0) + (c.expected_debit || 0) + (c.expected_etransfer || 0) + (c.expected_gift_card || 0)
               const actual   = (c.actual_cash   || 0) + (c.actual_credit   || 0) + (c.actual_debit   || 0) + (c.actual_etransfer   || 0) + (c.actual_gift_card   || 0)
-              const variance = parseFloat((actual - expected).toFixed(2))
+              const variance = parseFloat(((c.variance_cash || 0) + (c.variance_credit || 0) + (c.variance_debit || 0) + (c.variance_etransfer || 0) + (c.variance_gift_card || 0)).toFixed(2))
+              const expected = parseFloat((actual - variance).toFixed(2))
               return (
                 <button
                   key={c.id}
