@@ -69,13 +69,19 @@ export default function SlipList() {
 
   function downloadTemplate() {
     const headers = [
-      'Client Name', 'Tech Name', 'Service Name', 'Price',
+      'Slip #', 'Client Name', 'Tech Name', 'Service Name', 'Price',
       'Cash Tip', 'Card Tip',
       'Cash Payment', 'Credit Payment', 'Debit Payment', 'Gift Card Payment',
       'Discount Amount', 'Discount Reason', 'Notes',
     ]
-    const example = ['Jane Smith', 'Cherry', 'Gel Manicure', 45, 5, 0, 55.85, 0, 0, 0, 0, '', '']
-    const ws = XLSX.utils.aoa_to_sheet([headers, example])
+    const examples = [
+      // Single-tech slip
+      [1, 'Jane Smith', 'Cherry', 'Gel Manicure', 45, 5, 0, 55.85, 0, 0, 0, 0, '', ''],
+      // Multi-tech slip — same Slip # groups into one slip; payment only on first row
+      [2, 'Xana Chen', 'Cherry', 'Gel Manicure', 45, 5, 0, 98.40, 0, 0, 0, 0, '', ''],
+      [2, 'Xana Chen', 'Cece',   'Pedicure',     35, 3, 0, 0,     0, 0, 0, 0, '', ''],
+    ]
+    const ws = XLSX.utils.aoa_to_sheet([headers, ...examples])
     ws['!cols'] = headers.map(() => ({ wch: 18 }))
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Batch Import')
@@ -115,8 +121,11 @@ export default function SlipList() {
       r.some(c => c !== null && c !== undefined && c !== '')
     )
 
-    const payloads = []
-    const errors   = []
+    const errors = []
+
+    // ── Phase 1: Parse and validate each row individually ──
+    const parsedRows = []
+    let autoIdx = 0
 
     for (let i = 0; i < dataRows.length; i++) {
       const r      = dataRows[i]
@@ -137,6 +146,7 @@ export default function SlipList() {
         continue
       }
 
+      const slipNum    = String(r[col('slip #')] ?? '').trim()
       const svc        = services.find(s => s.name.toLowerCase() === serviceName.toLowerCase())
       const cashTip    = parseFloat(r[col('cash tip')])          || 0
       const cardTip    = parseFloat(r[col('card tip')])          || 0
@@ -149,15 +159,50 @@ export default function SlipList() {
       const notes      = String(r[col('notes')]           ?? '').trim()
       const clientName = String(r[col('client name')]     ?? '').trim() || 'Walk-in'
 
-      const taxAmt = calcTax(price, discAmt, taxRate)
-      const total  = calcTotal(price, discAmt, taxAmt)
-      const paySum = cashPay + creditPay + debitPay + giftPay
+      parsedRows.push({
+        rowNum,
+        slipKey: slipNum !== '' ? `slip_${slipNum}` : `auto_${autoIdx++}`,
+        tech, svc, serviceName, price,
+        cashTip, cardTip,
+        cashPay, creditPay, debitPay, giftPay,
+        discAmt, discReason, notes, clientName,
+      })
+    }
 
-      // If payment exceeds service total and no explicit tips were entered,
-      // treat the excess as a tip on whichever payment method was used.
-      let derivedCashTip = cashTip
-      let derivedCardTip = cardTip
-      if (cashTip === 0 && cardTip === 0 && paySum > total + 0.02) {
+    // ── Phase 2: Group rows by Slip # ──
+    const groups = new Map()
+    for (const row of parsedRows) {
+      if (!groups.has(row.slipKey)) groups.set(row.slipKey, [])
+      groups.get(row.slipKey).push(row)
+    }
+
+    // ── Phase 3: Validate and build one payload per group ──
+    const payloads = []
+
+    for (const groupRows of groups.values()) {
+      const rowNums = groupRows.map(r => `Row ${r.rowNum}`).join(', ')
+
+      const subtotal   = parseFloat(groupRows.reduce((s, r) => s + r.price, 0).toFixed(2))
+      const discAmt    = groupRows.find(r => r.discAmt    > 0)?.discAmt    ?? 0
+      const discReason = groupRows.find(r => r.discReason)?.discReason     ?? ''
+      const clientName = groupRows.find(r => r.clientName !== 'Walk-in')?.clientName ?? 'Walk-in'
+      const notes      = groupRows.find(r => r.notes)?.notes               ?? ''
+
+      const cashPay   = parseFloat(groupRows.reduce((s, r) => s + r.cashPay,   0).toFixed(2))
+      const creditPay = parseFloat(groupRows.reduce((s, r) => s + r.creditPay, 0).toFixed(2))
+      const debitPay  = parseFloat(groupRows.reduce((s, r) => s + r.debitPay,  0).toFixed(2))
+      const giftPay   = parseFloat(groupRows.reduce((s, r) => s + r.giftPay,   0).toFixed(2))
+      const paySum    = parseFloat((cashPay + creditPay + debitPay + giftPay).toFixed(2))
+
+      const totalCashTip = parseFloat(groupRows.reduce((s, r) => s + r.cashTip, 0).toFixed(2))
+      const totalCardTip = parseFloat(groupRows.reduce((s, r) => s + r.cardTip, 0).toFixed(2))
+
+      const taxAmt = calcTax(subtotal, discAmt, taxRate)
+      const total  = calcTotal(subtotal, discAmt, taxAmt)
+
+      let derivedCashTip = totalCashTip
+      let derivedCardTip = totalCardTip
+      if (totalCashTip === 0 && totalCardTip === 0 && paySum > total + 0.02) {
         const excess = parseFloat((paySum - total).toFixed(2))
         if (cashPay > 0) derivedCashTip = excess
         else derivedCardTip = excess
@@ -165,7 +210,7 @@ export default function SlipList() {
 
       const expectedTotal = total + derivedCashTip + derivedCardTip
       if (paySum > 0 && Math.abs(paySum - expectedTotal) > 2.00) {
-        errors.push(`Row ${rowNum}: payments total ${fmt(paySum)} but slip total is ${fmt(expectedTotal)} — check amounts`)
+        errors.push(`${rowNums}: payments total ${fmt(paySum)} but slip total is ${fmt(expectedTotal)} — check amounts`)
         continue
       }
 
@@ -173,8 +218,24 @@ export default function SlipList() {
       const finalCredit = paySum === 0 ? 0 : creditPay
       const finalDebit  = paySum === 0 ? 0 : debitPay
       const finalGift   = paySum === 0 ? 0 : giftPay
-      const commPct     = tech.commission_pct ?? 0
-      const commBase    = (svc?.price > 0) ? svc.price : price
+
+      // Build per-tech tips, merging rows for the same tech
+      const tipMap = {}
+      for (const r of groupRows) {
+        if (r.cashTip > 0 || r.cardTip > 0) {
+          if (!tipMap[r.tech.id]) tipMap[r.tech.id] = { techId: r.tech.id, techName: r.tech.name, cash_tip: 0, card_tip: 0 }
+          tipMap[r.tech.id].cash_tip += r.cashTip
+          tipMap[r.tech.id].card_tip += r.cardTip
+        }
+      }
+
+      // If tips were auto-derived (no explicit tip columns), assign to first tech
+      if (derivedCashTip > totalCashTip || derivedCardTip > totalCardTip) {
+        const firstTech = groupRows[0].tech
+        if (!tipMap[firstTech.id]) tipMap[firstTech.id] = { techId: firstTech.id, techName: firstTech.name, cash_tip: 0, card_tip: 0 }
+        tipMap[firstTech.id].cash_tip += derivedCashTip - totalCashTip
+        tipMap[firstTech.id].card_tip += derivedCardTip - totalCardTip
+      }
 
       payloads.push({
         date:              batchDate,
@@ -190,38 +251,35 @@ export default function SlipList() {
         payment_debit:     finalDebit,
         payment_gift_card: finalGift,
         tax_rate:          taxRate,
-        subtotal:          price,
+        subtotal,
         tax_amount:        taxAmt,
         surcharge_amount:  0,
         total,
         notes:             notes || null,
-        line_items: [{
-          techId:            tech.id,
-          techName:          tech.name,
-          techCommissionPct: commPct,
-          serviceId:         svc?.id ?? null,
-          serviceName:       svc?.name ?? serviceName,
-          serviceCategory:   svc?.category ?? '',
-          price,
-          commission_base:   commBase,
-          commission_amount: calcCommission(commBase, commPct),
-        }],
-        tips: (derivedCashTip > 0 || derivedCardTip > 0) ? [{
-          techId:   tech.id,
-          techName: tech.name,
-          cash_tip: derivedCashTip,
-          card_tip: derivedCardTip,
-        }] : [],
+        line_items: groupRows.map(r => {
+          const commPct  = r.tech.commission_pct ?? 0
+          const commBase = (r.svc?.price > 0) ? r.svc.price : r.price
+          return {
+            techId:            r.tech.id,
+            techName:          r.tech.name,
+            techCommissionPct: commPct,
+            serviceId:         r.svc?.id ?? null,
+            serviceName:       r.svc?.name ?? r.serviceName,
+            serviceCategory:   r.svc?.category ?? '',
+            price:             r.price,
+            commission_base:   commBase,
+            commission_amount: calcCommission(commBase, commPct),
+          }
+        }),
+        tips: Object.values(tipMap),
       })
     }
 
     setBatchLoading(false)
 
     if (errors.length === 0) {
-      // All rows valid — import immediately
       await doImport(payloads)
     } else {
-      // Some rows have errors — wait for user to decide
       setBatchPending({ payloads, errors })
     }
   }
@@ -349,7 +407,8 @@ export default function SlipList() {
               <p className="font-medium text-gray-800 mb-1">How it works</p>
               <ol className="list-decimal list-inside space-y-1 text-xs text-gray-500">
                 <li>Download the template below</li>
-                <li>Fill in one row per service (one slip per row)</li>
+                <li>One row per service — use the same <strong>Slip #</strong> to group multiple techs into one slip</li>
+                <li>Put payment on any one row in the group; leave it blank on the others</li>
                 <li>Set the date above and upload the file</li>
               </ol>
             </div>
