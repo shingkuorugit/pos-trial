@@ -29,9 +29,17 @@ export default function SlipList() {
   const [batchDate,    setBatchDate]    = useState(TODAY)
   const [batchStatus,  setBatchStatus]  = useState(null)
   const [batchLoading, setBatchLoading] = useState(false)
-  const [batchPending,   setBatchPending]   = useState(null) // { payloads, errors } waiting for user confirm
-  const [lastBatchIds,   setLastBatchIds]   = useState(null) // IDs of last imported batch for undo
+  const [batchPending, setBatchPending] = useState(null)
+  const [batchIds,     setBatchIds]     = useState([])
   const fileRef = useRef(null)
+
+  function loadBatchIds(date) {
+    try { return JSON.parse(localStorage.getItem(`batch_${date}`) || '[]') } catch { return [] }
+  }
+  function saveBatchIds(date, ids) {
+    if (ids.length > 0) localStorage.setItem(`batch_${date}`, JSON.stringify(ids))
+    else localStorage.removeItem(`batch_${date}`)
+  }
 
   useEffect(() => {
     setLoading(true)
@@ -51,10 +59,11 @@ export default function SlipList() {
   const totalRevenue   = activeSlips.reduce((sum, s) => sum + (s.subtotal || 0) - (s.discount_amount || 0), 0)
 
   function openBatch() {
-    setBatchDate(selectedDate)
+    const date = selectedDate
+    setBatchDate(date)
     setBatchStatus(null)
     setBatchPending(null)
-    setLastBatchIds(null)
+    setBatchIds(loadBatchIds(date))
     setShowBatch(true)
   }
 
@@ -235,7 +244,11 @@ export default function SlipList() {
 
     setBatchPending(null)
     setBatchStatus({ success, errors: saveErrors })
-    setLastBatchIds(importedIds.length > 0 ? importedIds : null)
+    if (importedIds.length > 0) {
+      const merged = [...loadBatchIds(batchDate), ...importedIds]
+      saveBatchIds(batchDate, merged)
+      setBatchIds(merged)
+    }
     setBatchLoading(false)
     if (success > 0 && batchDate === selectedDate) {
       db.getSlipsByDate(selectedDate).then(setAllSlips)
@@ -243,10 +256,11 @@ export default function SlipList() {
   }
 
   async function removeLastBatch() {
-    if (!lastBatchIds?.length) return
+    if (!batchIds?.length) return
     setBatchLoading(true)
-    await db.deleteSlips(lastBatchIds)
-    setLastBatchIds(null)
+    await db.deleteSlips(batchIds)
+    saveBatchIds(batchDate, [])
+    setBatchIds([])
     setBatchStatus(null)
     setBatchLoading(false)
     if (batchDate === selectedDate) {
@@ -326,7 +340,7 @@ export default function SlipList() {
                 type="date"
                 value={batchDate}
                 max={TODAY}
-                onChange={e => { if (e.target.value <= TODAY) setBatchDate(e.target.value) }}
+                onChange={e => { if (e.target.value <= TODAY) { setBatchDate(e.target.value); setBatchIds(loadBatchIds(e.target.value)); setBatchStatus(null); setBatchPending(null) } }}
                 className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </div>
@@ -386,24 +400,23 @@ export default function SlipList() {
               </div>
             )}
 
+            {batchIds.length > 0 && (
+              <button
+                type="button"
+                disabled={batchLoading}
+                onClick={removeLastBatch}
+                className="w-full border border-red-300 text-red-600 rounded-lg py-2 text-sm font-medium hover:bg-red-50 disabled:opacity-50"
+              >
+                {batchLoading ? 'Removing…' : `Remove imported batch (${batchIds.length} slip${batchIds.length !== 1 ? 's' : ''})`}
+              </button>
+            )}
+
             {batchStatus && (
               <div className="flex flex-col gap-2">
                 {batchStatus.success > 0 && (
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 rounded-lg px-3 py-2">
-                      <CheckCircle size={15} />
-                      {batchStatus.success} slip{batchStatus.success !== 1 ? 's' : ''} imported successfully
-                    </div>
-                    {lastBatchIds?.length > 0 && (
-                      <button
-                        type="button"
-                        disabled={batchLoading}
-                        onClick={removeLastBatch}
-                        className="w-full border border-red-300 text-red-600 rounded-lg py-2 text-sm font-medium hover:bg-red-50 disabled:opacity-50"
-                      >
-                        {batchLoading ? 'Removing…' : `Remove this batch (${lastBatchIds.length} slip${lastBatchIds.length !== 1 ? 's' : ''})`}
-                      </button>
-                    )}
+                  <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 rounded-lg px-3 py-2">
+                    <CheckCircle size={15} />
+                    {batchStatus.success} slip{batchStatus.success !== 1 ? 's' : ''} imported successfully
                   </div>
                 )}
                 {batchStatus.errors.map((err, i) => (
