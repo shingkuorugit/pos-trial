@@ -144,7 +144,7 @@ export default function SlipList() {
       const creditPay  = parseFloat(r[col('credit payment')])    || 0
       const debitPay   = parseFloat(r[col('debit payment')])     || 0
       const giftPay    = parseFloat(r[col('gift card payment')]) || 0
-      const discAmt    = parseFloat(r[col('discount amount')])   || 0
+      const discAmt    = Math.abs(parseFloat(r[col('discount amount')]) || 0)
       const discReason = String(r[col('discount reason')] ?? '').trim()
       const notes      = String(r[col('notes')]           ?? '').trim()
       const clientName = String(r[col('client name')]     ?? '').trim() || 'Walk-in'
