@@ -459,7 +459,7 @@ export default function SlipForm() {
                 )}
               </div>
               <div className="flex items-center gap-3 text-xs">
-                <button type="button" onClick={() => setShowNewClient(o => !o)} className="text-pink-600 hover:underline">+ New Client</button>
+                <button type="button" onClick={() => { setShowNewClient(true); setNewClient(c => ({ ...c, name: clientSearch.trim() || c.name })) }} className="text-pink-600 hover:underline">+ New Client</button>
                 <span className="text-gray-300">|</span>
                 <button type="button" onClick={() => { setSelectedClient({ id: null, name: 'Walk-in' }); setClientSearch('') }} className="text-gray-500 hover:underline">Walk-in</button>
               </div>
