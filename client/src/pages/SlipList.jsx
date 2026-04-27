@@ -75,16 +75,53 @@ export default function SlipList() {
       'Discount Amount', 'Discount Reason', 'Notes',
     ]
     const examples = [
-      // Single-tech slip
       [1, 'Jane Smith', 'Cherry', 'Gel Manicure', 45, 5, 0, 55.85, 0, 0, 0, 0, '', ''],
-      // Multi-tech slip — same Slip # groups into one slip; payment only on first row
-      [2, 'Xana Chen', 'Cherry', 'Gel Manicure', 45, 5, 0, 98.40, 0, 0, 0, 0, '', ''],
-      [2, 'Xana Chen', 'Cece',   'Pedicure',     35, 3, 0, 0,     0, 0, 0, 0, '', ''],
+      [2, 'Xana Chen',  'Cherry', 'Gel Manicure', 45, 5, 0, 98.40, 0, 0, 0, 0, '', ''],
+      [2, 'Xana Chen',  'Cece',   'Pedicure',     35, 3, 0, 0,     0, 0, 0, 0, '', ''],
     ]
     const ws = XLSX.utils.aoa_to_sheet([headers, ...examples])
     ws['!cols'] = headers.map(() => ({ wch: 18 }))
+
+    const instructions = [
+      ['BATCH IMPORT INSTRUCTIONS'],
+      [''],
+      ['OVERVIEW'],
+      ['Fill in one row per service performed. Use the "Batch Import" sheet for your data.'],
+      [''],
+      ['COLUMNS'],
+      ['Slip #',            'Group multiple services into one slip. Use the same number for services done in the same transaction. Leave blank to treat each row as its own slip.'],
+      ['Client Name',       'Client first and last name. Leave blank for walk-ins.'],
+      ['Tech Name',         'Must match exactly the tech name in the system (spelling matters).'],
+      ['Service Name',      'Should match a service in the catalog. If not found, the price you enter will be used.'],
+      ['Price',             'Service price before tax and discount. Required.'],
+      ['Cash Tip',          'Cash tip amount for this tech. Enter on each tech\'s row individually.'],
+      ['Card Tip',          'Card/credit tip amount for this tech. Enter on each tech\'s row individually.'],
+      ['Cash Payment',      'Amount paid in cash. For multi-tech slips, only fill this on one row.'],
+      ['Credit Payment',    'Amount paid by credit card. For multi-tech slips, only fill this on one row.'],
+      ['Debit Payment',     'Amount paid by debit card. For multi-tech slips, only fill this on one row.'],
+      ['Gift Card Payment', 'Amount paid by gift card. For multi-tech slips, only fill this on one row.'],
+      ['Discount Amount',   'Dollar discount applied to the slip (enter as positive number, e.g. 10 not -10).'],
+      ['Discount Reason',   'Optional note explaining the discount.'],
+      ['Notes',             'Any additional notes for the slip.'],
+      [''],
+      ['PAYMENT RULES'],
+      ['- Payment = Service Total (price - discount + tax) + Tips'],
+      ['- A variance of up to $2.00 is accepted automatically.'],
+      ['- If payment columns are all left blank, cash payment is assumed for the full amount.'],
+      ['- For multi-tech slips, put the full payment on any one row and leave the others as 0.'],
+      [''],
+      ['MULTI-TECH EXAMPLE (Slip #2 in the template)'],
+      ['- Cherry did a Gel Manicure ($45) with a $5 tip'],
+      ['- Cece did a Pedicure ($35) with a $3 tip'],
+      ['- Subtotal: $80 | Tax (13%): $10.40 | Total: $90.40 | Tips: $8 | Payment: $98.40'],
+      ['- Payment goes on Cherry\'s row; Cece\'s row has 0 for payment'],
+    ]
+    const wsInstructions = XLSX.utils.aoa_to_sheet(instructions)
+    wsInstructions['!cols'] = [{ wch: 22 }, { wch: 80 }]
+
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Batch Import')
+    XLSX.utils.book_append_sheet(wb, wsInstructions, 'Instructions')
     XLSX.writeFile(wb, 'batch_slip_template.xlsx')
   }
 
