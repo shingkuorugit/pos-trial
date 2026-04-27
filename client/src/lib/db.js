@@ -392,6 +392,11 @@ export const db = {
     }
   },
 
+  async deleteSlips(ids) {
+    if (!ids?.length) return
+    await supabase.from('slips').delete().in('id', ids)
+  },
+
   async voidSlip(id, reason) {
     const slip = await db.getSlip(id)
     if (!slip || slip.is_voided) return

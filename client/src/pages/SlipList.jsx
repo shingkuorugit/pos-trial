@@ -25,10 +25,12 @@ export default function SlipList() {
   const [allSlips,     setAllSlips]     = useState([])
   const [loading,      setLoading]      = useState(true)
 
-  const [showBatch,   setShowBatch]   = useState(false)
-  const [batchDate,   setBatchDate]   = useState(TODAY)
-  const [batchStatus, setBatchStatus] = useState(null)
+  const [showBatch,    setShowBatch]    = useState(false)
+  const [batchDate,    setBatchDate]    = useState(TODAY)
+  const [batchStatus,  setBatchStatus]  = useState(null)
   const [batchLoading, setBatchLoading] = useState(false)
+  const [batchPending,   setBatchPending]   = useState(null) // { payloads, errors } waiting for user confirm
+  const [lastBatchIds,   setLastBatchIds]   = useState(null) // IDs of last imported batch for undo
   const fileRef = useRef(null)
 
   useEffect(() => {
@@ -51,6 +53,8 @@ export default function SlipList() {
   function openBatch() {
     setBatchDate(selectedDate)
     setBatchStatus(null)
+    setBatchPending(null)
+    setLastBatchIds(null)
     setShowBatch(true)
   }
 
@@ -75,6 +79,7 @@ export default function SlipList() {
     e.target.value = ''
     setBatchLoading(true)
     setBatchStatus(null)
+    setBatchPending(null)
 
     const [techs, services, settings] = await Promise.all([
       db.getTechs(), db.getServices(), db.getSettings(),
@@ -101,8 +106,8 @@ export default function SlipList() {
       r.some(c => c !== null && c !== undefined && c !== '')
     )
 
-    let success = 0
-    const errors = []
+    const payloads = []
+    const errors   = []
 
     for (let i = 0; i < dataRows.length; i++) {
       const r      = dataRows[i]
@@ -123,21 +128,20 @@ export default function SlipList() {
         continue
       }
 
-      const svc       = services.find(s => s.name.toLowerCase() === serviceName.toLowerCase())
-      const cashTip   = parseFloat(r[col('cash tip')])           || 0
-      const cardTip   = parseFloat(r[col('card tip')])           || 0
-      const cashPay   = parseFloat(r[col('cash payment')])       || 0
-      const creditPay = parseFloat(r[col('credit payment')])     || 0
-      const debitPay  = parseFloat(r[col('debit payment')])      || 0
-      const giftPay   = parseFloat(r[col('gift card payment')])  || 0
-      const discAmt   = parseFloat(r[col('discount amount')])    || 0
+      const svc        = services.find(s => s.name.toLowerCase() === serviceName.toLowerCase())
+      const cashTip    = parseFloat(r[col('cash tip')])          || 0
+      const cardTip    = parseFloat(r[col('card tip')])          || 0
+      const cashPay    = parseFloat(r[col('cash payment')])      || 0
+      const creditPay  = parseFloat(r[col('credit payment')])    || 0
+      const debitPay   = parseFloat(r[col('debit payment')])     || 0
+      const giftPay    = parseFloat(r[col('gift card payment')]) || 0
+      const discAmt    = parseFloat(r[col('discount amount')])   || 0
       const discReason = String(r[col('discount reason')] ?? '').trim()
       const notes      = String(r[col('notes')]           ?? '').trim()
       const clientName = String(r[col('client name')]     ?? '').trim() || 'Walk-in'
 
       const taxAmt = calcTax(price, discAmt, taxRate)
       const total  = calcTotal(price, discAmt, taxAmt)
-
       const paySum = cashPay + creditPay + debitPay + giftPay
 
       // If payment exceeds service total and no explicit tips were entered,
@@ -160,57 +164,92 @@ export default function SlipList() {
       const finalCredit = paySum === 0 ? 0 : creditPay
       const finalDebit  = paySum === 0 ? 0 : debitPay
       const finalGift   = paySum === 0 ? 0 : giftPay
+      const commPct     = tech.commission_pct ?? 0
+      const commBase    = (svc?.price > 0) ? svc.price : price
 
-      const commPct  = tech.commission_pct ?? 0
-      const commBase = (svc?.price > 0) ? svc.price : price
+      payloads.push({
+        date:              batchDate,
+        clientId:          null,
+        clientName,
+        created_by:        user.id,
+        status:            'open',
+        is_voided:         false,
+        discount_amount:   discAmt,
+        discount_reason:   discReason || null,
+        payment_cash:      finalCash,
+        payment_credit:    finalCredit,
+        payment_debit:     finalDebit,
+        payment_gift_card: finalGift,
+        tax_rate:          taxRate,
+        subtotal:          price,
+        tax_amount:        taxAmt,
+        surcharge_amount:  0,
+        total,
+        notes:             notes || null,
+        line_items: [{
+          techId:            tech.id,
+          techName:          tech.name,
+          techCommissionPct: commPct,
+          serviceId:         svc?.id ?? null,
+          serviceName:       svc?.name ?? serviceName,
+          serviceCategory:   svc?.category ?? '',
+          price,
+          commission_base:   commBase,
+          commission_amount: calcCommission(commBase, commPct),
+        }],
+        tips: (derivedCashTip > 0 || derivedCardTip > 0) ? [{
+          techId:   tech.id,
+          techName: tech.name,
+          cash_tip: derivedCashTip,
+          card_tip: derivedCardTip,
+        }] : [],
+      })
+    }
 
+    setBatchLoading(false)
+
+    if (errors.length === 0) {
+      // All rows valid — import immediately
+      await doImport(payloads)
+    } else {
+      // Some rows have errors — wait for user to decide
+      setBatchPending({ payloads, errors })
+    }
+  }
+
+  async function doImport(payloads) {
+    setBatchLoading(true)
+    let success = 0
+    const saveErrors = []
+    const importedIds = []
+
+    for (const payload of payloads) {
       try {
-        await db.addSlip({
-          date:              batchDate,
-          clientId:          null,
-          clientName,
-          created_by:        user.id,
-          status:            'open',
-          is_voided:         false,
-          discount_amount:   discAmt,
-          discount_reason:   discReason || null,
-          payment_cash:      finalCash,
-          payment_credit:    finalCredit,
-          payment_debit:     finalDebit,
-          payment_gift_card: finalGift,
-          tax_rate:          taxRate,
-          subtotal:          price,
-          tax_amount:        taxAmt,
-          surcharge_amount:  0,
-          total,
-          notes:             notes || null,
-          line_items: [{
-            techId:            tech.id,
-            techName:          tech.name,
-            techCommissionPct: commPct,
-            serviceId:         svc?.id ?? null,
-            serviceName:       svc?.name ?? serviceName,
-            serviceCategory:   svc?.category ?? '',
-            price,
-            commission_base:   commBase,
-            commission_amount: calcCommission(commBase, commPct),
-          }],
-          tips: (derivedCashTip > 0 || derivedCardTip > 0) ? [{
-            techId:   tech.id,
-            techName: tech.name,
-            cash_tip: derivedCashTip,
-            card_tip: derivedCardTip,
-          }] : [],
-        })
+        const saved = await db.addSlip(payload)
+        if (saved?.id) importedIds.push(saved.id)
         success++
-      } catch (err) {
-        errors.push(`Row ${rowNum}: failed to save`)
+      } catch {
+        saveErrors.push(`Row for ${payload.clientName}: failed to save`)
       }
     }
 
-    setBatchStatus({ success, errors })
+    setBatchPending(null)
+    setBatchStatus({ success, errors: saveErrors })
+    setLastBatchIds(importedIds.length > 0 ? importedIds : null)
     setBatchLoading(false)
     if (success > 0 && batchDate === selectedDate) {
+      db.getSlipsByDate(selectedDate).then(setAllSlips)
+    }
+  }
+
+  async function removeLastBatch() {
+    if (!lastBatchIds?.length) return
+    setBatchLoading(true)
+    await db.deleteSlips(lastBatchIds)
+    setLastBatchIds(null)
+    setBatchStatus(null)
+    setBatchLoading(false)
+    if (batchDate === selectedDate) {
       db.getSlipsByDate(selectedDate).then(setAllSlips)
     }
   }
@@ -317,12 +356,54 @@ export default function SlipList() {
               <Upload size={15} /> {batchLoading ? 'Importing…' : 'Upload & Import'}
             </button>
 
+            {batchPending && (
+              <div className="flex flex-col gap-2">
+                <div className="text-sm font-medium text-gray-800">
+                  {batchPending.payloads.length} row{batchPending.payloads.length !== 1 ? 's' : ''} ready, {batchPending.errors.length} with errors:
+                </div>
+                <div className="max-h-40 overflow-y-auto flex flex-col gap-1">
+                  {batchPending.errors.map((err, i) => (
+                    <div key={i} className="text-xs text-red-700 bg-red-50 rounded-lg px-3 py-2">{err}</div>
+                  ))}
+                </div>
+                <div className="flex gap-2 mt-1">
+                  <button
+                    type="button"
+                    onClick={() => { setBatchPending(null); setBatchStatus(null) }}
+                    className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm font-medium hover:bg-gray-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={batchLoading || batchPending.payloads.length === 0}
+                    onClick={() => doImport(batchPending.payloads)}
+                    className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700 disabled:opacity-50"
+                  >
+                    {batchLoading ? 'Importing…' : `Submit ${batchPending.payloads.length} valid row${batchPending.payloads.length !== 1 ? 's' : ''}`}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {batchStatus && (
               <div className="flex flex-col gap-2">
                 {batchStatus.success > 0 && (
-                  <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 rounded-lg px-3 py-2">
-                    <CheckCircle size={15} />
-                    {batchStatus.success} slip{batchStatus.success !== 1 ? 's' : ''} imported successfully
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 rounded-lg px-3 py-2">
+                      <CheckCircle size={15} />
+                      {batchStatus.success} slip{batchStatus.success !== 1 ? 's' : ''} imported successfully
+                    </div>
+                    {lastBatchIds?.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={batchLoading}
+                        onClick={removeLastBatch}
+                        className="w-full border border-red-300 text-red-600 rounded-lg py-2 text-sm font-medium hover:bg-red-50 disabled:opacity-50"
+                      >
+                        {batchLoading ? 'Removing…' : `Remove this batch (${lastBatchIds.length} slip${lastBatchIds.length !== 1 ? 's' : ''})`}
+                      </button>
+                    )}
                   </div>
                 )}
                 {batchStatus.errors.map((err, i) => (
