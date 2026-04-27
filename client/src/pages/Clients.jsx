@@ -82,6 +82,9 @@ function ClientDetail({ client, onClose }) {
             <p className="text-sm text-gray-500 mt-0.5">
               ID {formatClientId(client.client_id_number)} · {client.visit_count || 0} visits
             </p>
+            {(client.referral_credits || 0) > 0 && (
+              <p className="text-sm text-green-700 font-medium mt-0.5">{client.referral_credits} referral credit{client.referral_credits !== 1 ? 's' : ''} available</p>
+            )}
           </div>
           <button onClick={onClose} className="p-1.5 hover:bg-gray-100 rounded-lg shrink-0">
             <X size={18} />
@@ -429,6 +432,9 @@ export default function Clients() {
                   <p className="text-sm font-medium text-gray-700">{client.visit_count || 0} visits</p>
                   {recentDates[0] && (
                     <p className="text-xs text-gray-400">Last: {formatDate(recentDates[0])}</p>
+                  )}
+                  {(client.referral_credits || 0) > 0 && (
+                    <p className="text-xs text-green-700 font-medium">{client.referral_credits} referral credit{client.referral_credits !== 1 ? 's' : ''}</p>
                   )}
                 </div>
               </button>

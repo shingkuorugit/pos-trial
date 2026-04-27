@@ -152,6 +152,18 @@ export const db = {
     await supabase.from('clients').update(data).eq('id', id)
   },
 
+  async awardReferralCredit(clientId) {
+    const { data } = await supabase.from('clients').select('referral_credits').eq('id', clientId).maybeSingle()
+    if (!data) return
+    await supabase.from('clients').update({ referral_credits: (data.referral_credits || 0) + 1 }).eq('id', clientId)
+  },
+
+  async redeemReferralCredits(clientId, count) {
+    const { data } = await supabase.from('clients').select('referral_credits').eq('id', clientId).maybeSingle()
+    if (!data) return
+    await supabase.from('clients').update({ referral_credits: Math.max(0, (data.referral_credits || 0) - count) }).eq('id', clientId)
+  },
+
   async incrementVisit(clientId) {
     const today = torontoToday()
     const { data: client } = await supabase
@@ -345,6 +357,28 @@ export const db = {
             card_tip: t.card_tip,
           }))
         )
+      }
+    }
+  },
+
+  async voidSlip(id, reason) {
+    const slip = await db.getSlip(id)
+    if (!slip || slip.is_voided) return
+    await supabase.from('slips').update({ is_voided: true, void_reason: reason || null }).eq('id', id)
+
+    // Reverse referral earn — remove credit from referrer
+    if (slip.referral_referrer_id) {
+      const { data: referrer } = await supabase.from('clients').select('referral_credits').eq('id', slip.referral_referrer_id).maybeSingle()
+      if (referrer) {
+        await supabase.from('clients').update({ referral_credits: Math.max(0, (referrer.referral_credits || 0) - 1) }).eq('id', slip.referral_referrer_id)
+      }
+    }
+
+    // Reverse referral redemption — return credits to client
+    if ((slip.referral_credits_used || 0) > 0 && slip.clientId) {
+      const { data: client } = await supabase.from('clients').select('referral_credits').eq('id', slip.clientId).maybeSingle()
+      if (client) {
+        await supabase.from('clients').update({ referral_credits: (client.referral_credits || 0) + slip.referral_credits_used }).eq('id', slip.clientId)
       }
     }
   },

@@ -53,7 +53,10 @@ export default function SlipForm() {
   const [gcModalInput,   setGcModalInput]   = useState('')
   const [notes,          setNotes]          = useState('')
   const [slipDate,       setSlipDate]       = useState(TODAY)
-  const [error,          setError]          = useState('')
+  const [error,            setError]            = useState('')
+  const [referralPhone,    setReferralPhone]    = useState('')
+  const [referralReferrer, setReferralReferrer] = useState(null)
+  const [referralCreditsToUse, setReferralCreditsToUse] = useState(0)
 
   useEffect(() => {
     async function load() {
@@ -108,6 +111,8 @@ export default function SlipForm() {
   // ── Client search ─────────────────────────────────────────────────────────
   const [allClients, setAllClients] = useState([])
   useEffect(() => { db.getClients().then(setAllClients) }, [])
+
+  useEffect(() => { setReferralCreditsToUse(0) }, [selectedClient?.id])
 
   const clientResults = useMemo(() => {
     if (!clientSearch.trim()) return []
@@ -229,8 +234,13 @@ export default function SlipForm() {
   const discountAmt    = discount.mode === 'percent'
     ? parseFloat((subtotal * (parseFloat(discount.amount) || 0) / 100).toFixed(2))
     : calcDiscount(discount.amount)
-  const taxAmt         = calcTax(subtotal, discountAmt, taxRate)
-  const serviceTotal   = calcTotal(subtotal, discountAmt, taxAmt)
+  const isReferralMode = !isEdit && discount.reason.toLowerCase().includes('referral')
+  const referralDiscountAmt = referralCreditsToUse > 0
+    ? parseFloat((subtotal * Math.min(referralCreditsToUse, 10) * 0.05).toFixed(2))
+    : 0
+  const totalDiscountAmt   = parseFloat((discountAmt + referralDiscountAmt).toFixed(2))
+  const taxAmt         = calcTax(subtotal, totalDiscountAmt, taxRate)
+  const serviceTotal   = calcTotal(subtotal, totalDiscountAmt, taxAmt)
   const tipsTotal      = calcTipsTotal(tips)
   const creditSurcharge = calcCreditSurcharge(settings, serviceTotal + tipsTotal, payment.credit)
   const cashDiscount    = calcCashDiscount(settings, serviceTotal, payment)
@@ -275,6 +285,21 @@ export default function SlipForm() {
     if (Math.abs(remaining) > 0.03) {
       setError(`Payment is ${remaining > 0 ? fmt(remaining) + ' short' : fmt(Math.abs(remaining)) + ' over'}`)
       return
+    }
+
+    if (isReferralMode) {
+      if (!referralReferrer) {
+        setError("Enter the referrer's phone number and confirm they're in the system")
+        return
+      }
+      if (selectedClient?.id) {
+        setError('Referral discount only applies to new customers')
+        return
+      }
+      if (newClient.phone.trim() && allClients.some(c => c.phone === newClient.phone.trim())) {
+        setError('This phone number is already registered — not a new customer')
+        return
+      }
     }
 
     let clientId   = selectedClient?.id   ?? null
@@ -345,9 +370,12 @@ export default function SlipForm() {
       tax_amount:        taxAmt,
       surcharge_amount:  surchargeAmt,
       total,
-      notes:             notes || null,
-      line_items:        builtLines,
-      tips:              builtTips,
+      notes:                    notes || null,
+      referral_referrer_id:     isReferralMode && referralReferrer ? referralReferrer.id : null,
+      referral_credits_used:    referralCreditsToUse,
+      referral_discount_amount: referralDiscountAmt,
+      line_items:               builtLines,
+      tips:                     builtTips,
     }
 
     let savedId
@@ -358,6 +386,8 @@ export default function SlipForm() {
       const saved = await db.addSlip(slipData)
       savedId = saved.id
       if (clientId) await db.incrementVisit(clientId)
+      if (isReferralMode && referralReferrer?.id) await db.awardReferralCredit(referralReferrer.id)
+      if (referralCreditsToUse > 0 && clientId) await db.redeemReferralCredits(clientId, referralCreditsToUse)
     }
 
     navigate(isEdit ? `/slips/${savedId}` : '/slips')
@@ -377,9 +407,29 @@ export default function SlipForm() {
         <section className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Client</h2>
           {selectedClient ? (
-            <div className="flex items-center justify-between p-3 bg-pink-50 rounded-lg">
-              <p className="font-medium text-gray-900">{selectedClient.name}</p>
-              <button type="button" onClick={() => setSelectedClient(null)} className="text-xs text-pink-600 hover:underline">Change</button>
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between p-3 bg-pink-50 rounded-lg">
+                <div>
+                  <p className="font-medium text-gray-900">{selectedClient.name}</p>
+                  {(selectedClient.credits || 0) > 0 && (
+                    <p className="text-xs text-green-700 mt-0.5">{selectedClient.credits} referral credit{selectedClient.credits !== 1 ? 's' : ''} available</p>
+                  )}
+                </div>
+                <button type="button" onClick={() => { setSelectedClient(null); setReferralCreditsToUse(0) }} className="text-xs text-pink-600 hover:underline">Change</button>
+              </div>
+              {!isEdit && (selectedClient.credits || 0) > 0 && (
+                <div className="flex items-center gap-3 p-3 bg-green-50 rounded-lg border border-green-200">
+                  <span className="text-sm text-green-800 font-medium">Redeem credits</span>
+                  <div className="flex items-center gap-2 ml-auto">
+                    <button type="button" onClick={() => setReferralCreditsToUse(c => Math.max(0, c - 1))} className="w-7 h-7 rounded-full border border-green-300 text-green-700 hover:bg-green-100 flex items-center justify-center font-bold text-lg leading-none">−</button>
+                    <span className="w-6 text-center text-sm font-semibold text-green-800">{referralCreditsToUse}</span>
+                    <button type="button" onClick={() => setReferralCreditsToUse(c => Math.min(selectedClient.credits, 10, c + 1))} className="w-7 h-7 rounded-full border border-green-300 text-green-700 hover:bg-green-100 flex items-center justify-center font-bold text-lg leading-none">+</button>
+                  </div>
+                  {referralCreditsToUse > 0 && (
+                    <span className="text-sm text-green-700 font-semibold shrink-0">{referralCreditsToUse * 5}% off</span>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex flex-col gap-2">
@@ -398,7 +448,7 @@ export default function SlipForm() {
                         key={c.id}
                         type="button"
                         className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 flex justify-between"
-                        onClick={() => { setSelectedClient({ id: c.id, name: c.name }); setClientSearch('') }}
+                        onClick={() => { setSelectedClient({ id: c.id, name: c.name, credits: c.referral_credits || 0 }); setClientSearch('') }}
                       >
                         <span className="font-medium">{c.name}</span>
                         {c.phone && <span className="text-gray-400">{c.phone}</span>}
@@ -507,6 +557,29 @@ export default function SlipForm() {
               className="w-full mb-2"
             />
           )}
+          {isReferralMode && (
+            <div className="mt-2 mb-3 flex flex-col gap-1.5">
+              <label className="text-xs font-medium text-gray-600">Referrer's phone number</label>
+              <input
+                type="tel"
+                placeholder="e.g. 416-555-0101"
+                value={referralPhone}
+                onChange={e => {
+                  const phone = e.target.value
+                  setReferralPhone(phone)
+                  const found = allClients.find(c => c.phone === phone.trim())
+                  setReferralReferrer(found ? { id: found.id, name: found.name } : null)
+                }}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+              {referralPhone.trim() && referralReferrer && (
+                <p className="text-xs text-green-700">✓ Referred by: <span className="font-medium">{referralReferrer.name}</span></p>
+              )}
+              {referralPhone.trim() && !referralReferrer && (
+                <p className="text-xs text-red-600">Phone not found in client list</p>
+              )}
+            </div>
+          )}
           <div className="flex gap-2">
             <div className="flex rounded-lg overflow-hidden border border-gray-300 shrink-0">
               {[['fixed', '$'], ['percent', '%']].map(([m, label]) => (
@@ -545,6 +618,7 @@ export default function SlipForm() {
             {[
               ['Subtotal', fmt(subtotal), ''],
               discountAmt > 0 ? ['Discount', `-${fmt(discountAmt)}`, 'text-green-700'] : null,
+              referralDiscountAmt > 0 ? [`Referral (${referralCreditsToUse}×5%)`, `-${fmt(referralDiscountAmt)}`, 'text-green-700'] : null,
               [`Tax (${(taxRate * 100).toFixed(0)}%)`, fmt(taxAmt), ''],
               creditSurcharge > 0 ? ['Credit Card Fee', `+${fmt(creditSurcharge)}`, 'text-orange-600'] : null,
               cashDiscount    > 0 ? ['Cash Discount',   `-${fmt(cashDiscount)}`,    'text-green-700'] : null,
@@ -563,7 +637,7 @@ export default function SlipForm() {
               <div className="flex flex-col gap-1 border-t border-gray-100 pt-2 mt-1">
                 <div className="flex justify-between text-xs text-blue-700">
                   <span>Clover Terminal Before Tax</span>
-                  <span className="font-medium">{fmt(Math.max(subtotal - discountAmt, 0))}</span>
+                  <span className="font-medium">{fmt(Math.max(subtotal - totalDiscountAmt, 0))}</span>
                 </div>
                 {ifCashPct > 0 && (
                   <div className="flex justify-between text-xs text-green-700">

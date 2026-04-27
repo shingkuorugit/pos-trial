@@ -27,7 +27,7 @@ export default function SlipDetail() {
   async function handleVoid(e) {
     e.preventDefault()
     setVoiding(true)
-    await db.updateSlip(id, { is_voided: true, void_reason: voidReason.trim() || null })
+    await db.voidSlip(id, voidReason.trim() || null)
     setSlip(await db.getSlip(id))
     setVoidModal(false)
     setVoidReason('')
@@ -170,6 +170,20 @@ export default function SlipDetail() {
           <div className="bg-white rounded-xl border border-gray-200 p-5">
             <h2 className="font-semibold text-gray-800 mb-2">Notes</h2>
             <p className="text-sm text-gray-600">{slip.notes}</p>
+          </div>
+        )}
+
+        {(slip.referral_referrer_id || slip.referral_credits_used > 0) && (
+          <div className="bg-white rounded-xl border border-gray-200 p-5">
+            <h2 className="font-semibold text-gray-800 mb-2">Referral</h2>
+            <div className="flex flex-col gap-1 text-sm">
+              {slip.referral_referrer_id && (
+                <p className="text-gray-600">Referral earned — referrer credited 1 point</p>
+              )}
+              {(slip.referral_credits_used || 0) > 0 && (
+                <p className="text-gray-600">{slip.referral_credits_used} credit{slip.referral_credits_used !== 1 ? 's' : ''} redeemed ({slip.referral_credits_used * 5}% off)</p>
+              )}
+            </div>
           </div>
         )}
 
