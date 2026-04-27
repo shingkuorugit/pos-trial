@@ -164,7 +164,7 @@ export default function SlipList() {
       }
 
       const expectedTotal = total + derivedCashTip + derivedCardTip
-      if (paySum > 0 && Math.abs(paySum - expectedTotal) > 0.02) {
+      if (paySum > 0 && Math.abs(paySum - expectedTotal) > 2.00) {
         errors.push(`Row ${rowNum}: payments total ${fmt(paySum)} but slip total is ${fmt(expectedTotal)} — check amounts`)
         continue
       }
