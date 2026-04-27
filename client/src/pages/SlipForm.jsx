@@ -46,8 +46,9 @@ export default function SlipForm() {
   const [lineItems,      setLineItems]      = useState([])
   const [tips,           setTips]           = useState({})
   const [customerTip,    setCustomerTip]    = useState({ amount: '', method: '' })
-  const [discountPresets, setDiscountPresets] = useState([])
-  const [discount,        setDiscount]        = useState({ amount: '', reason: '', mode: 'fixed' })
+  const [discountPresets,   setDiscountPresets]   = useState([])
+  const [discountPresetId,  setDiscountPresetId]  = useState('')
+  const [discount,          setDiscount]          = useState({ amount: '', reason: '', mode: 'fixed' })
   const [payment,        setPayment]        = useState({ cash: '', credit: '', debit: '', gift_card: '', etransfer: '' })
   const [giftCardNumber, setGiftCardNumber] = useState('')
   const [showGCModal,    setShowGCModal]    = useState(false)
@@ -549,15 +550,26 @@ export default function SlipForm() {
           <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Discount</h2>
           {discountPresets.length > 0 && (
             <SearchableSelect
-              value=""
+              value={discountPresetId}
               onChange={id => {
-                const preset = discountPresets.find(p => p.id === id)
-                if (preset) setDiscount({ mode: preset.mode, amount: String(preset.value), reason: preset.name })
+                if (id === '__clear__') {
+                  setDiscount({ mode: 'fixed', amount: '', reason: '' })
+                  setDiscountPresetId('')
+                } else {
+                  const preset = discountPresets.find(p => p.id === id)
+                  if (preset) {
+                    setDiscount({ mode: preset.mode, amount: String(preset.value), reason: preset.name })
+                    setDiscountPresetId(id)
+                  }
+                }
               }}
-              options={discountPresets.map(p => ({
-                id: p.id,
-                label: `${p.name} — ${p.mode === 'percent' ? `${parseFloat(p.value)}%` : `$${parseFloat(p.value).toFixed(2)}`} off`,
-              }))}
+              options={[
+                { id: '__clear__', label: 'No Discount' },
+                ...discountPresets.map(p => ({
+                  id: p.id,
+                  label: `${p.name} — ${p.mode === 'percent' ? `${parseFloat(p.value)}%` : `$${parseFloat(p.value).toFixed(2)}`} off`,
+                })),
+              ]}
               placeholder="Quick discount…"
               className="w-full mb-2"
             />

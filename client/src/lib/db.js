@@ -152,6 +152,37 @@ export const db = {
     await supabase.from('clients').update(data).eq('id', id)
   },
 
+  async getReferralData() {
+    const [
+      { data: creditClients },
+      { data: activitySlips },
+      { data: allReferralSlips },
+    ] = await Promise.all([
+      supabase.from('clients').select('id, name, referral_credits').gt('referral_credits', 0).order('referral_credits', { ascending: false }),
+      supabase.from('slips').select('id, date, client_name, referral_referrer_id, referral_credits_used, referral_discount_amount').or('referral_referrer_id.not.is.null,referral_credits_used.gt.0').eq('is_voided', false).order('date', { ascending: false }).limit(25),
+      supabase.from('slips').select('referral_discount_amount, referral_referrer_id').eq('is_voided', false).or('referral_referrer_id.not.is.null,referral_discount_amount.gt.0'),
+    ])
+
+    const referrerIds = [...new Set((activitySlips ?? []).filter(s => s.referral_referrer_id).map(s => s.referral_referrer_id))]
+    let referrerMap = {}
+    if (referrerIds.length > 0) {
+      const { data: referrers } = await supabase.from('clients').select('id, name').in('id', referrerIds)
+      referrers?.forEach(r => { referrerMap[r.id] = r.name })
+    }
+
+    const totalCredits  = (creditClients ?? []).reduce((s, c) => s + (c.referral_credits || 0), 0)
+    const totalReferrals = (allReferralSlips ?? []).filter(s => s.referral_referrer_id).length
+    const totalDiscounts = parseFloat(((allReferralSlips ?? []).reduce((s, sl) => s + (sl.referral_discount_amount || 0), 0)).toFixed(2))
+
+    return {
+      creditClients:  creditClients ?? [],
+      activity:       (activitySlips ?? []).map(s => ({ ...s, referrerName: referrerMap[s.referral_referrer_id] ?? null })),
+      totalCredits,
+      totalReferrals,
+      totalDiscounts,
+    }
+  },
+
   async awardReferralCredit(clientId) {
     const { data } = await supabase.from('clients').select('referral_credits').eq('id', clientId).maybeSingle()
     if (!data) return

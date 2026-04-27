@@ -16,6 +16,7 @@ import Techs from './pages/admin/Techs'
 import AdminSettings from './pages/admin/Settings'
 import StaffSettings from './pages/StaffSettings'
 import DailyCloseHistory from './pages/DailyCloseHistory'
+import Referrals from './pages/Referrals'
 import AdminGuard from './components/AdminGuard'
 
 function AppRoutes() {
@@ -40,6 +41,10 @@ function AppRoutes() {
                 <Route
                   path="/close-history"
                   element={<ProtectedRoute requiredRole="manager"><DailyCloseHistory /></ProtectedRoute>}
+                />
+                <Route
+                  path="/referrals"
+                  element={<ProtectedRoute requiredRole="manager"><Referrals /></ProtectedRoute>}
                 />
                 <Route
                   path="/payroll"
