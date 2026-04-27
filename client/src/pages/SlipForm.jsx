@@ -405,6 +405,20 @@ export default function SlipForm() {
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
 
+        {/* ── Date ── */}
+        {!isEdit && (
+          <section className="bg-white rounded-xl border border-gray-200 p-5">
+            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Date</h2>
+            <input
+              type="date"
+              value={slipDate}
+              max={TODAY}
+              onChange={e => setSlipDate(e.target.value)}
+              className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+            />
+          </section>
+        )}
+
         {/* ── Client ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Client</h2>
