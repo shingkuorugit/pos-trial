@@ -203,7 +203,7 @@ export default function RawSlipReport() {
           isFirstLine:      firstLine,
           slipDiscount:     firstLine ? (slip.discount_amount || 0) : null,
           paymentMethods:   firstLine ? paymentStr : '',
-          subtotal:         firstLine ? (slip.subtotal || 0) : null,
+          subtotal:         firstLine ? (slip.subtotal || 0) - (slip.discount_amount || 0) : null,
           tax:              firstLine ? (slip.tax_amount || 0) : null,
           total:            firstLine ? (slip.total || 0) : null,
         })
