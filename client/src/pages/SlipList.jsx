@@ -58,7 +58,7 @@ export default function SlipList() {
   }, [allSlips, isManager, user.id])
 
   const activeSlips    = slips.filter(s => !s.is_voided)
-  const totalRevenue   = activeSlips.reduce((sum, s) => sum + (s.subtotal || 0) - (s.discount_amount || 0), 0)
+  const totalRevenue   = activeSlips.reduce((sum, s) => sum + (s.subtotal || 0), 0)
 
   function openBatch() {
     const date = selectedDate
