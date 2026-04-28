@@ -47,6 +47,7 @@ module.exports = async function handler(req, res) {
     const { data, error: createErr } = await admin.auth.admin.createUser({
       email: email.trim(),
       password,
+      email_confirm: true,
     })
     if (createErr) return res.status(400).json({ error: createErr.message })
 
