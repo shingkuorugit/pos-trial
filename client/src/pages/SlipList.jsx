@@ -18,8 +18,10 @@ function addDays(dateStr, n) {
 
 export default function SlipList() {
   const { user, role } = useAuth()
-  const isManager = role === 'manager' || role === 'owner'
-  const TODAY = torontoToday()
+  const isOwner   = role === 'owner'
+  const isManager = role === 'manager' || isOwner
+  const TODAY   = torontoToday()
+  const minDate = isOwner ? null : addDays(TODAY, -14)
 
   const [selectedDate, setSelectedDate] = useState(TODAY)
   const [allSlips,     setAllSlips]     = useState([])
@@ -365,7 +367,9 @@ export default function SlipList() {
 
   function stepDate(delta) {
     const next = addDays(selectedDate, delta)
-    if (next <= TODAY) setSelectedDate(next)
+    if (next > TODAY) return
+    if (minDate && next < minDate) return
+    setSelectedDate(next)
   }
 
   return (
@@ -374,14 +378,25 @@ export default function SlipList() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Transactions</h1>
           <div className="flex items-center gap-0.5 mt-1.5">
-            <button onClick={() => stepDate(-1)} className="p-1 hover:bg-gray-100 rounded text-gray-500" title="Previous day">
+            <button
+              onClick={() => stepDate(-1)}
+              disabled={minDate ? selectedDate <= minDate : false}
+              className="p-1 hover:bg-gray-100 rounded text-gray-500 disabled:opacity-30 disabled:cursor-not-allowed"
+              title="Previous day"
+            >
               <ChevronLeft size={16} />
             </button>
             <input
               type="date"
               value={selectedDate}
               max={TODAY}
-              onChange={e => { if (e.target.value <= TODAY) setSelectedDate(e.target.value) }}
+              min={minDate || undefined}
+              onChange={e => {
+                const v = e.target.value
+                if (v > TODAY) return
+                if (minDate && v < minDate) return
+                setSelectedDate(v)
+              }}
               className="border border-gray-200 rounded-lg px-2.5 py-1 text-sm text-gray-700 font-medium focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white"
             />
             <button

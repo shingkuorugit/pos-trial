@@ -1,17 +1,28 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { db } from '../lib/db.js'
+import { useAuth } from '../context/AuthContext'
 import { fmt } from '../utils/calculations.js'
-import { BookOpen, ChevronRight } from 'lucide-react'
+import { BookOpen, ChevronRight, Activity } from 'lucide-react'
 
 export default function DailyCloseHistory() {
+  const { role } = useAuth()
+  const isOwner  = role === 'owner'
+
   const [closes,  setCloses]  = useState([])
+  const [editLog, setEditLog] = useState([])
   const [loading, setLoading] = useState(true)
   const navigate = useNavigate()
 
   useEffect(() => {
-    db.getAllCloses().then(data => { setCloses(data); setLoading(false) })
-  }, [])
+    const fetches = [db.getAllCloses()]
+    if (isOwner) fetches.push(db.getEditLog())
+    Promise.all(fetches).then(([closes, log]) => {
+      setCloses(closes)
+      if (log) setEditLog(log)
+      setLoading(false)
+    })
+  }, [isOwner])
 
   if (loading) return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
 
@@ -92,6 +103,53 @@ export default function DailyCloseHistory() {
             })}
           </div>
         </>
+      )}
+
+      {isOwner && (
+        <div className="mt-8">
+          <div className="flex items-center gap-2 mb-4">
+            <Activity size={18} className="text-pink-500" />
+            <h2 className="text-lg font-bold text-gray-900">Edit Activity</h2>
+            <span className="text-xs text-gray-400 ml-1">(last 100 edits)</span>
+          </div>
+
+          {editLog.length === 0 ? (
+            <div className="bg-white rounded-xl border border-gray-200 p-8 text-center">
+              <p className="text-sm text-gray-400">No transaction edits recorded yet.</p>
+            </div>
+          ) : (
+            <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+              {editLog.map(entry => {
+                const when = new Date(entry.changed_at)
+                const dateStr = when.toLocaleDateString('en-CA', { year: 'numeric', month: 'short', day: 'numeric' })
+                const timeStr = when.toLocaleTimeString('en-CA', { hour: '2-digit', minute: '2-digit' })
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    onClick={() => navigate(`/slips/${entry.slip_id}`)}
+                    className="w-full flex items-start gap-3 px-5 py-3.5 border-b border-gray-100 last:border-0 hover:bg-gray-50 text-left"
+                  >
+                    <div className="mt-0.5 w-2 h-2 rounded-full bg-pink-400 shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm text-gray-800">
+                        Changes have been made to a transaction on{' '}
+                        <span className="font-medium">{entry.slip_date}</span>
+                        {entry.client_name ? (
+                          <> (<span className="font-medium">{entry.client_name}</span>)</>
+                        ) : null}
+                      </p>
+                      <p className="text-xs text-gray-400 mt-0.5">
+                        {entry.changed_by_name} · {dateStr} at {timeStr}
+                      </p>
+                    </div>
+                    <ChevronRight size={14} className="shrink-0 text-gray-300 mt-1" />
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
       )}
     </div>
   )

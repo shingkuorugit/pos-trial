@@ -397,6 +397,25 @@ export const db = {
     await supabase.from('slips').delete().in('id', ids)
   },
 
+  async logSlipEdit({ slipId, slipDate, clientName, changedBy, changedByName }) {
+    await supabase.from('slip_edit_log').insert({
+      slip_id:         slipId,
+      slip_date:       slipDate,
+      client_name:     clientName || null,
+      changed_by:      changedBy,
+      changed_by_name: changedByName || null,
+    })
+  },
+
+  async getEditLog(limit = 100) {
+    const { data } = await supabase
+      .from('slip_edit_log')
+      .select('*')
+      .order('changed_at', { ascending: false })
+      .limit(limit)
+    return data ?? []
+  },
+
   async voidSlip(id, reason) {
     const slip = await db.getSlip(id)
     if (!slip || slip.is_voided) return

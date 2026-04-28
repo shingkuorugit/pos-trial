@@ -9,19 +9,27 @@ export default function SlipDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { role } = useAuth()
-  const isManager = role === 'manager' || role === 'owner'
+  const isOwner   = role === 'owner'
+  const isManager = role === 'manager' || isOwner
 
   const [slip,       setSlip]       = useState(null)
+  const [isClosed,   setIsClosed]   = useState(false)
   const [loading,    setLoading]    = useState(true)
   const [voidModal,  setVoidModal]  = useState(false)
   const [voidReason, setVoidReason] = useState('')
   const [voiding,    setVoiding]    = useState(false)
 
   useEffect(() => {
-    db.getSlip(id).then(data => {
+    async function load() {
+      const data = await db.getSlip(id)
       setSlip(data)
+      if (data?.date) {
+        const closeRecord = await db.getClose(data.date)
+        setIsClosed(!!closeRecord)
+      }
       setLoading(false)
-    })
+    }
+    load()
   }, [id])
 
   async function handleVoid(e) {
@@ -74,12 +82,16 @@ export default function SlipDetail() {
         </div>
         {!slip.is_voided && isManager && (
           <div className="flex gap-2 shrink-0">
-            <Link
-              to={`/slips/${id}/edit`}
-              className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-1.5 rounded-lg text-sm hover:bg-gray-50"
-            >
-              <Edit2 size={14} /> Edit
-            </Link>
+            {(isOwner || !isClosed) ? (
+              <Link
+                to={`/slips/${id}/edit`}
+                className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-1.5 rounded-lg text-sm hover:bg-gray-50"
+              >
+                <Edit2 size={14} /> Edit
+              </Link>
+            ) : (
+              <span className="text-xs text-gray-400 self-center">Day closed</span>
+            )}
             <button
               onClick={() => setVoidModal(true)}
               className="flex items-center gap-1.5 border border-red-300 text-red-700 px-3 py-1.5 rounded-lg text-sm hover:bg-red-50"

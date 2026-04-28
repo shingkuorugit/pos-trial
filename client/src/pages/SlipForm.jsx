@@ -383,6 +383,13 @@ export default function SlipForm() {
     let savedId
     if (isEdit) {
       await db.updateSlip(id, slipData)
+      await db.logSlipEdit({
+        slipId:         id,
+        slipDate:       slipData.date,
+        clientName:     clientName,
+        changedBy:      user.id,
+        changedByName:  user.email,
+      })
       savedId = id
     } else {
       const saved = await db.addSlip(slipData)
