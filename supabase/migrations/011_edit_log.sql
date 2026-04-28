@@ -4,7 +4,7 @@ create table slip_edit_log (
   slip_id         uuid not null references slips(id) on delete cascade,
   slip_date       date not null,
   client_name     text,
-  changed_by      uuid references auth.users(id),
+  changed_by      uuid references auth.users(id) on delete set null,
   changed_by_name text,
   changed_at      timestamptz not null default now()
 );
