@@ -46,7 +46,7 @@ export default function Login() {
     })
     if (otpErr) {
       pendingOtp.current = false
-      setError('Could not send verification code. Try again.')
+      setError(otpErr.message)
       setBusy(false)
       return
     }
