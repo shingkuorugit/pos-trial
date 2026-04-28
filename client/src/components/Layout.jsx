@@ -25,7 +25,7 @@ export default function Layout({ children }) {
     ...(isManager ? [{ to: '/clients', label: 'Clients', icon: Users }] : []),
     ...(isOwner  ? [{ to: '/staff-settings', label: 'Staff', icon: UserCog }] : []),
     ...(isManager ? [{ to: '/close-history', label: 'History', icon: History }] : []),
-    ...(isManager ? [{ to: '/referrals',     label: 'Referrals', icon: Gift }] : []),
+    { to: '/referrals', label: 'Referrals', icon: Gift },
     ...(isManager ? [{ to: '/admin/settings', label: 'Admin', icon: Settings }] : []),
   ]
 
