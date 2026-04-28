@@ -284,7 +284,7 @@ export default function SlipForm() {
       setError(`Tip breakdown ${fmt(perTechTipSum)} must equal the customer tip total ${fmt(customerTipTotal)}`)
       return
     }
-    if (Math.abs(remaining) > 0.03) {
+    if (Math.abs(remaining) > 2.00) {
       setError(`Payment is ${remaining > 0 ? fmt(remaining) + ' short' : fmt(Math.abs(remaining)) + ' over'}`)
       return
     }
@@ -744,9 +744,9 @@ export default function SlipForm() {
             </div>
           </div>
           <div className={`flex justify-between text-sm font-semibold p-3 rounded-lg ${
-            remaining === 0 ? 'bg-green-50 text-green-700' :
-            remaining < 0  ? 'bg-green-50 text-green-700' :
-                             'bg-red-50 text-red-700'
+            remaining <= 0          ? 'bg-green-50 text-green-700' :
+            remaining <= 2.00       ? 'bg-yellow-50 text-yellow-700' :
+                                      'bg-red-50 text-red-700'
           }`}>
             <span>{remaining < 0 ? 'Change' : 'Remaining'}</span>
             <span>{remaining < 0 ? fmt(Math.abs(remaining)) : fmt(remaining)}</span>
