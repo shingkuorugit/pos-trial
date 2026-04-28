@@ -485,6 +485,17 @@ export default function StaffSettings() {
                         {pwSaving ? 'Saving…' : 'Update Password'}
                       </button>
                     </div>
+                    {!isSelf && (
+                      <div className="border-t border-pink-200 mt-4 pt-4">
+                        <button
+                          type="button"
+                          onClick={() => { closePwForm(); handleDeleteLogin(u.id, u.name) }}
+                          className="w-full flex items-center justify-center gap-2 text-sm text-red-600 hover:text-red-700 hover:bg-red-50 border border-red-200 rounded-lg py-2"
+                        >
+                          <Trash2 size={14} /> Remove Login
+                        </button>
+                      </div>
+                    )}
                   </form>
                 )}
               </div>
