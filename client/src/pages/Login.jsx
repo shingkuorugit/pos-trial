@@ -78,10 +78,10 @@ export default function Login() {
   }
 
   function handleOtpChange(e) {
-    const val = e.target.value.replace(/\D/g, '').slice(0, 6)
+    const val = e.target.value.replace(/\D/g, '').slice(0, 8)
     setOtpCode(val)
     setError('')
-    if (val.length === 6) {
+    if (val.length === 8) {
       setTimeout(() => document.getElementById('otp-login-btn')?.click(), 0)
     }
   }
@@ -139,11 +139,11 @@ export default function Login() {
                   <input
                     type="text"
                     inputMode="numeric"
-                    maxLength={6}
+                    maxLength={8}
                     autoFocus
                     value={otpCode}
                     onChange={handleOtpChange}
-                    placeholder="000000"
+                    placeholder="00000000"
                     className="w-full border border-gray-300 rounded-lg px-3 py-3 text-center text-2xl font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-pink-500"
                   />
                 </div>
@@ -151,7 +151,7 @@ export default function Login() {
                 <button
                   id="otp-login-btn"
                   type="submit"
-                  disabled={otpCode.length !== 6 || busy}
+                  disabled={otpCode.length !== 8 || busy}
                   className="bg-pink-600 text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-pink-700 transition-colors disabled:opacity-60"
                 >
                   {busy ? 'Verifying…' : 'Sign In'}

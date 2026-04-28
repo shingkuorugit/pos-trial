@@ -68,7 +68,7 @@ export default function Layout({ children }) {
   }
 
   async function verifyOtp() {
-    if (otpCode.length !== 6) return
+    if (otpCode.length !== 8) return
     setOtpVerifying(true)
     setOtpError('')
     const { error } = await supabase.auth.verifyOtp({
@@ -91,10 +91,10 @@ export default function Layout({ children }) {
   }
 
   function handleCodeChange(e) {
-    const val = e.target.value.replace(/\D/g, '').slice(0, 6)
+    const val = e.target.value.replace(/\D/g, '').slice(0, 8)
     setOtpCode(val)
     setOtpError('')
-    if (val.length === 6) {
+    if (val.length === 8) {
       // auto-submit when all 6 digits entered
       setTimeout(() => {
         setOtpCode(val)
@@ -240,17 +240,17 @@ export default function Layout({ children }) {
                   ref={codeRef}
                   type="text"
                   inputMode="numeric"
-                  maxLength={6}
+                  maxLength={8}
                   value={otpCode}
                   onChange={handleCodeChange}
-                  placeholder="000000"
+                  placeholder="00000000"
                   className="w-full border-2 border-gray-200 rounded-xl px-4 py-3 text-center text-2xl font-bold tracking-widest focus:outline-none focus:border-pink-500"
                 />
                 {otpError && <p className="text-xs text-red-600 text-center">{otpError}</p>}
                 <button
                   id="otp-verify-btn"
                   onClick={verifyOtp}
-                  disabled={otpCode.length !== 6 || otpVerifying}
+                  disabled={otpCode.length !== 8 || otpVerifying}
                   className="w-full bg-pink-600 text-white rounded-xl py-3 text-sm font-semibold hover:bg-pink-700 disabled:opacity-50"
                 >
                   {otpVerifying ? 'Verifying…' : 'Unlock'}
