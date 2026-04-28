@@ -3,6 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase.js'
 
+async function getUserRole(userId) {
+  const { data } = await supabase.from('user_profiles').select('role').eq('id', userId).maybeSingle()
+  return data?.role ?? 'tech'
+}
+
 export default function Login() {
   const { user, loading } = useAuth()
   const navigate = useNavigate()
@@ -28,7 +33,7 @@ export default function Login() {
     pendingOtp.current = true
 
     // Verify password is correct
-    const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password })
+    const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({ email, password })
     if (signInErr) {
       pendingOtp.current = false
       setError('Invalid email or password')
@@ -36,10 +41,18 @@ export default function Login() {
       return
     }
 
+    // Owners skip OTP and log straight in
+    const role = await getUserRole(signInData.user.id)
+    if (role === 'owner') {
+      pendingOtp.current = false
+      setBusy(false)
+      return
+    }
+
     // Sign out immediately — real session created after OTP
     await supabase.auth.signOut()
 
-    // Send 6-digit code to the company email
+    // Send code to the company email
     const { error: otpErr } = await supabase.auth.signInWithOtp({
       email,
       options: { shouldCreateUser: false },
