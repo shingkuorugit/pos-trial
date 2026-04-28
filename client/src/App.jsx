@@ -44,7 +44,7 @@ function AppRoutes() {
                 />
                 <Route
                   path="/referrals"
-                  element={<ProtectedRoute requiredRole="manager"><Referrals /></ProtectedRoute>}
+                  element={<ProtectedRoute><Referrals /></ProtectedRoute>}
                 />
                 <Route
                   path="/payroll"
