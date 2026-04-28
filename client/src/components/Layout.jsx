@@ -1,10 +1,13 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { supabase } from '../lib/supabase.js'
 import {
   ClipboardList, Plus, BarChart2, Users, Settings,
-  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift
+  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift, Lock
 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+
+const INACTIVITY_MS = 60 * 60 * 1000 // 1 hour
 
 export default function Layout({ children }) {
   const { user, role, signOut } = useAuth()
@@ -15,6 +18,92 @@ export default function Layout({ children }) {
   const isOwner = role === 'owner'
   const isManager = role === 'manager' || isOwner
 
+  // ── Inactivity lock ────────────────────────────────────────────────────────
+  const [locked,       setLocked]       = useState(false)
+  const [otpSent,      setOtpSent]      = useState(false)
+  const [otpCode,      setOtpCode]      = useState('')
+  const [otpSending,   setOtpSending]   = useState(false)
+  const [otpVerifying, setOtpVerifying] = useState(false)
+  const [otpError,     setOtpError]     = useState('')
+  const timerRef  = useRef(null)
+  const codeRef   = useRef(null)
+
+  const lock = useCallback(() => {
+    setLocked(true)
+    setOtpSent(false)
+    setOtpCode('')
+    setOtpError('')
+  }, [])
+
+  const resetTimer = useCallback(() => {
+    clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(lock, INACTIVITY_MS)
+  }, [lock])
+
+  useEffect(() => {
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll']
+    events.forEach(e => window.addEventListener(e, resetTimer, { passive: true }))
+    resetTimer()
+    return () => {
+      events.forEach(e => window.removeEventListener(e, resetTimer))
+      clearTimeout(timerRef.current)
+    }
+  }, [resetTimer])
+
+  // Auto-focus the code input when the OTP screen appears
+  useEffect(() => {
+    if (otpSent) codeRef.current?.focus()
+  }, [otpSent])
+
+  async function sendOtp() {
+    setOtpSending(true)
+    setOtpError('')
+    const { error } = await supabase.auth.signInWithOtp({
+      email: user.email,
+      options: { shouldCreateUser: false },
+    })
+    if (error) setOtpError('Could not send code. Try again.')
+    else setOtpSent(true)
+    setOtpSending(false)
+  }
+
+  async function verifyOtp() {
+    if (otpCode.length !== 6) return
+    setOtpVerifying(true)
+    setOtpError('')
+    const { error } = await supabase.auth.verifyOtp({
+      email: user.email,
+      token: otpCode,
+      type:  'email',
+    })
+    if (error) {
+      setOtpError('Invalid or expired code. Try again.')
+      setOtpCode('')
+      setOtpVerifying(false)
+      codeRef.current?.focus()
+      return
+    }
+    setLocked(false)
+    setOtpCode('')
+    setOtpSent(false)
+    resetTimer()
+    setOtpVerifying(false)
+  }
+
+  function handleCodeChange(e) {
+    const val = e.target.value.replace(/\D/g, '').slice(0, 6)
+    setOtpCode(val)
+    setOtpError('')
+    if (val.length === 6) {
+      // auto-submit when all 6 digits entered
+      setTimeout(() => {
+        setOtpCode(val)
+        document.getElementById('otp-verify-btn')?.click()
+      }, 0)
+    }
+  }
+
+  // ── Nav ────────────────────────────────────────────────────────────────────
   const navItems = [
     { to: '/slips/new', label: 'New Entry', icon: Plus },
     { to: '/slips', label: 'Transactions', icon: ClipboardList },
@@ -106,6 +195,83 @@ export default function Layout({ children }) {
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
         {children}
       </main>
+
+      {/* ── Lock screen overlay ──────────────────────────────────────────────── */}
+      {locked && (
+        <div className="fixed inset-0 z-50 bg-gray-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-sm p-8 shadow-2xl">
+            <div className="flex flex-col items-center mb-6">
+              <div className="w-14 h-14 rounded-full bg-pink-100 flex items-center justify-center mb-4">
+                <Lock size={26} className="text-pink-600" />
+              </div>
+              <h2 className="text-xl font-bold text-gray-900">Session locked</h2>
+              <p className="text-sm text-gray-500 mt-1 text-center">
+                Locked after 1 hour of inactivity
+              </p>
+              <p className="text-xs text-gray-400 mt-2 font-medium">{user?.email}</p>
+            </div>
+
+            {!otpSent ? (
+              <div className="flex flex-col gap-3">
+                <p className="text-sm text-gray-600 text-center">
+                  Send a 6-digit code to the company email to unlock.
+                </p>
+                <button
+                  onClick={sendOtp}
+                  disabled={otpSending}
+                  className="w-full bg-pink-600 text-white rounded-xl py-3 text-sm font-semibold hover:bg-pink-700 disabled:opacity-50"
+                >
+                  {otpSending ? 'Sending…' : 'Send Code'}
+                </button>
+                {otpError && <p className="text-xs text-red-600 text-center">{otpError}</p>}
+                <button
+                  onClick={handleSignOut}
+                  className="w-full text-xs text-gray-400 hover:text-gray-600 py-1"
+                >
+                  Sign out instead
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
+                <p className="text-sm text-gray-600 text-center">
+                  Check the company email and enter the 6-digit code below.
+                </p>
+                <input
+                  ref={codeRef}
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={handleCodeChange}
+                  placeholder="000000"
+                  className="w-full border-2 border-gray-200 rounded-xl px-4 py-3 text-center text-2xl font-bold tracking-widest focus:outline-none focus:border-pink-500"
+                />
+                {otpError && <p className="text-xs text-red-600 text-center">{otpError}</p>}
+                <button
+                  id="otp-verify-btn"
+                  onClick={verifyOtp}
+                  disabled={otpCode.length !== 6 || otpVerifying}
+                  className="w-full bg-pink-600 text-white rounded-xl py-3 text-sm font-semibold hover:bg-pink-700 disabled:opacity-50"
+                >
+                  {otpVerifying ? 'Verifying…' : 'Unlock'}
+                </button>
+                <button
+                  onClick={() => { setOtpSent(false); setOtpCode(''); setOtpError('') }}
+                  className="w-full text-xs text-gray-400 hover:text-gray-600 py-1"
+                >
+                  Resend code
+                </button>
+                <button
+                  onClick={handleSignOut}
+                  className="w-full text-xs text-gray-400 hover:text-gray-600 py-1"
+                >
+                  Sign out instead
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
