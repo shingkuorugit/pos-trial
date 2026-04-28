@@ -88,7 +88,9 @@ module.exports = async function handler(req, res) {
 
     await admin.from('nail_techs').update({ user_id: null }).eq('user_id', userId)
     await admin.from('user_profiles').delete().eq('id', userId)
-    await admin.auth.admin.deleteUser(userId)
+
+    const { error: deleteErr } = await admin.auth.admin.deleteUser(userId)
+    if (deleteErr) return res.status(500).json({ error: `Could not delete auth user: ${deleteErr.message}` })
 
     return res.status(200).json({ ok: true })
   }
