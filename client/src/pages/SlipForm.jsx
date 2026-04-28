@@ -680,16 +680,16 @@ export default function SlipForm() {
             </div>
             {subtotal > 0 && (
               <div className="flex flex-col gap-1 border-t border-gray-100 pt-2 mt-1">
-                <div className="flex justify-between text-xs text-blue-700">
-                  <span>Clover Terminal Before Tax</span>
-                  <span className="font-medium">{fmt(Math.max(subtotal - totalDiscountAmt, 0))}</span>
-                </div>
                 {ifCashPct > 0 && (
-                  <div className="flex justify-between text-xs text-green-700">
+                  <div className="flex justify-between text-base font-bold text-green-700">
                     <span>If paying cash ({ifCashPct}% discount)</span>
-                    <span className="font-medium">{fmt(ifCashTotal)}</span>
+                    <span>{fmt(ifCashTotal)}</span>
                   </div>
                 )}
+                <div className="flex justify-between text-base font-bold text-blue-700">
+                  <span>If Paying by Debit/Credit enter Before Tax Amount on Clover</span>
+                  <span>{fmt(Math.max(subtotal - totalDiscountAmt, 0))}</span>
+                </div>
               </div>
             )}
           </div>
