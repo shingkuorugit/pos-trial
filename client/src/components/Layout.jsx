@@ -108,14 +108,14 @@ export default function Layout({ children }) {
     { to: '/slips/new', label: 'New Entry', icon: Plus },
     { to: '/slips', label: 'Transactions', icon: ClipboardList },
     { to: '/daily-close', label: 'Daily Close', icon: BookOpen },
-    ...(isManager ? [{ to: '/payroll', label: 'Payroll', icon: DollarSign }] : []),
+    ...(isOwner   ? [{ to: '/payroll', label: 'Payroll', icon: DollarSign }] : []),
     ...(isManager ? [{ to: '/reports', label: 'Reports', icon: BarChart2 }] : []),
-    ...(isManager ? [{ to: '/raw-report', label: 'Slip Report', icon: FileSpreadsheet }] : []),
-    ...(isManager ? [{ to: '/clients', label: 'Clients', icon: Users }] : []),
-    ...(isOwner  ? [{ to: '/staff-settings', label: 'Staff', icon: UserCog }] : []),
+    ...(isOwner   ? [{ to: '/raw-report', label: 'Slip Report', icon: FileSpreadsheet }] : []),
+    ...(isOwner   ? [{ to: '/clients', label: 'Clients', icon: Users }] : []),
+    ...(isOwner   ? [{ to: '/staff-settings', label: 'Staff', icon: UserCog }] : []),
     ...(isManager ? [{ to: '/close-history', label: 'History', icon: History }] : []),
     { to: '/referrals', label: 'Referrals', icon: Gift },
-    ...(isManager ? [{ to: '/admin/settings', label: 'Admin', icon: Settings }] : []),
+    ...(isOwner   ? [{ to: '/admin/settings', label: 'Admin', icon: Settings }] : []),
   ]
 
   async function handleSignOut() {

@@ -48,7 +48,7 @@ function AppRoutes() {
                 />
                 <Route
                   path="/payroll"
-                  element={<ProtectedRoute requiredRole="manager"><Payroll /></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="owner"><Payroll /></ProtectedRoute>}
                 />
                 <Route
                   path="/reports"
@@ -56,23 +56,23 @@ function AppRoutes() {
                 />
                 <Route
                   path="/clients"
-                  element={<ProtectedRoute requiredRole="manager"><Clients /></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="owner"><Clients /></ProtectedRoute>}
                 />
                 <Route
                   path="/raw-report"
-                  element={<ProtectedRoute requiredRole="manager"><RawSlipReport /></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="owner"><RawSlipReport /></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/services"
-                  element={<ProtectedRoute requiredRole="manager"><AdminGuard><Services /></AdminGuard></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><Services /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/techs"
-                  element={<ProtectedRoute requiredRole="manager"><AdminGuard><Techs /></AdminGuard></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><Techs /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/settings"
-                  element={<ProtectedRoute requiredRole="manager"><AdminGuard><AdminSettings /></AdminGuard></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><AdminSettings /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/staff-settings"
