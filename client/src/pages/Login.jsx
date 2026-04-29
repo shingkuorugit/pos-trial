@@ -46,6 +46,7 @@ export default function Login() {
     if (role === 'owner') {
       pendingOtp.current = false
       setBusy(false)
+      navigate('/slips', { replace: true })
       return
     }
 
