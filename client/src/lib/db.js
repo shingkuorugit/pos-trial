@@ -152,6 +152,55 @@ export const db = {
     await supabase.from('clients').update(data).eq('id', id)
   },
 
+  async getSlipCountByClient(clientId) {
+    const { count } = await supabase
+      .from('slips')
+      .select('id', { count: 'exact', head: true })
+      .eq('client_id', clientId)
+      .eq('is_voided', false)
+    return count ?? 0
+  },
+
+  async mergeClients(keepId, dropId, { name, phone, email, notes }) {
+    const [{ data: keeper }, { data: dropper }] = await Promise.all([
+      supabase.from('clients').select('*').eq('id', keepId).single(),
+      supabase.from('clients').select('*').eq('id', dropId).single(),
+    ])
+    if (!keeper || !dropper) throw new Error('Client not found')
+
+    // Re-point all slips from the duplicate to the keeper
+    await supabase.from('slips')
+      .update({ client_id: keepId, client_name: name })
+      .eq('client_id', dropId)
+
+    // Re-point any referral references
+    await supabase.from('slips')
+      .update({ referral_referrer_id: keepId })
+      .eq('referral_referrer_id', dropId)
+
+    // Merge visit dates: union, sorted newest-first, cap at 5
+    const allDates = [...new Set([
+      ...(keeper.visit_dates ?? []),
+      ...(dropper.visit_dates ?? []),
+    ])].sort().reverse().slice(0, 5)
+
+    const lastVisit = [keeper.last_visit_date, dropper.last_visit_date]
+      .filter(Boolean).sort().reverse()[0] ?? null
+
+    await supabase.from('clients').update({
+      name,
+      phone:            phone  || null,
+      email:            email  || null,
+      notes:            notes  || null,
+      visit_count:      (keeper.visit_count      || 0) + (dropper.visit_count      || 0),
+      visit_dates:      allDates,
+      last_visit_date:  lastVisit,
+      referral_credits: (keeper.referral_credits || 0) + (dropper.referral_credits || 0),
+    }).eq('id', keepId)
+
+    await supabase.from('clients').delete().eq('id', dropId)
+  },
+
   async getReferralData() {
     const [
       { data: creditClients },

@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { db } from '../lib/db.js'
-import { fmt, torontoToday, formatPhone } from '../utils/calculations.js'
-import { Search, UserPlus, X, ChevronDown, ChevronUp, Download, Upload } from 'lucide-react'
+import { fmt, torontoToday, formatPhone, phoneDigits } from '../utils/calculations.js'
+import { Search, UserPlus, X, ChevronDown, ChevronUp, Download, Upload, AlertCircle } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
 import * as XLSX from 'xlsx'
 
@@ -160,6 +160,142 @@ function ClientDetail({ client, onClose }) {
   )
 }
 
+function MergeModal({ clientA, clientB, onClose, onMerged }) {
+  const [keepId,    setKeepId]    = useState(clientA.id)
+  const [nameFrom,  setNameFrom]  = useState(clientA.id)
+  const [emailFrom, setEmailFrom] = useState(clientA.id)
+  const [notesFrom, setNotesFrom] = useState(clientA.id)
+  const [slipCounts, setSlipCounts] = useState(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    Promise.all([
+      db.getSlipCountByClient(clientA.id),
+      db.getSlipCountByClient(clientB.id),
+    ]).then(([a, b]) => setSlipCounts({ [clientA.id]: a, [clientB.id]: b }))
+  }, [clientA.id, clientB.id])
+
+  const keeper  = keepId === clientA.id ? clientA : clientB
+  const dropper = keepId === clientA.id ? clientB : clientA
+
+  const pick = (fromId, a, b) => fromId === clientA.id ? a : b
+  const mergedName  = pick(nameFrom,  clientA.name,  clientB.name)
+  const mergedEmail = pick(emailFrom, clientA.email, clientB.email)
+  const mergedNotes = pick(notesFrom, clientA.notes, clientB.notes)
+  const totalVisits   = (clientA.visit_count      || 0) + (clientB.visit_count      || 0)
+  const totalCredits  = (clientA.referral_credits || 0) + (clientB.referral_credits || 0)
+  const reassigned    = slipCounts ? (slipCounts[dropper.id] ?? 0) : '…'
+
+  async function handleConfirm() {
+    setSaving(true)
+    try {
+      await db.mergeClients(keeper.id, dropper.id, {
+        name:  mergedName,
+        phone: clientA.phone,
+        email: mergedEmail || null,
+        notes: mergedNotes || null,
+      })
+      onMerged()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function FieldRow({ label, valA, valB, fromId, setFromId }) {
+    const same = (valA || '') === (valB || '')
+    if (same) return (
+      <div className="flex items-center gap-3 text-sm py-2">
+        <span className="w-14 text-gray-400 shrink-0">{label}</span>
+        <span className="text-gray-700">{valA || <span className="text-gray-300 italic">empty</span>}</span>
+      </div>
+    )
+    return (
+      <div className="flex items-start gap-3 text-sm py-2">
+        <span className="w-14 text-gray-400 shrink-0 pt-1">{label}</span>
+        <div className="flex flex-col gap-1 flex-1">
+          {[clientA, clientB].map(c => {
+            const val = c.id === clientA.id ? valA : valB
+            const active = fromId === c.id
+            return (
+              <label key={c.id} className={`flex items-center gap-2 cursor-pointer rounded-lg px-2 py-1.5 ${active ? 'bg-pink-50' : 'hover:bg-gray-50'}`}>
+                <input type="radio" checked={active} onChange={() => setFromId(c.id)} className="accent-pink-600" />
+                <span className={active ? 'text-gray-900 font-medium' : 'text-gray-400'}>
+                  {val || <span className="italic">empty</span>}
+                </span>
+              </label>
+            )
+          })}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl w-full max-w-md flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
+
+        <div className="flex items-center justify-between p-5 pb-4 border-b border-gray-100 shrink-0">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900">Merge Duplicate Clients</h2>
+            <p className="text-xs text-gray-500 mt-0.5">Both share phone {formatPhone(clientA.phone)}</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 hover:bg-gray-100 rounded-lg"><X size={18} /></button>
+        </div>
+
+        <div className="overflow-y-auto p-5 flex flex-col gap-5">
+
+          {/* Which record's ID to keep */}
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Keep which Client ID?</p>
+            <div className="flex flex-col gap-2">
+              {[clientA, clientB].map(c => (
+                <label key={c.id} className={`flex items-center gap-3 cursor-pointer rounded-lg px-3 py-2.5 border ${keepId === c.id ? 'border-pink-300 bg-pink-50' : 'border-gray-200 hover:bg-gray-50'}`}>
+                  <input type="radio" checked={keepId === c.id} onChange={() => setKeepId(c.id)} className="accent-pink-600" />
+                  <div>
+                    <p className="text-sm font-medium text-gray-900">{c.name}</p>
+                    <p className="text-xs text-gray-400 font-mono">
+                      {formatClientId(c.client_id_number)} · {c.visit_count || 0} visits · {slipCounts ? slipCounts[c.id] : '…'} slips
+                    </p>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {/* Field-level choices */}
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Choose field values</p>
+            <div className="divide-y divide-gray-100">
+              <FieldRow label="Name"  valA={clientA.name}  valB={clientB.name}  fromId={nameFrom}  setFromId={setNameFrom} />
+              <FieldRow label="Email" valA={clientA.email} valB={clientB.email} fromId={emailFrom} setFromId={setEmailFrom} />
+              <FieldRow label="Notes" valA={clientA.notes} valB={clientB.notes} fromId={notesFrom} setFromId={setNotesFrom} />
+            </div>
+          </div>
+
+          {/* Merged result summary */}
+          <div className="bg-gray-50 rounded-xl px-4 py-3 text-sm flex flex-col gap-1.5">
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-0.5">Merged result</p>
+            <div className="flex justify-between"><span className="text-gray-500">Name</span><span className="font-medium text-gray-900">{mergedName}</span></div>
+            <div className="flex justify-between"><span className="text-gray-500">Phone</span><span className="text-gray-700">{formatPhone(clientA.phone)}</span></div>
+            {mergedEmail && <div className="flex justify-between"><span className="text-gray-500">Email</span><span className="text-gray-700">{mergedEmail}</span></div>}
+            <div className="flex justify-between"><span className="text-gray-500">Total visits</span><span className="text-gray-700">{totalVisits}</span></div>
+            {totalCredits > 0 && <div className="flex justify-between"><span className="text-gray-500">Referral credits</span><span className="font-medium text-green-700">{totalCredits}</span></div>}
+            <div className="flex justify-between"><span className="text-gray-500">Slips re-assigned</span><span className="text-gray-700">{reassigned}</span></div>
+          </div>
+        </div>
+
+        <div className="p-5 pt-3 border-t border-gray-100 flex gap-3 shrink-0">
+          <button onClick={onClose} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
+          <button onClick={handleConfirm} disabled={saving} className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700 disabled:opacity-50">
+            {saving ? 'Merging…' : 'Confirm Merge'}
+          </button>
+        </div>
+
+      </div>
+    </div>
+  )
+}
+
 export default function Clients() {
   const [clients,       setClients]       = useState([])
   const [loading,       setLoading]       = useState(true)
@@ -169,6 +305,8 @@ export default function Clients() {
   const [selected,      setSelected]      = useState(null)
   const [importStatus,  setImportStatus]  = useState(null)
   const [importLoading, setImportLoading] = useState(false)
+  const [showDupes,     setShowDupes]     = useState(false)
+  const [mergeTarget,   setMergeTarget]   = useState(null)
   const fileRef = useRef(null)
 
   useEffect(() => {
@@ -290,6 +428,22 @@ export default function Clients() {
     )
   }, [clients, search])
 
+  const dupeGroups = useMemo(() => {
+    const map = new Map()
+    clients.forEach(c => {
+      const key = phoneDigits(c.phone)
+      if (!key) return
+      if (!map.has(key)) map.set(key, [])
+      map.get(key).push(c)
+    })
+    return [...map.values()].filter(g => g.length >= 2)
+  }, [clients])
+
+  async function handleMerged() {
+    setMergeTarget(null)
+    await refresh()
+  }
+
   if (loading) {
     return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
   }
@@ -402,7 +556,7 @@ export default function Clients() {
         </form>
       )}
 
-      <div className="relative mb-4">
+      <div className="relative mb-3">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
         <input
           type="text"
@@ -413,43 +567,111 @@ export default function Clients() {
         />
       </div>
 
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        {filtered.length === 0 ? (
-          <p className="text-center py-12 text-gray-500">No clients found</p>
-        ) : (
-          filtered.map(client => {
-            const recentDates = (client.visit_dates ?? []).slice(0, 3)
-            return (
-              <button
-                key={client.id}
-                onClick={() => setSelected(client)}
-                className="w-full flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 text-left"
-              >
-                <div className="min-w-0">
-                  <p className="font-medium text-gray-900">{client.name}</p>
-                  <p className="text-xs text-gray-500 truncate">
-                    {[client.phone ? formatPhone(client.phone) : null, client.email].filter(Boolean).join(' · ') || 'No contact info'}
-                  </p>
-                  {client.client_id_number && (
-                    <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
-                  )}
-                </div>
-                <div className="text-right shrink-0 ml-4">
-                  <p className="text-sm font-medium text-gray-700">{client.visit_count || 0} visits</p>
-                  {recentDates[0] && (
-                    <p className="text-xs text-gray-400">Last: {formatDate(recentDates[0])}</p>
-                  )}
-                  {(client.referral_credits || 0) > 0 && (
-                    <p className="text-xs text-green-700 font-medium">{client.referral_credits} referral credit{client.referral_credits !== 1 ? 's' : ''}</p>
-                  )}
-                </div>
-              </button>
-            )
-          })
-        )}
-      </div>
+      {dupeGroups.length > 0 && (
+        <button
+          onClick={() => setShowDupes(d => !d)}
+          className={`mb-4 flex items-center gap-2 text-sm px-3 py-2 rounded-lg border transition-colors ${
+            showDupes
+              ? 'bg-orange-50 border-orange-300 text-orange-700'
+              : 'border-gray-200 text-gray-500 hover:bg-gray-50'
+          }`}
+        >
+          <AlertCircle size={15} />
+          {dupeGroups.length} duplicate phone group{dupeGroups.length > 1 ? 's' : ''} — {showDupes ? 'Back to list' : 'Review'}
+        </button>
+      )}
+
+      {showDupes ? (
+        <div className="flex flex-col gap-4">
+          {dupeGroups.map((group, gi) => (
+            <div key={gi} className="bg-white rounded-xl border border-orange-200 overflow-hidden">
+              <div className="px-4 py-2.5 bg-orange-50 border-b border-orange-100 flex items-center gap-2">
+                <AlertCircle size={14} className="text-orange-500 shrink-0" />
+                <span className="text-sm font-medium text-orange-800">
+                  {formatPhone(group[0].phone)} — {group.length} records with this number
+                </span>
+              </div>
+              {group.map((client, ci) => {
+                const recentDates = (client.visit_dates ?? []).slice(0, 1)
+                return (
+                  <div key={client.id} className="flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0">
+                    <div className="min-w-0">
+                      <p className="font-medium text-gray-900">{client.name}</p>
+                      <p className="text-xs text-gray-500 truncate">
+                        {[client.email].filter(Boolean).join('') || 'No email'}
+                      </p>
+                      {client.client_id_number && (
+                        <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0 ml-4">
+                      <div className="text-right">
+                        <p className="text-sm font-medium text-gray-700">{client.visit_count || 0} visits</p>
+                        {recentDates[0] && <p className="text-xs text-gray-400">Last: {formatDate(recentDates[0])}</p>}
+                      </div>
+                      {ci > 0 && (
+                        <button
+                          onClick={() => setMergeTarget({ a: group[0], b: client })}
+                          className="text-xs font-medium text-orange-600 border border-orange-300 rounded-lg px-3 py-1.5 hover:bg-orange-50"
+                        >
+                          Merge
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+          {filtered.length === 0 ? (
+            <p className="text-center py-12 text-gray-500">No clients found</p>
+          ) : (
+            filtered.map(client => {
+              const recentDates = (client.visit_dates ?? []).slice(0, 3)
+              return (
+                <button
+                  key={client.id}
+                  onClick={() => setSelected(client)}
+                  className="w-full flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 text-left"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium text-gray-900">{client.name}</p>
+                    <p className="text-xs text-gray-500 truncate">
+                      {[client.phone ? formatPhone(client.phone) : null, client.email].filter(Boolean).join(' · ') || 'No contact info'}
+                    </p>
+                    {client.client_id_number && (
+                      <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
+                    )}
+                  </div>
+                  <div className="text-right shrink-0 ml-4">
+                    <p className="text-sm font-medium text-gray-700">{client.visit_count || 0} visits</p>
+                    {recentDates[0] && (
+                      <p className="text-xs text-gray-400">Last: {formatDate(recentDates[0])}</p>
+                    )}
+                    {(client.referral_credits || 0) > 0 && (
+                      <p className="text-xs text-green-700 font-medium">{client.referral_credits} referral credit{client.referral_credits !== 1 ? 's' : ''}</p>
+                    )}
+                  </div>
+                </button>
+              )
+            })
+          )}
+        </div>
+      )}
 
       {selected && <ClientDetail client={selected} onClose={() => setSelected(null)} />}
+
+      {mergeTarget && (
+        <MergeModal
+          clientA={mergeTarget.a}
+          clientB={mergeTarget.b}
+          onClose={() => setMergeTarget(null)}
+          onMerged={handleMerged}
+        />
+      )}
     </div>
   )
 }
