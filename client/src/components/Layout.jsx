@@ -113,7 +113,7 @@ export default function Layout({ children }) {
     ...(isOwner   ? [{ to: '/raw-report', label: 'Slip Report', icon: FileSpreadsheet }] : []),
     ...(isOwner   ? [{ to: '/clients', label: 'Clients', icon: Users }] : []),
     ...(isOwner   ? [{ to: '/staff-settings', label: 'Staff', icon: UserCog }] : []),
-    ...(isManager ? [{ to: '/close-history', label: 'History', icon: History }] : []),
+    ...(isManager ? [{ to: '/close-history', label: 'Close History', icon: History }] : []),
     { to: '/referrals', label: 'Referrals', icon: Gift },
     ...(isOwner   ? [{ to: '/admin/settings', label: 'Admin', icon: Settings }] : []),
   ]
