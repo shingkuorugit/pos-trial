@@ -307,6 +307,8 @@ export default function Clients() {
   const [importLoading, setImportLoading] = useState(false)
   const [showDupes,     setShowDupes]     = useState(false)
   const [mergeTarget,   setMergeTarget]   = useState(null)
+  const [sortBy,        setSortBy]        = useState('name')
+  const [filterBy,      setFilterBy]      = useState(null)
   const fileRef = useRef(null)
 
   useEffect(() => {
@@ -420,13 +422,49 @@ export default function Clients() {
   }
 
   const filtered = useMemo(() => {
-    const base = [...clients].sort((a, b) => a.name.localeCompare(b.name))
-    if (!search.trim()) return base
-    const q = search.toLowerCase()
-    return base.filter(c =>
-      c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
-    )
-  }, [clients, search])
+    const cutoff = new Date(torontoToday())
+    cutoff.setDate(cutoff.getDate() - 90)
+    const cutoffStr = cutoff.toISOString().slice(0, 10)
+
+    let base = [...clients]
+
+    if (filterBy === 'hasCredits') {
+      base = base.filter(c => (c.referral_credits || 0) > 0)
+    } else if (filterBy === 'neverVisited') {
+      base = base.filter(c => !c.visit_count)
+    } else if (filterBy === 'inactive') {
+      base = base.filter(c => !c.last_visit_date || c.last_visit_date < cutoffStr)
+    }
+
+    if (search.trim()) {
+      const q = search.toLowerCase()
+      base = base.filter(c =>
+        c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
+      )
+    }
+
+    if (sortBy === 'visits') {
+      base.sort((a, b) => (b.visit_count || 0) - (a.visit_count || 0))
+    } else if (sortBy === 'lastVisit') {
+      base.sort((a, b) => {
+        if (!a.last_visit_date && !b.last_visit_date) return 0
+        if (!a.last_visit_date) return 1
+        if (!b.last_visit_date) return -1
+        return b.last_visit_date.localeCompare(a.last_visit_date)
+      })
+    } else if (sortBy === 'recentlyAdded') {
+      base.sort((a, b) => {
+        if (!a.created_at && !b.created_at) return 0
+        if (!a.created_at) return 1
+        if (!b.created_at) return -1
+        return b.created_at.localeCompare(a.created_at)
+      })
+    } else {
+      base.sort((a, b) => a.name.localeCompare(b.name))
+    }
+
+    return base
+  }, [clients, search, sortBy, filterBy])
 
   const dupeGroups = useMemo(() => {
     const map = new Map()
@@ -453,7 +491,9 @@ export default function Clients() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Clients</h1>
-          <p className="text-sm text-gray-500 mt-0.5">{clients.length} total</p>
+          <p className="text-sm text-gray-500 mt-0.5">
+            {(filterBy || search.trim()) ? `${filtered.length} of ${clients.length}` : clients.length} total
+          </p>
         </div>
         <div className="flex gap-2 flex-wrap justify-end">
           <button
@@ -565,6 +605,36 @@ export default function Clients() {
           onChange={e => setSearch(e.target.value)}
           className="w-full pl-9 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
         />
+      </div>
+
+      <div className="flex flex-wrap gap-2 mb-3">
+        <select
+          value={sortBy}
+          onChange={e => setSortBy(e.target.value)}
+          className="text-sm border border-gray-200 rounded-lg px-2.5 py-1.5 text-gray-600 bg-white focus:outline-none focus:ring-2 focus:ring-pink-500"
+        >
+          <option value="name">Name A–Z</option>
+          <option value="visits">Most Visits</option>
+          <option value="lastVisit">Last Visit</option>
+          <option value="recentlyAdded">Recently Added</option>
+        </select>
+        {[
+          ['hasCredits',   'Has referral credits'],
+          ['neverVisited', 'Never visited'],
+          ['inactive',     'Inactive 90+ days'],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setFilterBy(f => f === key ? null : key)}
+            className={`text-sm px-3 py-1.5 rounded-lg border transition-colors ${
+              filterBy === key
+                ? 'bg-pink-50 border-pink-300 text-pink-700'
+                : 'border-gray-200 text-gray-500 hover:bg-gray-50'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       {dupeGroups.length > 0 && (
