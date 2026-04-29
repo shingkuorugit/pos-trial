@@ -1,5 +1,10 @@
 import { createContext, useContext, useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase.js'
+import { db } from '../lib/db.js'
+
+// Layout.jsx sets isLockUnlock = true before verifyOtp() on the lock screen
+// so we don't double-log session unlocks as new logins.
+export const authFlags = { isLockUnlock: false }
 
 const AuthContext = createContext(null)
 
@@ -16,10 +21,10 @@ export function AuthProvider({ children }) {
       .maybeSingle()
     setProfile(data ?? null)
     setLoading(false)
+    return data
   }
 
   useEffect(() => {
-    // Get the current session on mount
     supabase.auth.getSession().then(({ data: { session } }) => {
       const u = session?.user ?? null
       setUser(u)
@@ -27,12 +32,25 @@ export function AuthProvider({ children }) {
       else    setLoading(false)
     })
 
-    // Keep in sync with auth state changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       const u = session?.user ?? null
       setUser(u)
-      if (u) loadProfile(u.id)
-      else { setProfile(null); setLoading(false) }
+      if (u) {
+        const prof = await loadProfile(u.id)
+        if (event === 'SIGNED_IN' && !authFlags.isLockUnlock && prof) {
+          db.logActivity({
+            userId:    u.id,
+            userName:  prof.name ?? u.email,
+            userEmail: u.email,
+            role:      prof.role ?? 'unknown',
+            action:    'login',
+          }).catch(() => {})
+        }
+        authFlags.isLockUnlock = false
+      } else {
+        setProfile(null)
+        setLoading(false)
+      }
     })
 
     return () => subscription.unsubscribe()
