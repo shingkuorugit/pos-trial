@@ -305,10 +305,11 @@ export default function Clients() {
   const [selected,      setSelected]      = useState(null)
   const [importStatus,  setImportStatus]  = useState(null)
   const [importLoading, setImportLoading] = useState(false)
-  const [showDupes,     setShowDupes]     = useState(false)
-  const [mergeTarget,   setMergeTarget]   = useState(null)
-  const [sortBy,        setSortBy]        = useState('name')
-  const [filterBy,      setFilterBy]      = useState(null)
+  const [showDupes,      setShowDupes]      = useState(false)
+  const [mergeTarget,    setMergeTarget]    = useState(null)
+  const [expandedGroups, setExpandedGroups] = useState(new Set())
+  const [sortBy,         setSortBy]         = useState('name')
+  const [filterBy,       setFilterBy]       = useState(null)
   const fileRef = useRef(null)
 
   useEffect(() => {
@@ -653,46 +654,73 @@ export default function Clients() {
 
       {showDupes ? (
         <div className="flex flex-col gap-4">
-          {dupeGroups.map((group, gi) => (
-            <div key={gi} className="bg-white rounded-xl border border-orange-200 overflow-hidden">
-              <div className="px-4 py-2.5 bg-orange-50 border-b border-orange-100 flex items-center gap-2">
-                <AlertCircle size={14} className="text-orange-500 shrink-0" />
-                <span className="text-sm font-medium text-orange-800">
-                  {formatPhone(group[0].phone)} — {group.length} records with this number
-                </span>
-              </div>
-              {group.map((client, ci) => {
-                const recentDates = (client.visit_dates ?? []).slice(0, 1)
-                return (
-                  <div key={client.id} className="flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0">
-                    <div className="min-w-0">
-                      <p className="font-medium text-gray-900">{client.name}</p>
-                      <p className="text-xs text-gray-500 truncate">
-                        {[client.email].filter(Boolean).join('') || 'No email'}
-                      </p>
-                      {client.client_id_number && (
-                        <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-3 shrink-0 ml-4">
-                      <div className="text-right">
-                        <p className="text-sm font-medium text-gray-700">{client.visit_count || 0} visits</p>
-                        {recentDates[0] && <p className="text-xs text-gray-400">Last: {formatDate(recentDates[0])}</p>}
-                      </div>
-                      {ci > 0 && (
-                        <button
-                          onClick={() => setMergeTarget({ a: group[0], b: client })}
-                          className="text-xs font-medium text-orange-600 border border-orange-300 rounded-lg px-3 py-1.5 hover:bg-orange-50"
-                        >
-                          Merge
-                        </button>
-                      )}
-                    </div>
+          {dupeGroups.map((group, gi) => {
+            const PREVIEW = 3
+            const isExpanded = expandedGroups.has(gi)
+            const visible = isExpanded ? group : group.slice(0, PREVIEW)
+            const hiddenCount = group.length - PREVIEW
+            const isLarge = group.length > 5
+
+            return (
+              <div key={gi} className="bg-white rounded-xl border border-orange-200 overflow-hidden">
+                <div className="px-4 py-2.5 bg-orange-50 border-b border-orange-100 flex flex-col gap-0.5">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle size={14} className="text-orange-500 shrink-0" />
+                    <span className="text-sm font-medium text-orange-800">
+                      {formatPhone(group[0].phone)} — {group.length} records with this number
+                    </span>
                   </div>
-                )
-              })}
-            </div>
-          ))}
+                  {isLarge && (
+                    <p className="text-xs text-orange-600 pl-5">
+                      Large group — likely a placeholder phone number from an import, not real duplicates.
+                    </p>
+                  )}
+                </div>
+                {visible.map((client, ci) => {
+                  const recentDates = (client.visit_dates ?? []).slice(0, 1)
+                  return (
+                    <div key={client.id} className="flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0">
+                      <div className="min-w-0">
+                        <p className="font-medium text-gray-900">{client.name}</p>
+                        <p className="text-xs text-gray-500 truncate">
+                          {[client.email].filter(Boolean).join('') || 'No email'}
+                        </p>
+                        {client.client_id_number && (
+                          <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0 ml-4">
+                        <div className="text-right">
+                          <p className="text-sm font-medium text-gray-700">{client.visit_count || 0} visits</p>
+                          {recentDates[0] && <p className="text-xs text-gray-400">Last: {formatDate(recentDates[0])}</p>}
+                        </div>
+                        {ci > 0 && (
+                          <button
+                            onClick={() => setMergeTarget({ a: group[0], b: client })}
+                            className="text-xs font-medium text-orange-600 border border-orange-300 rounded-lg px-3 py-1.5 hover:bg-orange-50"
+                          >
+                            Merge
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+                {hiddenCount > 0 && (
+                  <button
+                    onClick={() => setExpandedGroups(prev => {
+                      const next = new Set(prev)
+                      isExpanded ? next.delete(gi) : next.add(gi)
+                      return next
+                    })}
+                    className="w-full px-5 py-2.5 text-xs text-orange-600 hover:bg-orange-50 border-t border-orange-100 text-left"
+                  >
+                    {isExpanded ? 'Show less' : `Show ${hiddenCount} more record${hiddenCount > 1 ? 's' : ''}…`}
+                  </button>
+                )}
+              </div>
+            )
+          })}
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
