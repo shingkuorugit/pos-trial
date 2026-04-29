@@ -532,26 +532,6 @@ export const db = {
     return normalizePayrollRun(data)
   },
 
-  // ── Activity Log ──────────────────────────────────────────────────────────
-  async logActivity({ userId, userName, userEmail, role, action = 'login' }) {
-    await supabase.from('activity_log').insert({
-      user_id:    userId,
-      user_name:  userName,
-      user_email: userEmail,
-      role,
-      action,
-    })
-  },
-
-  async getActivityLog(limit = 300) {
-    const { data } = await supabase
-      .from('activity_log')
-      .select('*')
-      .order('logged_at', { ascending: false })
-      .limit(limit)
-    return data ?? []
-  },
-
   async generatePayroll(weekStart, weekEnd, generatedBy) {
     const slips = await db.getSlipsByRange(weekStart, weekEnd)
     const activeSlips = slips.filter(s => !s.is_voided)

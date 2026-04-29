@@ -18,7 +18,6 @@ import StaffSettings from './pages/StaffSettings'
 import DailyCloseHistory from './pages/DailyCloseHistory'
 import Referrals from './pages/Referrals'
 import AdminGuard from './components/AdminGuard'
-import ActivityFeed from './pages/ActivityFeed'
 
 function AppRoutes() {
   return (
@@ -78,10 +77,6 @@ function AppRoutes() {
                 <Route
                   path="/staff-settings"
                   element={<ProtectedRoute requiredRole="owner"><AdminGuard><StaffSettings /></AdminGuard></ProtectedRoute>}
-                />
-                <Route
-                  path="/activity"
-                  element={<ProtectedRoute requiredRole="owner"><ActivityFeed /></ProtectedRoute>}
                 />
               </Routes>
             </Layout>

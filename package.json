@@ -3,8 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "@supabase/supabase-js": "^2.39.0",
-    "nodemailer": "^6.9.16"
+    "@supabase/supabase-js": "^2.39.0"
   },
   "scripts": {
     "dev:client": "cd client && npm run dev",

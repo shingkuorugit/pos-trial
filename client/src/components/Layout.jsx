@@ -1,10 +1,9 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { authFlags } from '../context/AuthContext'
 import { supabase } from '../lib/supabase.js'
 import {
   ClipboardList, Plus, BarChart2, Users, Settings,
-  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift, Lock, Activity
+  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift, Lock
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 
@@ -72,7 +71,6 @@ export default function Layout({ children }) {
     if (otpCode.length !== 8) return
     setOtpVerifying(true)
     setOtpError('')
-    authFlags.isLockUnlock = true
     const { error } = await supabase.auth.verifyOtp({
       email: user.email,
       token: otpCode,
@@ -117,7 +115,6 @@ export default function Layout({ children }) {
     ...(isOwner   ? [{ to: '/clients', label: 'Clients', icon: Users }] : []),
     ...(isOwner   ? [{ to: '/staff-settings', label: 'Staff', icon: UserCog }] : []),
     { to: '/referrals', label: 'Referrals', icon: Gift },
-    ...(isOwner   ? [{ to: '/activity', label: 'Activity', icon: Activity }] : []),
     ...(isOwner   ? [{ to: '/admin/settings', label: 'Admin', icon: Settings }] : []),
   ]
 
