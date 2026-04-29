@@ -108,12 +108,12 @@ export default function Layout({ children }) {
     { to: '/slips/new', label: 'New Entry', icon: Plus },
     { to: '/slips', label: 'Transactions', icon: ClipboardList },
     { to: '/daily-close', label: 'Daily Close', icon: BookOpen },
+    ...(isManager ? [{ to: '/close-history', label: 'Close History', icon: History }] : []),
     ...(isOwner   ? [{ to: '/payroll', label: 'Payroll', icon: DollarSign }] : []),
     ...(isManager ? [{ to: '/reports', label: 'Reports', icon: BarChart2 }] : []),
     ...(isOwner   ? [{ to: '/raw-report', label: 'Slip Report', icon: FileSpreadsheet }] : []),
     ...(isOwner   ? [{ to: '/clients', label: 'Clients', icon: Users }] : []),
     ...(isOwner   ? [{ to: '/staff-settings', label: 'Staff', icon: UserCog }] : []),
-    ...(isManager ? [{ to: '/close-history', label: 'Close History', icon: History }] : []),
     { to: '/referrals', label: 'Referrals', icon: Gift },
     ...(isOwner   ? [{ to: '/admin/settings', label: 'Admin', icon: Settings }] : []),
   ]
