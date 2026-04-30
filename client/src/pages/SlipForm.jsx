@@ -56,8 +56,6 @@ export default function SlipForm() {
   const [notes,          setNotes]          = useState('')
   const [slipDate,       setSlipDate]       = useState(TODAY)
   const [error,            setError]            = useState('')
-  const [referralPhone,    setReferralPhone]    = useState('')
-  const [referralReferrer, setReferralReferrer] = useState(null)
   const [referralCreditsToUse, setReferralCreditsToUse] = useState(0)
 
   useEffect(() => {
@@ -236,9 +234,9 @@ export default function SlipForm() {
   const discountAmt    = discount.mode === 'percent'
     ? parseFloat((subtotal * (parseFloat(discount.amount) || 0) / 100).toFixed(2))
     : calcDiscount(discount.amount)
-  const isReferralMode = !isEdit && discount.reason.toLowerCase().includes('referral')
+  const loyaltyCreditValue = parseFloat(settings.loyalty_credit_value) || 0
   const referralDiscountAmt = referralCreditsToUse > 0
-    ? parseFloat((subtotal * Math.min(referralCreditsToUse, 10) * 0.05).toFixed(2))
+    ? parseFloat((referralCreditsToUse * loyaltyCreditValue).toFixed(2))
     : 0
   const totalDiscountAmt   = parseFloat((discountAmt + referralDiscountAmt).toFixed(2))
   const taxAmt         = calcTax(subtotal, totalDiscountAmt, taxRate)
@@ -287,21 +285,6 @@ export default function SlipForm() {
     if (Math.abs(remaining) > 2.00) {
       setError(`Payment is ${remaining > 0 ? fmt(remaining) + ' short' : fmt(Math.abs(remaining)) + ' over'}`)
       return
-    }
-
-    if (isReferralMode) {
-      if (!referralReferrer) {
-        setError("Enter the referrer's phone number and confirm they're in the system")
-        return
-      }
-      if (selectedClient?.id) {
-        setError('Referral discount only applies to new customers')
-        return
-      }
-      if (newClient.phone.trim() && allClients.some(c => phoneDigits(c.phone) === phoneDigits(newClient.phone))) {
-        setError('This phone number is already registered — not a new customer')
-        return
-      }
     }
 
     let clientId   = selectedClient?.id   ?? null
@@ -373,7 +356,6 @@ export default function SlipForm() {
       surcharge_amount:  surchargeAmt,
       total,
       notes:                    notes || null,
-      referral_referrer_id:     isReferralMode && referralReferrer ? referralReferrer.id : null,
       referral_credits_used:    referralCreditsToUse,
       referral_discount_amount: referralDiscountAmt,
       line_items:               builtLines,
@@ -395,7 +377,9 @@ export default function SlipForm() {
       const saved = await db.addSlip(slipData)
       savedId = saved.id
       if (clientId) await db.incrementVisit(clientId)
-      if (isReferralMode && referralReferrer?.id) await db.awardReferralCredit(referralReferrer.id)
+      const loyaltyThreshold = parseFloat(settings.loyalty_spend_threshold) || 0
+      const creditsEarned = loyaltyThreshold > 0 && clientId ? Math.floor(subtotal / loyaltyThreshold) : 0
+      if (creditsEarned > 0) await db.awardLoyaltyCredits(clientId, creditsEarned)
       if (referralCreditsToUse > 0 && clientId) await db.redeemReferralCredits(clientId, referralCreditsToUse)
     }
 
@@ -435,7 +419,7 @@ export default function SlipForm() {
                 <div>
                   <p className="font-medium text-gray-900">{selectedClient.name}</p>
                   {(selectedClient.credits || 0) > 0 && (
-                    <p className="text-xs text-green-700 mt-0.5">{selectedClient.credits} referral credit{selectedClient.credits !== 1 ? 's' : ''} available</p>
+                    <p className="text-xs text-green-700 mt-0.5">{selectedClient.credits} loyalty credit{selectedClient.credits !== 1 ? 's' : ''} available</p>
                   )}
                 </div>
                 <button type="button" onClick={() => { setSelectedClient(null); setReferralCreditsToUse(0) }} className="text-xs text-pink-600 hover:underline">Change</button>
@@ -446,10 +430,10 @@ export default function SlipForm() {
                   <div className="flex items-center gap-2 ml-auto">
                     <button type="button" onClick={() => setReferralCreditsToUse(c => Math.max(0, c - 1))} className="w-7 h-7 rounded-full border border-green-300 text-green-700 hover:bg-green-100 flex items-center justify-center font-bold text-lg leading-none">−</button>
                     <span className="w-6 text-center text-sm font-semibold text-green-800">{referralCreditsToUse}</span>
-                    <button type="button" onClick={() => setReferralCreditsToUse(c => Math.min(selectedClient.credits, 10, c + 1))} className="w-7 h-7 rounded-full border border-green-300 text-green-700 hover:bg-green-100 flex items-center justify-center font-bold text-lg leading-none">+</button>
+                    <button type="button" onClick={() => setReferralCreditsToUse(c => Math.min(selectedClient.credits, c + 1))} className="w-7 h-7 rounded-full border border-green-300 text-green-700 hover:bg-green-100 flex items-center justify-center font-bold text-lg leading-none">+</button>
                   </div>
                   {referralCreditsToUse > 0 && (
-                    <span className="text-sm text-green-700 font-semibold shrink-0">{referralCreditsToUse * 5}% off</span>
+                    <span className="text-sm text-green-700 font-semibold shrink-0">{fmt(referralCreditsToUse * loyaltyCreditValue)} off</span>
                   )}
                 </div>
               )}
@@ -595,43 +579,6 @@ export default function SlipForm() {
               className="w-full mb-2"
             />
           )}
-          {isReferralMode && (
-            <div className="mt-2 mb-3 flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-gray-600">Referrer's phone number</label>
-              <input
-                type="tel"
-                placeholder="1 416-555-0101"
-                value={referralPhone}
-                onChange={e => {
-                  const formatted = formatPhone(e.target.value)
-                  setReferralPhone(formatted)
-                  const d = formatted.replace(/\D/g, '')
-                  if (d.length >= 10) {
-                    const found = allClients.find(c => phoneDigits(c.phone) === phoneDigits(d))
-                    setReferralReferrer(found ? { id: found.id, name: found.name } : null)
-                  } else {
-                    setReferralReferrer(null)
-                  }
-                }}
-                onBlur={e => {
-                  const d = e.target.value.replace(/\D/g, '')
-                  if (d.length === 10) {
-                    const formatted = formatPhone('1' + d)
-                    setReferralPhone(formatted)
-                    const found = allClients.find(c => phoneDigits(c.phone) === phoneDigits(d))
-                    setReferralReferrer(found ? { id: found.id, name: found.name } : null)
-                  }
-                }}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-              />
-              {referralPhone.trim() && referralReferrer && (
-                <p className="text-xs text-green-700">✓ Referred by: <span className="font-medium">{referralReferrer.name}</span></p>
-              )}
-              {referralPhone.trim() && !referralReferrer && (
-                <p className="text-xs text-red-600">Phone not found in client list</p>
-              )}
-            </div>
-          )}
           <div className="flex gap-2">
             <div className="flex rounded-lg overflow-hidden border border-gray-300 shrink-0">
               {[['fixed', '$'], ['percent', '%']].map(([m, label]) => (
@@ -670,7 +617,7 @@ export default function SlipForm() {
             {[
               ['Subtotal', fmt(subtotal), ''],
               discountAmt > 0 ? ['Discount', `-${fmt(discountAmt)}`, 'text-green-700'] : null,
-              referralDiscountAmt > 0 ? [`Referral (${referralCreditsToUse}×5%)`, `-${fmt(referralDiscountAmt)}`, 'text-green-700'] : null,
+              referralDiscountAmt > 0 ? [`Loyalty (${referralCreditsToUse} credit${referralCreditsToUse !== 1 ? 's' : ''})`, `-${fmt(referralDiscountAmt)}`, 'text-green-700'] : null,
               [`Tax (${(taxRate * 100).toFixed(0)}%)`, fmt(taxAmt), ''],
               creditSurcharge > 0 ? ['Credit Card Fee', `+${fmt(creditSurcharge)}`, 'text-orange-600'] : null,
               cashDiscount    > 0 ? ['Cash Discount',   `-${fmt(cashDiscount)}`,    'text-green-700'] : null,

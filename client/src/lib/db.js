@@ -80,6 +80,10 @@ export const db = {
     await supabase.from('service_catalog').update(data).eq('id', id)
   },
 
+  async deleteService(id) {
+    await supabase.from('service_catalog').delete().eq('id', id)
+  },
+
   // ── Clients ────────────────────────────────────────────────────────────────
   async getClients() {
     const PAGE = 1000
@@ -205,37 +209,31 @@ export const db = {
     const [
       { data: creditClients },
       { data: activitySlips },
-      { data: allReferralSlips },
+      { data: allLoyaltySlips },
     ] = await Promise.all([
       supabase.from('clients').select('id, name, referral_credits').gt('referral_credits', 0).order('referral_credits', { ascending: false }),
-      supabase.from('slips').select('id, date, client_name, referral_referrer_id, referral_credits_used, referral_discount_amount').or('referral_referrer_id.not.is.null,referral_credits_used.gt.0').eq('is_voided', false).order('date', { ascending: false }).limit(25),
-      supabase.from('slips').select('referral_discount_amount, referral_referrer_id').eq('is_voided', false).or('referral_referrer_id.not.is.null,referral_discount_amount.gt.0'),
+      supabase.from('slips').select('id, date, client_name, loyalty_credits_earned, referral_credits_used, referral_discount_amount').or('loyalty_credits_earned.gt.0,referral_credits_used.gt.0').eq('is_voided', false).order('date', { ascending: false }).limit(25),
+      supabase.from('slips').select('referral_discount_amount, loyalty_credits_earned').eq('is_voided', false).or('loyalty_credits_earned.gt.0,referral_discount_amount.gt.0'),
     ])
 
-    const referrerIds = [...new Set((activitySlips ?? []).filter(s => s.referral_referrer_id).map(s => s.referral_referrer_id))]
-    let referrerMap = {}
-    if (referrerIds.length > 0) {
-      const { data: referrers } = await supabase.from('clients').select('id, name').in('id', referrerIds)
-      referrers?.forEach(r => { referrerMap[r.id] = r.name })
-    }
-
-    const totalCredits  = (creditClients ?? []).reduce((s, c) => s + (c.referral_credits || 0), 0)
-    const totalReferrals = (allReferralSlips ?? []).filter(s => s.referral_referrer_id).length
-    const totalDiscounts = parseFloat(((allReferralSlips ?? []).reduce((s, sl) => s + (sl.referral_discount_amount || 0), 0)).toFixed(2))
+    const totalCredits   = (creditClients ?? []).reduce((s, c) => s + (c.referral_credits || 0), 0)
+    const totalEarned    = (allLoyaltySlips ?? []).reduce((s, sl) => s + (sl.loyalty_credits_earned || 0), 0)
+    const totalDiscounts = parseFloat(((allLoyaltySlips ?? []).reduce((s, sl) => s + (sl.referral_discount_amount || 0), 0)).toFixed(2))
 
     return {
       creditClients:  creditClients ?? [],
-      activity:       (activitySlips ?? []).map(s => ({ ...s, referrerName: referrerMap[s.referral_referrer_id] ?? null })),
+      activity:       activitySlips ?? [],
       totalCredits,
-      totalReferrals,
+      totalEarned,
       totalDiscounts,
     }
   },
 
-  async awardReferralCredit(clientId) {
+  async awardLoyaltyCredits(clientId, count) {
+    if (!count || count <= 0) return
     const { data } = await supabase.from('clients').select('referral_credits').eq('id', clientId).maybeSingle()
     if (!data) return
-    await supabase.from('clients').update({ referral_credits: (data.referral_credits || 0) + 1 }).eq('id', clientId)
+    await supabase.from('clients').update({ referral_credits: (data.referral_credits || 0) + count }).eq('id', clientId)
   },
 
   async redeemReferralCredits(clientId, count) {
@@ -470,15 +468,15 @@ export const db = {
     if (!slip || slip.is_voided) return
     await supabase.from('slips').update({ is_voided: true, void_reason: reason || null }).eq('id', id)
 
-    // Reverse referral earn — remove credit from referrer
-    if (slip.referral_referrer_id) {
-      const { data: referrer } = await supabase.from('clients').select('referral_credits').eq('id', slip.referral_referrer_id).maybeSingle()
-      if (referrer) {
-        await supabase.from('clients').update({ referral_credits: Math.max(0, (referrer.referral_credits || 0) - 1) }).eq('id', slip.referral_referrer_id)
+    // Reverse loyalty credits earned — remove from client
+    if ((slip.loyalty_credits_earned || 0) > 0 && slip.clientId) {
+      const { data: earner } = await supabase.from('clients').select('referral_credits').eq('id', slip.clientId).maybeSingle()
+      if (earner) {
+        await supabase.from('clients').update({ referral_credits: Math.max(0, (earner.referral_credits || 0) - slip.loyalty_credits_earned) }).eq('id', slip.clientId)
       }
     }
 
-    // Reverse referral redemption — return credits to client
+    // Reverse loyalty redemption — return credits to client
     if ((slip.referral_credits_used || 0) > 0 && slip.clientId) {
       const { data: client } = await supabase.from('clients').select('referral_credits').eq('id', slip.clientId).maybeSingle()
       if (client) {

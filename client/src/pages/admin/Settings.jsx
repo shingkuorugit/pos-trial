@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
-import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2 } from 'lucide-react'
+import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2, Gift } from 'lucide-react'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -218,6 +218,41 @@ export default function AdminSettings() {
               Customers paying 100% in cash receive a {settings.cash_discount_pct}% discount.
             </p>
           )}
+        </div>
+
+        {/* ── Loyalty Program ── */}
+        <div className="bg-white rounded-xl border border-gray-200 p-5">
+          <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
+            <Gift size={16} /> Loyalty Program
+          </h2>
+          <p className="text-xs text-gray-500 mb-4">
+            Clients automatically earn credits based on pre-tax service spending. Each credit can be redeemed for a dollar discount. Set spend threshold to 0 to disable.
+          </p>
+          <div className="flex flex-col gap-4">
+            <SettingRow label="Spend to earn 1 credit ($)" hint="e.g. 100 = every $100 of pre-tax services earns 1 credit">
+              <input
+                type="number" step="1" min="0"
+                value={settings.loyalty_spend_threshold ?? ''}
+                onChange={e => set('loyalty_spend_threshold', parseFloat(e.target.value) || 0)}
+                placeholder="0 = disabled"
+                className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+            </SettingRow>
+            <SettingRow label="Credit value ($)" hint="e.g. 10 = each credit is worth $10 off">
+              <input
+                type="number" step="0.01" min="0"
+                value={settings.loyalty_credit_value ?? ''}
+                onChange={e => set('loyalty_credit_value', parseFloat(e.target.value) || 0)}
+                placeholder="e.g. 10.00"
+                className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+            </SettingRow>
+            {parseFloat(settings.loyalty_spend_threshold) > 0 && parseFloat(settings.loyalty_credit_value) > 0 && (
+              <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2">
+                Every ${parseFloat(settings.loyalty_spend_threshold).toFixed(0)} spent earns 1 credit worth ${parseFloat(settings.loyalty_credit_value).toFixed(2)} off.
+              </p>
+            )}
+          </div>
         </div>
 
         <button

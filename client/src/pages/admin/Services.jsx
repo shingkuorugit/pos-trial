@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { db } from '../../lib/db.js'
 import { fmt } from '../../utils/calculations.js'
-import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload } from 'lucide-react'
+import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 
 const EMPTY = { name: '', category: '', price: '', is_active: true }
@@ -13,6 +13,7 @@ export default function Services() {
   const [form, setForm] = useState(EMPTY)
   const [showForm, setShowForm] = useState(false)
   const [importStatus, setImportStatus] = useState(null)
+  const [confirmDelete, setConfirmDelete] = useState(null)
   const fileInputRef = useRef(null)
 
   useEffect(() => {
@@ -49,6 +50,12 @@ export default function Services() {
 
   async function toggleActive(svc) {
     await db.updateService(svc.id, { is_active: !svc.is_active })
+    await refresh()
+  }
+
+  async function handleDelete(id) {
+    await db.deleteService(id)
+    setConfirmDelete(null)
     await refresh()
   }
 
@@ -292,6 +299,16 @@ export default function Services() {
                     >
                       {svc.is_active ? <ToggleRight size={18} /> : <ToggleLeft size={18} />}
                     </button>
+                    {confirmDelete === svc.id ? (
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => handleDelete(svc.id)} className="px-2 py-1 bg-red-600 text-white rounded text-xs font-medium hover:bg-red-700">Delete</button>
+                        <button onClick={() => setConfirmDelete(null)} className="px-2 py-1 border border-gray-300 text-gray-600 rounded text-xs hover:bg-gray-50">Cancel</button>
+                      </div>
+                    ) : (
+                      <button onClick={() => setConfirmDelete(svc.id)} className="p-1.5 hover:bg-red-50 rounded-lg text-gray-400 hover:text-red-500">
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </div>
                 </div>
               )

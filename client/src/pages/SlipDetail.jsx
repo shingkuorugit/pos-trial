@@ -185,15 +185,15 @@ export default function SlipDetail() {
           </div>
         )}
 
-        {(slip.referral_referrer_id || slip.referral_credits_used > 0) && (
+        {((slip.loyalty_credits_earned || 0) > 0 || (slip.referral_credits_used || 0) > 0) && (
           <div className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="font-semibold text-gray-800 mb-2">Referral</h2>
+            <h2 className="font-semibold text-gray-800 mb-2">Loyalty</h2>
             <div className="flex flex-col gap-1 text-sm">
-              {slip.referral_referrer_id && (
-                <p className="text-gray-600">Referral earned — referrer credited 1 point</p>
+              {(slip.loyalty_credits_earned || 0) > 0 && (
+                <p className="text-gray-600">Earned {slip.loyalty_credits_earned} loyalty credit{slip.loyalty_credits_earned !== 1 ? 's' : ''}</p>
               )}
               {(slip.referral_credits_used || 0) > 0 && (
-                <p className="text-gray-600">{slip.referral_credits_used} credit{slip.referral_credits_used !== 1 ? 's' : ''} redeemed ({slip.referral_credits_used * 5}% off)</p>
+                <p className="text-gray-600">{slip.referral_credits_used} credit{slip.referral_credits_used !== 1 ? 's' : ''} redeemed ({fmt(slip.referral_discount_amount)} off)</p>
               )}
             </div>
           </div>
