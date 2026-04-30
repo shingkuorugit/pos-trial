@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
+import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { DollarSign, ChevronDown, ChevronUp, FileText, Users } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
@@ -90,6 +91,7 @@ function buildPayslipSheet(tech, slips, from, to) {
 
 export default function Payroll() {
   const { user } = useAuth()
+  const { t } = useLanguage()
   const [weekOffset, setWeekOffset] = useState(0)
   const [weekStart, weekEnd] = getMondaySunday(weekOffset)
 
@@ -222,7 +224,7 @@ export default function Payroll() {
     <div>
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Payroll</h1>
+          <h1 className="text-2xl font-bold text-gray-900">{t.payroll_title}</h1>
           <div className="flex items-center gap-2 mt-1">
             <button onClick={() => changeWeek(-1)} className="p-1 hover:bg-gray-100 rounded text-gray-500 text-xl leading-none">&lsaquo;</button>
             <span className="text-sm text-gray-600 font-medium">{weekStart} – {weekEnd}</span>
@@ -235,7 +237,7 @@ export default function Payroll() {
             className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700"
           >
             <DollarSign size={16} />
-            {items.length ? 'Regenerate' : 'Generate Payroll'}
+            {items.length ? t.payroll_regenerate : t.payroll_generate}
           </button>
           {items.length > 0 && (
             <ExportButton onExport={handleExport} />
@@ -244,21 +246,21 @@ export default function Payroll() {
       </div>
 
       {loading ? (
-        <div className="bg-white rounded-xl border border-gray-200 p-12 text-center text-gray-400 text-sm">Loading…</div>
+        <div className="bg-white rounded-xl border border-gray-200 p-12 text-center text-gray-400 text-sm">{t.loading}</div>
       ) : items.length === 0 ? (
         <div className="bg-white rounded-xl border border-gray-200 p-12 text-center text-gray-500">
-          No payroll generated for this week yet. Click Generate to calculate.
+          {t.payroll_noPayroll}
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           <div className="hidden md:grid grid-cols-7 text-xs font-semibold text-gray-500 uppercase px-5 py-3 bg-gray-50 border-b border-gray-100">
-            <span>Tech</span>
-            <span className="text-right">Slips</span>
-            <span className="text-right">Revenue</span>
-            <span className="text-right">Commission</span>
-            <span className="text-right">Cash Tips</span>
-            <span className="text-right">Card Tips</span>
-            <span className="text-right">Total Payout</span>
+            <span>{t.payroll_tech}</span>
+            <span className="text-right">{t.payroll_slips}</span>
+            <span className="text-right">{t.payroll_revenue}</span>
+            <span className="text-right">{t.payroll_commission}</span>
+            <span className="text-right">{t.payroll_cashTips}</span>
+            <span className="text-right">{t.payroll_cardTips}</span>
+            <span className="text-right">{t.payroll_payout}</span>
           </div>
 
           {items.map(row => {
@@ -289,9 +291,9 @@ export default function Payroll() {
 
                 {isExp && (
                   <div className="bg-pink-50 px-5 py-3 border-b border-gray-100">
-                    <p className="text-xs font-semibold text-gray-500 uppercase mb-2">Slip Breakdown</p>
+                    <p className="text-xs font-semibold text-gray-500 uppercase mb-2">{t.payroll_slipBreakdown}</p>
                     {breakdown.length === 0 ? (
-                      <p className="text-xs text-gray-400">No slip detail for this period</p>
+                      <p className="text-xs text-gray-400">{t.payroll_noDetail}</p>
                     ) : (
                       <div className="flex flex-col gap-1">
                         {breakdown.map((b, i) => (
@@ -309,7 +311,7 @@ export default function Payroll() {
           })}
 
           <div className="grid grid-cols-2 md:grid-cols-7 px-5 py-4 bg-gray-50 font-bold text-sm border-t border-gray-200">
-            <span>TOTAL</span>
+            <span>{t.payroll_total}</span>
             <span className="text-right md:hidden text-pink-700">{fmt(totals.payout)}</span>
             <span className="hidden md:block text-right">{totals.slips}</span>
             <span className="hidden md:block text-right">{fmt(totals.revenue)}</span>
@@ -323,15 +325,15 @@ export default function Payroll() {
       {/* ── Payslips ── */}
       <div className="bg-white rounded-xl border border-gray-200 p-5 mt-6">
         <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
-          <FileText size={16} /> Generate Payslips
+          <FileText size={16} /> {t.payroll_payslipsTitle}
         </h2>
         <p className="text-xs text-gray-500 mb-4">
-          Export a day-by-day payslip for one tech or all techs over any date range.
+          {t.payroll_payslipsHint}
         </p>
 
         <div className="flex flex-wrap gap-3 items-end">
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">From</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">{t.payroll_from}</label>
             <input
               type="date" value={payslipFrom}
               onChange={e => setPayslipFrom(e.target.value)}
@@ -339,7 +341,7 @@ export default function Payroll() {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">To</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">{t.payroll_to}</label>
             <input
               type="date" value={payslipTo}
               onChange={e => setPayslipTo(e.target.value)}
@@ -347,7 +349,7 @@ export default function Payroll() {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Tech</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">{t.payroll_tech}</label>
             <SearchableSelect
               value={payslipTech}
               onChange={setPayslipTech}
@@ -357,14 +359,14 @@ export default function Payroll() {
           </div>
           <ExportButton
             onExport={handleGeneratePayslip}
-            label="Generate Slip"
+            label={t.payroll_generateSlip}
             icon={<FileText size={15} />}
             disabled={!payslipTech || payslipLoading}
             className="bg-pink-600 text-white border-pink-600 hover:bg-pink-700 hover:border-pink-700"
           />
           <ExportButton
             onExport={handleGenerateAllPayslips}
-            label="Generate All Slips"
+            label={t.payroll_generateAllSlips}
             icon={<Users size={15} />}
             disabled={techs.length === 0 || payslipLoading}
           />

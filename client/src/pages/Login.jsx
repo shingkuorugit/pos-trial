@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { useLanguage } from '../context/LanguageContext'
 import { supabase } from '../lib/supabase.js'
 
 async function getUserRole(userId) {
@@ -10,6 +11,7 @@ async function getUserRole(userId) {
 
 export default function Login() {
   const { user, loading } = useAuth()
+  const { t } = useLanguage()
   const navigate = useNavigate()
 
   const [step,     setStep]     = useState('credentials') // 'credentials' | 'otp'
@@ -36,7 +38,7 @@ export default function Login() {
     const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({ email, password })
     if (signInErr) {
       pendingOtp.current = false
-      setError('Invalid email or password')
+      setError(t.login_invalidCreds)
       setBusy(false)
       return
     }
@@ -81,7 +83,7 @@ export default function Login() {
     })
 
     if (verifyErr) {
-      setError('Invalid or expired code. Try again.')
+      setError(t.login_invalidCode)
       setOtpCode('')
       setBusy(false)
       return
@@ -104,14 +106,14 @@ export default function Login() {
     <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
-          <h1 className="text-2xl font-bold text-gray-900 mb-1">Nail POS</h1>
+          <h1 className="text-2xl font-bold text-gray-900 mb-1">{t.login_title}</h1>
 
           {step === 'credentials' ? (
             <>
-              <p className="text-sm text-gray-500 mb-6">Sign in to your account</p>
+              <p className="text-sm text-gray-500 mb-6">{t.login_signIn}</p>
               <form onSubmit={handleCredentials} className="flex flex-col gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t.login_email}</label>
                   <input
                     type="email"
                     required
@@ -123,7 +125,7 @@ export default function Login() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t.login_password}</label>
                   <input
                     type="password"
                     required
@@ -139,17 +141,17 @@ export default function Login() {
                   disabled={busy}
                   className="bg-pink-600 text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-pink-700 transition-colors disabled:opacity-60"
                 >
-                  {busy ? 'Verifying…' : 'Continue'}
+                  {busy ? t.login_verifying : t.login_continue}
                 </button>
               </form>
             </>
           ) : (
             <>
-              <p className="text-sm text-gray-500 mb-1">Check the company email for a 6-digit code.</p>
+              <p className="text-sm text-gray-500 mb-1">{t.login_checkEmail}</p>
               <p className="text-xs text-gray-400 mb-6">{email}</p>
               <form onSubmit={handleOtp} className="flex flex-col gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Verification Code</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t.login_verifyCode}</label>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -168,14 +170,14 @@ export default function Login() {
                   disabled={otpCode.length !== 8 || busy}
                   className="bg-pink-600 text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-pink-700 transition-colors disabled:opacity-60"
                 >
-                  {busy ? 'Verifying…' : 'Sign In'}
+                  {busy ? t.login_verifying : t.login_signInBtn}
                 </button>
                 <button
                   type="button"
                   onClick={() => { setStep('credentials'); setOtpCode(''); setError('') }}
                   className="text-xs text-gray-400 hover:text-gray-600"
                 >
-                  Back
+                  {t.login_back}
                 </button>
               </form>
             </>

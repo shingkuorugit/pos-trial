@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
+import { useLanguage } from '../context/LanguageContext'
 import {
   calcSubtotal, calcDiscount, calcTax, calcTotal,
   calcTipsTotal, calcGrandTotal, calcPaymentTotal, calcCommission,
@@ -29,6 +30,7 @@ export default function SlipForm() {
   const { id } = useParams()
   const isEdit = Boolean(id)
   const { user, role, techId: userTechId } = useAuth()
+  const { t } = useLanguage()
   const navigate = useNavigate()
   const TODAY = torontoToday()
 
@@ -271,19 +273,19 @@ export default function SlipForm() {
     setError('')
 
     if (lineItems.filter(l => l.techId && l.serviceId).length === 0) {
-      setError('Add at least one service line')
+      setError(t.form_errNoService)
       return
     }
     if (customerTipTotal > 0 && !customerTip.method) {
-      setError('Select Cash or Card for the tip payment method')
+      setError(t.form_errTipMethod)
       return
     }
     if (tipMismatch) {
-      setError(`Tip breakdown ${fmt(perTechTipSum)} must equal the customer tip total ${fmt(customerTipTotal)}`)
+      setError(`${t.form_tipMismatch} ${fmt(perTechTipSum)} ${t.form_mustEqual} ${fmt(customerTipTotal)}`)
       return
     }
     if (Math.abs(remaining) > 2.00) {
-      setError(`Payment is ${remaining > 0 ? fmt(remaining) + ' short' : fmt(Math.abs(remaining)) + ' over'}`)
+      setError(`${t.form_errPayment} ${remaining > 0 ? fmt(remaining) + ' ' + t.form_errPayShort : fmt(Math.abs(remaining)) + ' ' + t.form_errPayOver}`)
       return
     }
 
@@ -387,19 +389,19 @@ export default function SlipForm() {
   }
 
   if (loading) {
-    return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
+    return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
   }
 
   return (
     <div className="max-w-2xl mx-auto">
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">{isEdit ? 'Edit Entry' : 'New Entry'}</h1>
+      <h1 className="text-2xl font-bold text-gray-900 mb-6">{isEdit ? t.form_editEntry : t.form_newEntry}</h1>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
 
         {/* ── Date ── */}
         {!isEdit && (
           <section className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Date</h2>
+            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">{t.form_date}</h2>
             <input
               type="date"
               value={slipDate}
@@ -412,28 +414,28 @@ export default function SlipForm() {
 
         {/* ── Client ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Client</h2>
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">{t.form_client}</h2>
           {selectedClient ? (
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between p-3 bg-pink-50 rounded-lg">
                 <div>
                   <p className="font-medium text-gray-900">{selectedClient.name}</p>
                   {(selectedClient.credits || 0) > 0 && (
-                    <p className="text-xs text-green-700 mt-0.5">{selectedClient.credits} loyalty credit{selectedClient.credits !== 1 ? 's' : ''} available</p>
+                    <p className="text-xs text-green-700 mt-0.5">{selectedClient.credits} {selectedClient.credits !== 1 ? t.form_creditsAvailP : t.form_creditsAvail}</p>
                   )}
                 </div>
-                <button type="button" onClick={() => { setSelectedClient(null); setReferralCreditsToUse(0) }} className="text-xs text-pink-600 hover:underline">Change</button>
+                <button type="button" onClick={() => { setSelectedClient(null); setReferralCreditsToUse(0) }} className="text-xs text-pink-600 hover:underline">{t.form_change}</button>
               </div>
               {!isEdit && (selectedClient.credits || 0) > 0 && (
                 <div className="flex items-center gap-3 p-3 bg-green-50 rounded-lg border border-green-200">
-                  <span className="text-sm text-green-800 font-medium">Redeem credits</span>
+                  <span className="text-sm text-green-800 font-medium">{t.form_redeemCredits}</span>
                   <div className="flex items-center gap-2 ml-auto">
                     <button type="button" onClick={() => setReferralCreditsToUse(c => Math.max(0, c - 1))} className="w-7 h-7 rounded-full border border-green-300 text-green-700 hover:bg-green-100 flex items-center justify-center font-bold text-lg leading-none">−</button>
                     <span className="w-6 text-center text-sm font-semibold text-green-800">{referralCreditsToUse}</span>
                     <button type="button" onClick={() => setReferralCreditsToUse(c => Math.min(selectedClient.credits, c + 1))} className="w-7 h-7 rounded-full border border-green-300 text-green-700 hover:bg-green-100 flex items-center justify-center font-bold text-lg leading-none">+</button>
                   </div>
                   {referralCreditsToUse > 0 && (
-                    <span className="text-sm text-green-700 font-semibold shrink-0">{fmt(referralCreditsToUse * loyaltyCreditValue)} off</span>
+                    <span className="text-sm text-green-700 font-semibold shrink-0">{fmt(referralCreditsToUse * loyaltyCreditValue)} {t.form_off}</span>
                   )}
                 </div>
               )}
@@ -443,7 +445,7 @@ export default function SlipForm() {
               <div className="relative">
                 <input
                   type="text"
-                  placeholder="Search by name or phone…"
+                  placeholder={t.form_searchClient}
                   value={clientSearch}
                   onChange={e => setClientSearch(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
@@ -465,15 +467,15 @@ export default function SlipForm() {
                 )}
               </div>
               <div className="flex items-center gap-3 text-xs">
-                <button type="button" onClick={() => { setShowNewClient(true); setNewClient(c => ({ ...c, name: clientSearch.trim() || c.name })) }} className="text-pink-600 hover:underline">+ New Client</button>
+                <button type="button" onClick={() => { setShowNewClient(true); setNewClient(c => ({ ...c, name: clientSearch.trim() || c.name })) }} className="text-pink-600 hover:underline">{t.form_newClient}</button>
                 <span className="text-gray-300">|</span>
-                <button type="button" onClick={() => { setSelectedClient({ id: null, name: 'Walk-in' }); setClientSearch('') }} className="text-gray-500 hover:underline">Walk-in</button>
+                <button type="button" onClick={() => { setSelectedClient({ id: null, name: 'Walk-in' }); setClientSearch('') }} className="text-gray-500 hover:underline">{t.form_walkIn}</button>
               </div>
               {showNewClient && (
                 <div className="flex flex-col gap-2 p-3 bg-gray-50 rounded-lg border border-gray-200">
                   <input
                     type="text"
-                    placeholder="Name *"
+                    placeholder={t.form_namePlaceholder}
                     value={newClient.name}
                     onChange={e => setNewClient(c => ({ ...c, name: e.target.value }))}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
@@ -491,14 +493,14 @@ export default function SlipForm() {
                   />
                   <input
                     type="email"
-                    placeholder="Email (optional)"
+                    placeholder={t.form_emailPlaceholder}
                     value={newClient.email}
                     onChange={e => setNewClient(c => ({ ...c, email: e.target.value }))}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                   />
                   <input
                     type="text"
-                    placeholder="Notes (optional)"
+                    placeholder={t.form_notesPlaceholder}
                     value={newClient.notes}
                     onChange={e => setNewClient(c => ({ ...c, notes: e.target.value }))}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
@@ -511,7 +513,7 @@ export default function SlipForm() {
 
         {/* ── Services ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Services</h2>
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">{t.form_services}</h2>
           <div className="flex flex-col gap-3">
             {lineItems.map(line => (
               <div key={line._id} className="flex gap-2 items-start">
@@ -520,14 +522,14 @@ export default function SlipForm() {
                     value={line.serviceId}
                     onChange={val => updateLine(line._id, 'serviceId', val)}
                     options={services.map(s => ({ id: s.id, label: `${s.name} — ${s.price > 0 ? fmt(s.price) : 'Custom'}` }))}
-                    placeholder="Service…"
+                    placeholder={t.form_servicePlaceholder}
                     className="flex-[3] min-w-0"
                   />
                   <SearchableSelect
                     value={line.techId}
                     onChange={val => updateLine(line._id, 'techId', val)}
                     options={techs.map(t => ({ id: t.id, label: t.name }))}
-                    placeholder="Tech…"
+                    placeholder={t.form_techPlaceholder}
                     className="flex-[1.5] min-w-0"
                   />
                   <input
@@ -545,14 +547,14 @@ export default function SlipForm() {
               </div>
             ))}
             <button type="button" onClick={addLine} className="flex items-center gap-1.5 text-sm text-pink-600 hover:text-pink-800 mt-1">
-              <Plus size={15} /> Add Service Line
+              <Plus size={15} /> {t.form_addServiceLine}
             </button>
           </div>
         </section>
 
         {/* ── Discount ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Discount</h2>
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">{t.form_discount}</h2>
           {discountPresets.length > 0 && (
             <SearchableSelect
               value={discountPresetId}
@@ -569,13 +571,13 @@ export default function SlipForm() {
                 }
               }}
               options={[
-                { id: '__clear__', label: 'No Discount' },
+                { id: '__clear__', label: t.form_noDiscount },
                 ...discountPresets.map(p => ({
                   id: p.id,
                   label: `${p.name} — ${p.mode === 'percent' ? `${parseFloat(p.value)}%` : `$${parseFloat(p.value).toFixed(2)}`} off`,
                 })),
               ]}
-              placeholder="Quick discount…"
+              placeholder={t.form_quickDiscount}
               className="w-full mb-2"
             />
           )}
@@ -602,7 +604,7 @@ export default function SlipForm() {
               onChange={e => setDiscount(d => ({ ...d, amount: e.target.value }))}
               className="w-28 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
             />
-            <input type="text" placeholder="Reason"
+            <input type="text" placeholder={t.form_discountReason}
               value={discount.reason}
               onChange={e => setDiscount(d => ({ ...d, reason: e.target.value }))}
               className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
@@ -612,16 +614,16 @@ export default function SlipForm() {
 
         {/* ── Summary ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Summary</h2>
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">{t.form_summary}</h2>
           <div className="flex flex-col gap-1.5 text-sm">
             {[
-              ['Subtotal', fmt(subtotal), ''],
-              discountAmt > 0 ? ['Discount', `-${fmt(discountAmt)}`, 'text-green-700'] : null,
-              referralDiscountAmt > 0 ? [`Loyalty (${referralCreditsToUse} credit${referralCreditsToUse !== 1 ? 's' : ''})`, `-${fmt(referralDiscountAmt)}`, 'text-green-700'] : null,
-              [`Tax (${(taxRate * 100).toFixed(0)}%)`, fmt(taxAmt), ''],
-              creditSurcharge > 0 ? ['Credit Card Fee', `+${fmt(creditSurcharge)}`, 'text-orange-600'] : null,
-              cashDiscount    > 0 ? ['Cash Discount',   `-${fmt(cashDiscount)}`,    'text-green-700'] : null,
-              tipsTotal > 0 ? ['Tips Total', fmt(tipsTotal), ''] : null,
+              [t.form_subtotal, fmt(subtotal), ''],
+              discountAmt > 0 ? [t.form_discountLabel, `-${fmt(discountAmt)}`, 'text-green-700'] : null,
+              referralDiscountAmt > 0 ? [`${t.form_loyalty} (${referralCreditsToUse} ${referralCreditsToUse !== 1 ? t.form_credits : t.form_credit})`, `-${fmt(referralDiscountAmt)}`, 'text-green-700'] : null,
+              [`${t.form_tax} (${(taxRate * 100).toFixed(0)}%)`, fmt(taxAmt), ''],
+              creditSurcharge > 0 ? [t.form_creditCardFee, `+${fmt(creditSurcharge)}`, 'text-orange-600'] : null,
+              cashDiscount    > 0 ? [t.form_cashDiscount,  `-${fmt(cashDiscount)}`,    'text-green-700'] : null,
+              tipsTotal > 0 ? [t.form_tipsTotal, fmt(tipsTotal), ''] : null,
             ].filter(Boolean).map(([label, value, cls]) => (
               <div key={label} className={`flex justify-between ${cls}`}>
                 <span className="text-gray-500">{label}</span>
@@ -629,19 +631,19 @@ export default function SlipForm() {
               </div>
             ))}
             <div className="flex justify-between font-bold text-pink-700 text-base border-t border-gray-100 pt-2 mt-1">
-              <span>Grand Total</span>
+              <span>{t.form_grandTotal}</span>
               <span>{fmt(grandTotal)}</span>
             </div>
             {subtotal > 0 && (
               <div className="flex flex-col gap-1 border-t border-gray-100 pt-2 mt-1">
                 {ifCashPct > 0 && (
                   <div className="flex justify-between text-base font-bold text-green-700">
-                    <span>If paying cash ({ifCashPct}% discount)</span>
+                    <span>{t.form_ifCash} ({ifCashPct}%)</span>
                     <span>{fmt(ifCashTotal)}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-base font-bold text-blue-700">
-                  <span>If Paying by Debit/Credit enter Before Tax Amount on Clover</span>
+                  <span>{t.form_ifClover}</span>
                   <span>{fmt(Math.max(subtotal - totalDiscountAmt, 0))}</span>
                 </div>
               </div>
@@ -651,9 +653,9 @@ export default function SlipForm() {
 
         {/* ── Payment ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Payment</h2>
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">{t.form_payment}</h2>
           <div className="grid grid-cols-2 gap-3 mb-3">
-            {[['cash', 'Cash'], ['credit', 'Credit'], ['debit', 'Debit'], ['etransfer', 'E-Transfer']].map(([key, label]) => (
+            {[['cash', t.form_cash], ['credit', t.form_creditPay], ['debit', t.form_debit], ['etransfer', t.form_eTransfer]].map(([key, label]) => (
               <div key={key}>
                 <label className="block text-xs text-gray-500 mb-1">{label}</label>
                 <input
@@ -665,7 +667,7 @@ export default function SlipForm() {
               </div>
             ))}
             <div>
-              <label className="block text-xs text-gray-500 mb-1">Gift Card</label>
+              <label className="block text-xs text-gray-500 mb-1">{t.form_giftCard}</label>
               <input
                 type="number" step="0.01" min="0" placeholder="0.00"
                 value={payment.gift_card}
@@ -695,7 +697,7 @@ export default function SlipForm() {
             remaining <= 2.00       ? 'bg-yellow-50 text-yellow-700' :
                                       'bg-red-50 text-red-700'
           }`}>
-            <span>{remaining < 0 ? 'Change' : 'Remaining'}</span>
+            <span>{remaining < 0 ? t.form_change : t.form_remaining}</span>
             <span>{remaining < 0 ? fmt(Math.abs(remaining)) : fmt(remaining)}</span>
           </div>
           {(() => {
@@ -706,7 +708,7 @@ export default function SlipForm() {
             const netTip = parseFloat((Math.abs(remaining) * (1 - surchargeRate / 100)).toFixed(2))
             return (
               <p className="text-xs text-blue-600 text-right px-1 mt-1">
-                Clover tip amount: <span className="font-semibold">{fmt(netTip)}</span>
+                {t.form_cloverTip} <span className="font-semibold">{fmt(netTip)}</span>
               </p>
             )
           })()}
@@ -715,14 +717,14 @@ export default function SlipForm() {
         {/* ── Tips ── */}
         {uniqueTechIds.length > 0 && (
           <section className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Tips</h2>
+            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">{t.form_tips}</h2>
             <div className="flex flex-col gap-4">
 
               {/* Customer total tip — auto-splits by service ratio */}
               <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
-                <span className="text-sm font-medium text-gray-700 w-20 shrink-0">Customer</span>
+                <span className="text-sm font-medium text-gray-700 w-20 shrink-0">{t.form_customer}</span>
                 <input
-                  type="number" step="0.01" min="0" placeholder="Total tip"
+                  type="number" step="0.01" min="0" placeholder={t.form_totalTip}
                   value={customerTip.amount}
                   onChange={e => {
                     const amount = e.target.value
@@ -732,7 +734,7 @@ export default function SlipForm() {
                   className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                 />
                 <div className={`flex rounded-lg overflow-hidden border shrink-0 ${customerTipTotal > 0 && !customerTip.method ? 'border-red-400' : 'border-gray-300'}`}>
-                  {[['cash', 'Cash'], ['card', 'Card']].map(([m, label]) => (
+                  {[['cash', t.form_cash], ['card', t.form_creditPay]].map(([m, label]) => (
                     <button
                       key={m} type="button"
                       onClick={() => {
@@ -752,9 +754,9 @@ export default function SlipForm() {
               {/* Per-tech fields — auto-filled but fully editable */}
               <div className="flex flex-col gap-2">
                 <div className="grid grid-cols-3 text-xs text-gray-400 font-medium px-0.5">
-                  <span className="w-20">Tech</span>
-                  <span>Cash Tip</span>
-                  <span>Card Tip</span>
+                  <span className="w-20">{t.form_tech}</span>
+                  <span>{t.form_cashTip}</span>
+                  <span>{t.form_cardTip}</span>
                 </div>
                 {uniqueTechIds.map(techId => {
                   const tech = techs.find(t => t.id === techId)
@@ -779,7 +781,7 @@ export default function SlipForm() {
 
               {tipMismatch && (
                 <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">
-                  Tip breakdown {fmt(perTechTipSum)} — must equal customer tip {fmt(customerTipTotal)}
+                  {t.form_tipMismatch} {fmt(perTechTipSum)} — {t.form_mustEqual} {fmt(customerTipTotal)}
                 </p>
               )}
             </div>
@@ -788,8 +790,8 @@ export default function SlipForm() {
 
         {/* ── Notes ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Notes</h2>
-          <textarea rows={2} placeholder="Optional notes…"
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">{t.form_notesSec}</h2>
+          <textarea rows={2} placeholder={t.form_notesHint}
             value={notes}
             onChange={e => setNotes(e.target.value)}
             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 resize-none"
@@ -804,10 +806,10 @@ export default function SlipForm() {
 
         <div className="flex gap-3 pb-6">
           <button type="button" onClick={() => navigate(-1)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2.5 text-sm font-medium hover:bg-gray-50">
-            Cancel
+            {t.form_cancelBtn}
           </button>
           <button type="submit" className="flex-1 flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-pink-700">
-            <Save size={16} /> Save Slip
+            <Save size={16} /> {t.form_saveSlip}
           </button>
         </div>
       </form>
@@ -822,12 +824,12 @@ export default function SlipForm() {
             className="bg-white rounded-xl p-6 w-80 shadow-xl"
             onClick={e => e.stopPropagation()}
           >
-            <h3 className="font-semibold text-gray-900 mb-1">Gift Card Number</h3>
-            <p className="text-xs text-gray-500 mb-3">Enter the gift card number for your records.</p>
+            <h3 className="font-semibold text-gray-900 mb-1">{t.form_gcTitle}</h3>
+            <p className="text-xs text-gray-500 mb-3">{t.form_gcDesc}</p>
             <input
               type="text"
               autoFocus
-              placeholder="e.g. GC-1234-5678"
+              placeholder={t.form_gcPlaceholder}
               value={gcModalInput}
               onChange={e => setGcModalInput(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') { setGiftCardNumber(gcModalInput); setShowGCModal(false) } }}
@@ -839,14 +841,14 @@ export default function SlipForm() {
                 onClick={() => setShowGCModal(false)}
                 className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50"
               >
-                Skip
+                {t.form_gcSkip}
               </button>
               <button
                 type="button"
                 onClick={() => { setGiftCardNumber(gcModalInput); setShowGCModal(false) }}
                 className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700"
               >
-                Save
+                {t.save}
               </button>
             </div>
           </div>

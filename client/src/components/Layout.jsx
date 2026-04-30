@@ -1,5 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { useLanguage } from '../context/LanguageContext'
 import { supabase } from '../lib/supabase.js'
 import {
   ClipboardList, Plus, BarChart2, Users, Settings,
@@ -11,6 +12,7 @@ const INACTIVITY_MS = 60 * 60 * 1000 // 1 hour
 
 export default function Layout({ children }) {
   const { user, role, signOut } = useAuth()
+  const { lang, toggle, t } = useLanguage()
   const location = useLocation()
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -62,7 +64,7 @@ export default function Layout({ children }) {
       email: user.email,
       options: { shouldCreateUser: false },
     })
-    if (error) setOtpError('Could not send code. Try again.')
+    if (error) setOtpError(t.lock_couldNotSend)
     else setOtpSent(true)
     setOtpSending(false)
   }
@@ -77,7 +79,7 @@ export default function Layout({ children }) {
       type:  'email',
     })
     if (error) {
-      setOtpError('Invalid or expired code. Try again.')
+      setOtpError(t.lock_invalidCode)
       setOtpCode('')
       setOtpVerifying(false)
       codeRef.current?.focus()
@@ -105,17 +107,17 @@ export default function Layout({ children }) {
 
   // ── Nav ────────────────────────────────────────────────────────────────────
   const navItems = [
-    { to: '/slips/new', label: 'New Entry', icon: Plus },
-    { to: '/slips', label: 'Transactions', icon: ClipboardList },
-    { to: '/daily-close', label: 'Daily Close', icon: BookOpen },
-    ...(isManager ? [{ to: '/close-history', label: 'Close History', icon: History }] : []),
-    ...(isOwner   ? [{ to: '/payroll', label: 'Payroll', icon: DollarSign }] : []),
-    ...(isManager ? [{ to: '/reports', label: 'Reports', icon: BarChart2 }] : []),
-    ...(isOwner   ? [{ to: '/raw-report', label: 'Slip Report', icon: FileSpreadsheet }] : []),
-    ...(isOwner   ? [{ to: '/clients', label: 'Clients', icon: Users }] : []),
-    ...(isOwner   ? [{ to: '/staff-settings', label: 'Staff', icon: UserCog }] : []),
-    { to: '/referrals', label: 'Referrals', icon: Gift },
-    ...(isOwner   ? [{ to: '/admin/settings', label: 'Admin', icon: Settings }] : []),
+    { to: '/slips/new', label: t.nav_newEntry, icon: Plus },
+    { to: '/slips', label: t.nav_transactions, icon: ClipboardList },
+    { to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen },
+    ...(isManager ? [{ to: '/close-history', label: t.nav_closeHistory, icon: History }] : []),
+    ...(isOwner   ? [{ to: '/payroll', label: t.nav_payroll, icon: DollarSign }] : []),
+    ...(isManager ? [{ to: '/reports', label: t.nav_reports, icon: BarChart2 }] : []),
+    ...(isOwner   ? [{ to: '/raw-report', label: t.nav_slipReport, icon: FileSpreadsheet }] : []),
+    ...(isOwner   ? [{ to: '/clients', label: t.nav_clients, icon: Users }] : []),
+    ...(isOwner   ? [{ to: '/staff-settings', label: t.nav_staff, icon: UserCog }] : []),
+    { to: '/referrals', label: t.nav_loyalty, icon: Gift },
+    ...(isOwner   ? [{ to: '/admin/settings', label: t.nav_admin, icon: Settings }] : []),
   ]
 
   async function handleSignOut() {
@@ -148,6 +150,13 @@ export default function Layout({ children }) {
           </nav>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={toggle}
+              className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-100 transition-colors select-none"
+              title={lang === 'en' ? 'Switch to Vietnamese' : 'Switch to English'}
+            >
+              {lang === 'en' ? 'VI' : 'EN'}
+            </button>
             <span className="hidden md:block text-xs text-gray-400">{user?.email}</span>
             <button
               onClick={handleSignOut}
@@ -186,7 +195,7 @@ export default function Layout({ children }) {
               onClick={handleSignOut}
               className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-gray-600 hover:bg-gray-100 mt-1"
             >
-              <LogOut size={16} /> Sign Out
+              <LogOut size={16} /> {t.nav_signOut}
             </button>
           </div>
         )}
@@ -204,9 +213,9 @@ export default function Layout({ children }) {
               <div className="w-14 h-14 rounded-full bg-pink-100 flex items-center justify-center mb-4">
                 <Lock size={26} className="text-pink-600" />
               </div>
-              <h2 className="text-xl font-bold text-gray-900">Session locked</h2>
+              <h2 className="text-xl font-bold text-gray-900">{t.lock_sessionLocked}</h2>
               <p className="text-sm text-gray-500 mt-1 text-center">
-                Locked after 1 hour of inactivity
+                {t.lock_inactivity}
               </p>
               <p className="text-xs text-gray-400 mt-2 font-medium">{user?.email}</p>
             </div>
@@ -214,27 +223,27 @@ export default function Layout({ children }) {
             {!otpSent ? (
               <div className="flex flex-col gap-3">
                 <p className="text-sm text-gray-600 text-center">
-                  Send a 6-digit code to the company email to unlock.
+                  {t.lock_sendCodeDesc}
                 </p>
                 <button
                   onClick={sendOtp}
                   disabled={otpSending}
                   className="w-full bg-pink-600 text-white rounded-xl py-3 text-sm font-semibold hover:bg-pink-700 disabled:opacity-50"
                 >
-                  {otpSending ? 'Sending…' : 'Send Code'}
+                  {otpSending ? t.lock_sending : t.lock_sendCode}
                 </button>
                 {otpError && <p className="text-xs text-red-600 text-center">{otpError}</p>}
                 <button
                   onClick={handleSignOut}
                   className="w-full text-xs text-gray-400 hover:text-gray-600 py-1"
                 >
-                  Sign out instead
+                  {t.lock_signOutInstead}
                 </button>
               </div>
             ) : (
               <div className="flex flex-col gap-3">
                 <p className="text-sm text-gray-600 text-center">
-                  Check the company email and enter the 6-digit code below.
+                  {t.lock_enterCode}
                 </p>
                 <input
                   ref={codeRef}
@@ -253,19 +262,19 @@ export default function Layout({ children }) {
                   disabled={otpCode.length !== 8 || otpVerifying}
                   className="w-full bg-pink-600 text-white rounded-xl py-3 text-sm font-semibold hover:bg-pink-700 disabled:opacity-50"
                 >
-                  {otpVerifying ? 'Verifying…' : 'Unlock'}
+                  {otpVerifying ? t.lock_verifying : t.lock_unlock}
                 </button>
                 <button
                   onClick={() => { setOtpSent(false); setOtpCode(''); setOtpError('') }}
                   className="w-full text-xs text-gray-400 hover:text-gray-600 py-1"
                 >
-                  Resend code
+                  {t.lock_resend}
                 </button>
                 <button
                   onClick={handleSignOut}
                   className="w-full text-xs text-gray-400 hover:text-gray-600 py-1"
                 >
-                  Sign out instead
+                  {t.lock_signOutInstead}
                 </button>
               </div>
             )}

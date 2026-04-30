@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
+import { useLanguage } from '../../context/LanguageContext'
 import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2, Gift } from 'lucide-react'
 
 function SettingRow({ label, hint, children }) {
@@ -16,6 +17,7 @@ function SettingRow({ label, hint, children }) {
 const EMPTY_PRESET = { name: '', mode: 'percent', value: '' }
 
 export default function AdminSettings() {
+  const { t } = useLanguage()
   const [settings, setSettings] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saved, setSaved] = useState(false)
@@ -68,12 +70,12 @@ export default function AdminSettings() {
   ]
 
   if (loading || !settings) {
-    return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
+    return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
   }
 
   return (
     <div className="max-w-xl mx-auto">
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">Admin Settings</h1>
+      <h1 className="text-2xl font-bold text-gray-900 mb-6">{t.settings_title}</h1>
 
       <div className="grid grid-cols-2 gap-3 mb-6">
         {adminLinks.map(link => (
@@ -93,7 +95,7 @@ export default function AdminSettings() {
           </h2>
           <div className="flex flex-col gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Salon Name</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_salonName}</label>
               <input
                 value={settings.salon_name || ''}
                 onChange={e => set('salon_name', e.target.value)}
@@ -102,7 +104,7 @@ export default function AdminSettings() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Tax Rate (%)</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_taxRate}</label>
               <input
                 type="number" step="0.01" min="0" max="100"
                 value={settings.tax_rate != null ? parseFloat((settings.tax_rate * 100).toFixed(4)) : ''}
@@ -113,7 +115,7 @@ export default function AdminSettings() {
               <p className="text-xs text-gray-400 mt-1">Ontario HST = 13%</p>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Till Float ($)</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_tillFloat}</label>
               <input
                 type="number" step="1" min="0"
                 value={settings.till_float ?? 150}
@@ -124,7 +126,7 @@ export default function AdminSettings() {
               <p className="text-xs text-gray-400 mt-1">Amount to return to the cash till before closing</p>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Currency</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_currency}</label>
               <select
                 value={settings.currency || 'CAD'}
                 onChange={e => set('currency', e.target.value)}
@@ -142,7 +144,7 @@ export default function AdminSettings() {
         {/* ── Credit Card Surcharge ── */}
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
-            <CreditCard size={16} /> Credit Card Surcharge
+            <CreditCard size={16} /> {t.settings_creditSurcharge}
           </h2>
           <p className="text-xs text-gray-500 mb-4">
             Added to the bill when the customer pays by credit card. Does not apply to debit. Set to 0 to disable.
@@ -196,7 +198,7 @@ export default function AdminSettings() {
         {/* ── Cash Discount ── */}
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
-            <Banknote size={16} /> Cash Discount
+            <Banknote size={16} /> {t.settings_cashDiscount}
           </h2>
           <p className="text-xs text-gray-500 mb-4">
             Percentage discount applied when the entire bill is paid in cash (no card, debit, or gift card). Set to 0 to disable.
@@ -223,13 +225,13 @@ export default function AdminSettings() {
         {/* ── Loyalty Program ── */}
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
-            <Gift size={16} /> Loyalty Program
+            <Gift size={16} /> {t.settings_loyalty}
           </h2>
           <p className="text-xs text-gray-500 mb-4">
             Clients automatically earn credits based on pre-tax service spending. Each credit can be redeemed for a dollar discount. Set spend threshold to 0 to disable.
           </p>
           <div className="flex flex-col gap-4">
-            <SettingRow label="Spend to earn 1 credit ($)" hint="e.g. 100 = every $100 of pre-tax services earns 1 credit">
+            <SettingRow label={t.settings_spendThreshold} hint={t.settings_spendHint}>
               <input
                 type="number" step="1" min="0"
                 value={settings.loyalty_spend_threshold ?? ''}
@@ -238,7 +240,7 @@ export default function AdminSettings() {
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </SettingRow>
-            <SettingRow label="Credit value ($)" hint="e.g. 10 = each credit is worth $10 off">
+            <SettingRow label={t.settings_creditValue} hint={t.settings_creditHint}>
               <input
                 type="number" step="0.01" min="0"
                 value={settings.loyalty_credit_value ?? ''}
@@ -259,7 +261,7 @@ export default function AdminSettings() {
           type="submit"
           className="w-full flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-pink-700"
         >
-          {saved ? <><Check size={16} /> Saved!</> : 'Save Settings'}
+          {saved ? <><Check size={16} /> {t.settings_saved}</> : t.settings_save}
         </button>
       </form>
 

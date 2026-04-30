@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { db } from '../../lib/db.js'
+import { useLanguage } from '../../context/LanguageContext'
 import { fmt } from '../../utils/calculations.js'
 import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2 } from 'lucide-react'
 import * as XLSX from 'xlsx'
@@ -7,6 +8,7 @@ import * as XLSX from 'xlsx'
 const EMPTY = { name: '', category: '', price: '', is_active: true }
 
 export default function Services() {
+  const { t } = useLanguage()
   const [services, setServices] = useState([])
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState(null)
@@ -136,25 +138,25 @@ export default function Services() {
   const categories = [...new Set(services.map(s => s.category))].sort()
 
   if (loading) {
-    return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
+    return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
   }
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Services</h1>
+        <h1 className="text-2xl font-bold text-gray-900">{t.services_title}</h1>
         <div className="flex items-center gap-2">
           <button
             onClick={downloadTemplate}
             className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50"
           >
-            <Download size={15} /> Template
+            <Download size={15} /> {t.services_template}
           </button>
           <button
             onClick={() => fileInputRef.current?.click()}
             className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50"
           >
-            <Upload size={15} /> Import
+            <Upload size={15} /> {t.services_import}
           </button>
           <input
             ref={fileInputRef}
@@ -167,7 +169,7 @@ export default function Services() {
             onClick={startAdd}
             className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700"
           >
-            <Plus size={16} /> Add Service
+            <Plus size={16} /> {t.services_addService}
           </button>
         </div>
       </div>
@@ -185,10 +187,10 @@ export default function Services() {
 
       {showForm && (
         <form onSubmit={handleSave} className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
-          <h2 className="font-semibold text-gray-800 mb-4">{editing ? 'Edit Service' : 'New Service'}</h2>
+          <h2 className="font-semibold text-gray-800 mb-4">{editing ? t.services_editService : t.services_newService}</h2>
           <div className="grid grid-cols-2 gap-3 mb-4">
             <div className="col-span-2">
-              <label className="block text-xs font-medium text-gray-600 mb-1">Name *</label>
+              <label className="block text-xs font-medium text-gray-600 mb-1">{t.services_name} *</label>
               <input
                 required
                 value={form.name}
@@ -198,7 +200,7 @@ export default function Services() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Category *</label>
+              <label className="block text-xs font-medium text-gray-600 mb-1">{t.services_category} *</label>
               <input
                 required
                 value={form.category}
@@ -212,7 +214,7 @@ export default function Services() {
               </datalist>
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Price ($) *</label>
+              <label className="block text-xs font-medium text-gray-600 mb-1">{t.services_price} *</label>
               <input
                 required
                 type="number"
@@ -225,8 +227,8 @@ export default function Services() {
             </div>
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
-            <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700">Save</button>
+            <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.services_cancel}</button>
+            <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700">{t.services_save}</button>
           </div>
         </form>
       )}
@@ -234,7 +236,7 @@ export default function Services() {
       <div className="flex flex-col gap-4">
         {categories.length === 0 && (
           <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400 text-sm">
-            No services yet. Add one manually or download the template and import.
+            {t.services_noServices}
           </div>
         )}
         {categories.map(cat => (
@@ -275,8 +277,8 @@ export default function Services() {
                     />
                   </div>
                   <div className="flex gap-2">
-                    <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-1.5 text-sm hover:bg-gray-50">Cancel</button>
-                    <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-1.5 text-sm font-medium hover:bg-pink-700">Save</button>
+                    <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-1.5 text-sm hover:bg-gray-50">{t.services_cancel}</button>
+                    <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-1.5 text-sm font-medium hover:bg-pink-700">{t.services_save}</button>
                   </div>
                 </form>
               ) : (
@@ -286,10 +288,10 @@ export default function Services() {
                 >
                   <div>
                     <p className="font-medium text-gray-900 text-sm">{svc.name}</p>
-                    {!svc.is_active && <span className="text-xs text-red-500">Inactive</span>}
+                    {!svc.is_active && <span className="text-xs text-red-500">{t.services_inactive}</span>}
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="font-semibold text-gray-700">{svc.price > 0 ? fmt(svc.price) : 'Custom'}</span>
+                    <span className="font-semibold text-gray-700">{svc.price > 0 ? fmt(svc.price) : t.services_custom}</span>
                     <button onClick={() => startEdit(svc)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700">
                       <Edit2 size={14} />
                     </button>
@@ -301,8 +303,8 @@ export default function Services() {
                     </button>
                     {confirmDelete === svc.id ? (
                       <div className="flex items-center gap-1">
-                        <button onClick={() => handleDelete(svc.id)} className="px-2 py-1 bg-red-600 text-white rounded text-xs font-medium hover:bg-red-700">Delete</button>
-                        <button onClick={() => setConfirmDelete(null)} className="px-2 py-1 border border-gray-300 text-gray-600 rounded text-xs hover:bg-gray-50">Cancel</button>
+                        <button onClick={() => handleDelete(svc.id)} className="px-2 py-1 bg-red-600 text-white rounded text-xs font-medium hover:bg-red-700">{t.services_delete}</button>
+                        <button onClick={() => setConfirmDelete(null)} className="px-2 py-1 border border-gray-300 text-gray-600 rounded text-xs hover:bg-gray-50">{t.services_cancel}</button>
                       </div>
                     ) : (
                       <button onClick={() => setConfirmDelete(svc.id)} className="p-1.5 hover:bg-red-50 rounded-lg text-gray-400 hover:text-red-500">

@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
+import { useLanguage } from '../context/LanguageContext'
 import { fmt, calcTax, calcTotal, calcCommission, torontoToday } from '../utils/calculations.js'
 import { Plus, Eye, AlertCircle, ChevronLeft, ChevronRight, Upload, Download, X, CheckCircle } from 'lucide-react'
 import * as XLSX from 'xlsx'
@@ -18,6 +19,7 @@ function addDays(dateStr, n) {
 
 export default function SlipList() {
   const { user, role } = useAuth()
+  const { t } = useLanguage()
   const isOwner   = role === 'owner'
   const isManager = role === 'manager' || isOwner
   const TODAY   = torontoToday()
@@ -376,7 +378,7 @@ export default function SlipList() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Transactions</h1>
+          <h1 className="text-2xl font-bold text-gray-900">{t.slips_title}</h1>
           <div className="flex items-center gap-0.5 mt-1.5">
             <button
               onClick={() => stepDate(-1)}
@@ -409,7 +411,7 @@ export default function SlipList() {
             </button>
             {selectedDate !== TODAY && (
               <button onClick={() => setSelectedDate(TODAY)} className="ml-2 text-xs text-pink-600 font-medium hover:underline">
-                Today
+                {t.today}
               </button>
             )}
           </div>
@@ -421,14 +423,14 @@ export default function SlipList() {
               onClick={openBatch}
               className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm font-medium hover:bg-gray-50"
             >
-              <Upload size={16} /> Batch Import
+              <Upload size={16} /> {t.slips_batchImport}
             </button>
           )}
           <Link
             to="/slips/new"
             className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700 transition-colors"
           >
-            <Plus size={16} /> New Entry
+            <Plus size={16} /> {t.slips_newEntry}
           </Link>
         </div>
       </div>
@@ -438,14 +440,14 @@ export default function SlipList() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
             <div className="flex items-center justify-between mb-5">
-              <h2 className="text-lg font-bold text-gray-900">Batch Import Slips</h2>
+              <h2 className="text-lg font-bold text-gray-900">{t.batch_title}</h2>
               <button onClick={() => setShowBatch(false)} className="p-1 hover:bg-gray-100 rounded-lg">
                 <X size={18} className="text-gray-500" />
               </button>
             </div>
 
             <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-1">Date for this batch</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t.batch_dateLabel}</label>
               <input
                 type="date"
                 value={batchDate}
@@ -456,12 +458,12 @@ export default function SlipList() {
             </div>
 
             <div className="bg-gray-50 rounded-xl border border-gray-200 p-4 mb-4 text-sm text-gray-600">
-              <p className="font-medium text-gray-800 mb-1">How it works</p>
+              <p className="font-medium text-gray-800 mb-1">{t.batch_howItWorks}</p>
               <ol className="list-decimal list-inside space-y-1 text-xs text-gray-500">
-                <li>Download the template below</li>
-                <li>One row per service — use the same <strong>Slip #</strong> to group multiple techs into one slip</li>
-                <li>Put payment on any one row in the group; leave it blank on the others</li>
-                <li>Set the date above and upload the file</li>
+                <li>{t.batch_step1}</li>
+                <li>{t.batch_step2}</li>
+                <li>{t.batch_step3}</li>
+                <li>{t.batch_step4}</li>
               </ol>
             </div>
 
@@ -469,7 +471,7 @@ export default function SlipList() {
               onClick={downloadTemplate}
               className="w-full flex items-center justify-center gap-2 border border-gray-300 text-gray-700 rounded-lg py-2.5 text-sm font-medium hover:bg-gray-50 mb-3"
             >
-              <Download size={15} /> Download Template
+              <Download size={15} /> {t.batch_downloadTpl}
             </button>
 
             <input ref={fileRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleBatchImport} />
@@ -478,13 +480,13 @@ export default function SlipList() {
               disabled={batchLoading}
               className="w-full flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-pink-700 disabled:opacity-50 mb-4"
             >
-              <Upload size={15} /> {batchLoading ? 'Importing…' : 'Upload & Import'}
+              <Upload size={15} /> {batchLoading ? t.batch_importing : t.batch_uploadImport}
             </button>
 
             {batchPending && (
               <div className="flex flex-col gap-2">
                 <div className="text-sm font-medium text-gray-800">
-                  {batchPending.payloads.length} row{batchPending.payloads.length !== 1 ? 's' : ''} ready, {batchPending.errors.length} with errors:
+                  {batchPending.payloads.length} {batchPending.payloads.length !== 1 ? t.batch_rowsReady : t.batch_rowReady}, {batchPending.errors.length} {t.batch_withErrors}
                 </div>
                 <div className="max-h-40 overflow-y-auto flex flex-col gap-1">
                   {batchPending.errors.map((err, i) => (
@@ -505,7 +507,7 @@ export default function SlipList() {
                     onClick={() => doImport(batchPending.payloads)}
                     className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700 disabled:opacity-50"
                   >
-                    {batchLoading ? 'Importing…' : `Submit ${batchPending.payloads.length} valid row${batchPending.payloads.length !== 1 ? 's' : ''}`}
+                    {batchLoading ? t.batch_importing : `${t.batch_submitValid} ${batchPending.payloads.length} ${batchPending.payloads.length !== 1 ? t.batch_validRows : t.batch_validRow}`}
                   </button>
                 </div>
               </div>
@@ -518,7 +520,7 @@ export default function SlipList() {
                 onClick={removeLastBatch}
                 className="w-full border border-red-300 text-red-600 rounded-lg py-2 text-sm font-medium hover:bg-red-50 disabled:opacity-50"
               >
-                {batchLoading ? 'Removing…' : `Remove imported batch (${batchIds.length} slip${batchIds.length !== 1 ? 's' : ''})`}
+                {batchLoading ? t.batch_removing : `${t.batch_removeImported} (${batchIds.length} ${batchIds.length !== 1 ? t.batch_slips : t.batch_slip})`}
               </button>
             )}
 
@@ -527,7 +529,7 @@ export default function SlipList() {
                 {batchStatus.success > 0 && (
                   <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 rounded-lg px-3 py-2">
                     <CheckCircle size={15} />
-                    {batchStatus.success} slip{batchStatus.success !== 1 ? 's' : ''} imported successfully
+                    {batchStatus.success} {batchStatus.success !== 1 ? t.batch_importedOk : t.batch_importedOk1}
                   </div>
                 )}
                 {batchStatus.errors.map((err, i) => (
@@ -541,15 +543,15 @@ export default function SlipList() {
 
       <div className="grid grid-cols-3 gap-4 mb-6">
         <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-500 mb-1">Slips</p>
+          <p className="text-xs text-gray-500 mb-1">{t.slips_slips}</p>
           <p className="text-2xl font-bold text-gray-900">{loading ? '—' : activeSlips.length}</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-500 mb-1">Revenue (pre-tax)</p>
+          <p className="text-xs text-gray-500 mb-1">{t.slips_revenue}</p>
           <p className="text-2xl font-bold text-gray-900">{loading ? '—' : fmt(totalRevenue)}</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-500 mb-1">Voided</p>
+          <p className="text-xs text-gray-500 mb-1">{t.slips_voided}</p>
           <p className="text-2xl font-bold text-gray-400">{loading ? '—' : slips.filter(s => s.is_voided).length}</p>
         </div>
       </div>
@@ -561,10 +563,10 @@ export default function SlipList() {
       ) : slips.length === 0 ? (
         <div className="bg-white rounded-xl border border-gray-200 p-12 text-center">
           <AlertCircle className="mx-auto mb-3 text-gray-300" size={40} />
-          <p className="text-gray-500">No slips for this date</p>
+          <p className="text-gray-500">{t.slips_noSlips}</p>
           {selectedDate === TODAY && (
             <Link to="/slips/new" className="inline-block mt-4 text-pink-600 text-sm font-medium hover:underline">
-              Create the first slip
+              {t.slips_createFirst}
             </Link>
           )}
         </div>
@@ -608,7 +610,7 @@ export default function SlipList() {
                 <div className="text-right shrink-0">
                   <p className="font-semibold text-gray-900">{fmt(slip.total)}</p>
                   <p className="text-xs text-gray-400">
-                    {slip.line_items?.length ?? 0} service{slip.line_items?.length !== 1 ? 's' : ''}
+                    {slip.line_items?.length ?? 0} {slip.line_items?.length !== 1 ? t.slips_services : t.slips_service}
                   </p>
                 </div>
                 <Eye size={16} className="text-gray-300 shrink-0" />

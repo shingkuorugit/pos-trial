@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { db } from '../lib/db.js'
+import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { BarChart2 } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
@@ -7,6 +8,7 @@ import ExportButton from '../components/ExportButton.jsx'
 const TODAY = torontoToday()
 
 export default function Reports() {
+  const { t } = useLanguage()
   const [dateFrom, setDateFrom] = useState(TODAY)
   const [dateTo,   setDateTo]   = useState(TODAY)
   const [report,   setReport]   = useState(null)
@@ -80,17 +82,17 @@ export default function Reports() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">Reports</h1>
+      <h1 className="text-2xl font-bold text-gray-900 mb-6">{t.reports_title}</h1>
 
       <div className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
         <div className="flex flex-wrap gap-3 items-end">
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">From</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">{t.reports_from}</label>
             <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
               className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">To</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">{t.reports_to}</label>
             <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
               className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
           </div>
@@ -99,9 +101,9 @@ export default function Reports() {
             disabled={loading}
             className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700 disabled:opacity-60"
           >
-            <BarChart2 size={16} /> {loading ? 'Loading…' : 'Run Report'}
+            <BarChart2 size={16} /> {loading ? t.loading : t.reports_run}
           </button>
-          {report && <ExportButton onExport={handleExport} label="Export CSV" />}
+          {report && <ExportButton onExport={handleExport} label={t.reports_exportCsv} />}
         </div>
       </div>
 
@@ -109,10 +111,10 @@ export default function Reports() {
         <div className="flex flex-col gap-5">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[
-              ['Slips',   report.slipCount],
-              ['Revenue', fmt(report.totalRevenue)],
-              ['Tax',     fmt(report.totalTax)],
-              ['Tips',    fmt(report.totalTips)],
+              [t.reports_slips,   report.slipCount],
+              [t.reports_revenue, fmt(report.totalRevenue)],
+              [t.reports_tax,     fmt(report.totalTax)],
+              [t.reports_tips,    fmt(report.totalTips)],
             ].map(([label, value]) => (
               <div key={label} className="bg-white rounded-xl border border-gray-200 p-4">
                 <p className="text-xs text-gray-500 mb-1">{label}</p>
@@ -123,14 +125,14 @@ export default function Reports() {
 
           {report.slipCount === 0 && (
             <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-gray-400">
-              No slips in this date range
+              {t.reports_noSlips}
             </div>
           )}
 
           {Object.keys(report.byTech).length > 0 && (
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
               <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
-                <h2 className="font-semibold text-gray-800">By Tech</h2>
+                <h2 className="font-semibold text-gray-800">{t.reports_byTech}</h2>
               </div>
               <div className="divide-y divide-gray-100">
                 {Object.entries(report.byTech)
@@ -139,8 +141,8 @@ export default function Reports() {
                     <div key={name} className="flex items-center justify-between px-5 py-3 text-sm">
                       <span className="font-medium text-gray-800">{name}</span>
                       <div className="flex gap-6 text-gray-500">
-                        <span>{data.services} services</span>
-                        <span>{fmt(data.revenue)} revenue</span>
+                        <span>{data.services} {t.reports_servicesCount}</span>
+                        <span>{fmt(data.revenue)} {t.reports_revenueLabel}</span>
                       </div>
                     </div>
                   ))}
@@ -151,7 +153,7 @@ export default function Reports() {
           {Object.keys(report.byService).length > 0 && (
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
               <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
-                <h2 className="font-semibold text-gray-800">Top Services</h2>
+                <h2 className="font-semibold text-gray-800">{t.reports_topServices}</h2>
               </div>
               <div className="divide-y divide-gray-100">
                 {Object.entries(report.byService)
@@ -176,7 +178,7 @@ export default function Reports() {
           {Object.values(report.byPayment).some(v => v > 0) && (
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
               <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
-                <h2 className="font-semibold text-gray-800">Payment Methods</h2>
+                <h2 className="font-semibold text-gray-800">{t.reports_paymentMethods}</h2>
               </div>
               <div className="divide-y divide-gray-100">
                 {Object.entries(report.byPayment).map(([method, amount]) => (

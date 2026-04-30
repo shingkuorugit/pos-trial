@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
+import { useLanguage } from '../context/LanguageContext'
 import { fmt } from '../utils/calculations.js'
 import { Edit2, AlertTriangle, ArrowLeft, X } from 'lucide-react'
 
@@ -9,6 +10,7 @@ export default function SlipDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { role } = useAuth()
+  const { t } = useLanguage()
   const isOwner   = role === 'owner'
   const isManager = role === 'manager' || isOwner
 
@@ -43,14 +45,14 @@ export default function SlipDetail() {
   }
 
   if (loading) {
-    return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
+    return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
   }
 
   if (!slip) {
     return (
       <div className="text-center py-16">
-        <p className="text-gray-500 mb-4">Slip not found.</p>
-        <Link to="/slips" className="text-pink-600 text-sm hover:underline">Back to slips</Link>
+        <p className="text-gray-500 mb-4">{t.detail_notFound}</p>
+        <Link to="/slips" className="text-pink-600 text-sm hover:underline">{t.detail_backToSlips}</Link>
       </div>
     )
   }
@@ -87,16 +89,16 @@ export default function SlipDetail() {
                 to={`/slips/${id}/edit`}
                 className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-1.5 rounded-lg text-sm hover:bg-gray-50"
               >
-                <Edit2 size={14} /> Edit
+                <Edit2 size={14} /> {t.edit}
               </Link>
             ) : (
-              <span className="text-xs text-gray-400 self-center">Day closed</span>
+              <span className="text-xs text-gray-400 self-center">{t.detail_dayClosed}</span>
             )}
             <button
               onClick={() => setVoidModal(true)}
               className="flex items-center gap-1.5 border border-red-300 text-red-700 px-3 py-1.5 rounded-lg text-sm hover:bg-red-50"
             >
-              <AlertTriangle size={14} /> Void
+              <AlertTriangle size={14} /> {t.detail_void}
             </button>
           </div>
         )}
@@ -119,7 +121,7 @@ export default function SlipDetail() {
 
         {slip.tips?.length > 0 && (
           <div className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="font-semibold text-gray-800 mb-3">Tips</h2>
+            <h2 className="font-semibold text-gray-800 mb-3">{t.detail_tips}</h2>
             {slip.tips.map(t => (
               <div key={t.id} className="flex justify-between text-sm mb-1.5">
                 <span className="text-gray-700">{t.techName}</span>
@@ -131,43 +133,43 @@ export default function SlipDetail() {
               </div>
             ))}
             <div className="border-t border-gray-100 mt-2 pt-2 flex justify-between text-sm font-medium">
-              <span>Tips Total</span>
+              <span>{t.detail_tipsTotal}</span>
               <span>{fmt(tipsTotal)}</span>
             </div>
           </div>
         )}
 
         <div className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="font-semibold text-gray-800 mb-3">Summary</h2>
+          <h2 className="font-semibold text-gray-800 mb-3">{t.detail_summary}</h2>
           <div className="flex flex-col gap-1.5 text-sm">
-            <div className="flex justify-between"><span className="text-gray-500">Subtotal</span><span>{fmt(slip.subtotal)}</span></div>
+            <div className="flex justify-between"><span className="text-gray-500">{t.detail_subtotal}</span><span>{fmt(slip.subtotal)}</span></div>
             {slip.discount_amount > 0 && (
               <div className="flex justify-between text-green-700">
-                <span>Discount{slip.discount_reason ? ` (${slip.discount_reason})` : ''}</span>
+                <span>{t.detail_discount}{slip.discount_reason ? ` (${slip.discount_reason})` : ''}</span>
                 <span>-{fmt(slip.discount_amount)}</span>
               </div>
             )}
-            <div className="flex justify-between"><span className="text-gray-500">Tax ({(slip.tax_rate * 100).toFixed(0)}%)</span><span>{fmt(slip.tax_amount)}</span></div>
+            <div className="flex justify-between"><span className="text-gray-500">{t.detail_tax} ({(slip.tax_rate * 100).toFixed(0)}%)</span><span>{fmt(slip.tax_amount)}</span></div>
             {slip.surcharge_amount > 0 && (
               <div className="flex justify-between text-orange-600">
-                <span>Card Surcharge</span><span>+{fmt(slip.surcharge_amount)}</span>
+                <span>{t.detail_cardSurcharge}</span><span>+{fmt(slip.surcharge_amount)}</span>
               </div>
             )}
             {slip.surcharge_amount < 0 && (
               <div className="flex justify-between text-green-700">
-                <span>Cash Discount</span><span>{fmt(slip.surcharge_amount)}</span>
+                <span>{t.detail_cashDiscount}</span><span>{fmt(slip.surcharge_amount)}</span>
               </div>
             )}
             <div className="flex justify-between font-semibold border-t border-gray-100 pt-1.5 mt-1">
-              <span>Total</span><span>{fmt(slip.total)}</span>
+              <span>{t.detail_total}</span><span>{fmt(slip.total)}</span>
             </div>
           </div>
         </div>
 
         <div className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="font-semibold text-gray-800 mb-3">Payment</h2>
+          <h2 className="font-semibold text-gray-800 mb-3">{t.detail_payment}</h2>
           <div className="flex flex-col gap-1.5 text-sm">
-            {[['Cash', slip.payment_cash], ['Credit', slip.payment_credit], ['Debit', slip.payment_debit], ['Gift Card', slip.payment_gift_card], ['E-Transfer', slip.payment_etransfer]]
+            {[[t.detail_cash, slip.payment_cash], [t.detail_credit, slip.payment_credit], [t.detail_debit, slip.payment_debit], [t.detail_giftCard, slip.payment_gift_card], [t.detail_eTransfer, slip.payment_etransfer]]
               .filter(([, v]) => (v || 0) > 0)
               .map(([label, value]) => (
                 <div key={label} className="flex justify-between">
@@ -180,20 +182,20 @@ export default function SlipDetail() {
 
         {slip.notes && (
           <div className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="font-semibold text-gray-800 mb-2">Notes</h2>
+            <h2 className="font-semibold text-gray-800 mb-2">{t.detail_notes}</h2>
             <p className="text-sm text-gray-600">{slip.notes}</p>
           </div>
         )}
 
         {((slip.loyalty_credits_earned || 0) > 0 || (slip.referral_credits_used || 0) > 0) && (
           <div className="bg-white rounded-xl border border-gray-200 p-5">
-            <h2 className="font-semibold text-gray-800 mb-2">Loyalty</h2>
+            <h2 className="font-semibold text-gray-800 mb-2">{t.detail_loyalty}</h2>
             <div className="flex flex-col gap-1 text-sm">
               {(slip.loyalty_credits_earned || 0) > 0 && (
-                <p className="text-gray-600">Earned {slip.loyalty_credits_earned} loyalty credit{slip.loyalty_credits_earned !== 1 ? 's' : ''}</p>
+                <p className="text-gray-600">{t.detail_earnedCredits} {slip.loyalty_credits_earned} {slip.loyalty_credits_earned !== 1 ? t.detail_loyaltyCredits : t.detail_loyaltyCredit}</p>
               )}
               {(slip.referral_credits_used || 0) > 0 && (
-                <p className="text-gray-600">{slip.referral_credits_used} credit{slip.referral_credits_used !== 1 ? 's' : ''} redeemed ({fmt(slip.referral_discount_amount)} off)</p>
+                <p className="text-gray-600">{slip.referral_credits_used} {slip.referral_credits_used !== 1 ? t.detail_creditsUsedP : t.detail_creditsUsed} ({fmt(slip.referral_discount_amount)} {t.loyalty_off})</p>
               )}
             </div>
           </div>
@@ -201,7 +203,7 @@ export default function SlipDetail() {
 
         {slip.is_voided && slip.void_reason && (
           <div className="bg-red-50 border border-red-200 rounded-xl p-5">
-            <h2 className="font-semibold text-red-700 mb-1">Void Reason</h2>
+            <h2 className="font-semibold text-red-700 mb-1">{t.detail_voidReason}</h2>
             <p className="text-sm text-red-600">{slip.void_reason}</p>
           </div>
         )}
@@ -211,23 +213,23 @@ export default function SlipDetail() {
         <div className="fixed inset-0 bg-black/30 z-40 flex items-center justify-center p-4" onClick={() => setVoidModal(false)}>
           <div className="bg-white rounded-2xl w-full max-w-sm p-6" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-gray-900">Void Slip</h2>
+              <h2 className="text-lg font-bold text-gray-900">{t.detail_voidTitle}</h2>
               <button onClick={() => setVoidModal(false)} className="p-1.5 hover:bg-gray-100 rounded-lg"><X size={18} /></button>
             </div>
-            <p className="text-sm text-gray-500 mb-4">This cannot be undone. Optionally enter a reason.</p>
+            <p className="text-sm text-gray-500 mb-4">{t.detail_voidWarning}</p>
             <form onSubmit={handleVoid}>
               <input
                 type="text"
-                placeholder="Reason (optional)"
+                placeholder={t.detail_voidReason2}
                 value={voidReason}
                 onChange={e => setVoidReason(e.target.value)}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-red-400"
                 autoFocus
               />
               <div className="flex gap-2">
-                <button type="button" onClick={() => setVoidModal(false)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
+                <button type="button" onClick={() => setVoidModal(false)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.cancel}</button>
                 <button type="submit" disabled={voiding} className="flex-1 bg-red-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-red-700 disabled:opacity-50">
-                  {voiding ? 'Voiding…' : 'Void Slip'}
+                  {voiding ? t.detail_voiding : t.detail_voidConfirm}
                 </button>
               </div>
             </form>

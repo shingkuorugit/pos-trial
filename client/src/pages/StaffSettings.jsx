@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { supabase } from '../lib/supabase.js'
+import { useLanguage } from '../context/LanguageContext'
 import { Plus, Edit2, ToggleLeft, ToggleRight, UserPlus, Eye, EyeOff, Trash2, KeyRound } from 'lucide-react'
 import SearchableSelect from '../components/SearchableSelect.jsx'
 import { useAuth } from '../context/AuthContext'
@@ -21,12 +22,13 @@ const EMPTY_DRAFT = { name: '', commission_pct: '', is_active: true }
 const EMPTY_LOGIN = { name: '', email: '', password: '', role: 'tech', techId: '' }
 
 function TechEditForm({ draft, setDraft, onSave, onCancel, title }) {
+  const { t } = useLanguage()
   return (
     <form onSubmit={onSave} className="bg-white rounded-xl border-2 border-pink-300 p-5">
       <p className="text-xs font-semibold text-pink-600 uppercase tracking-wide mb-4">{title}</p>
       <div className="flex flex-col gap-4 mb-5">
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">Full Name *</label>
+          <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_fullName} *</label>
           <input
             required autoFocus
             value={draft.name}
@@ -36,7 +38,7 @@ function TechEditForm({ draft, setDraft, onSave, onCancel, title }) {
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">Commission Rate *</label>
+          <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_commissionRate} *</label>
           <div className="flex items-center gap-2">
             <input
               required type="number" step="0.1" min="0" max="100"
@@ -46,7 +48,7 @@ function TechEditForm({ draft, setDraft, onSave, onCancel, title }) {
               className="w-28 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
             />
             <span className="text-sm text-gray-500 font-medium">%</span>
-            <span className="text-xs text-gray-400 ml-1">of service price before tax</span>
+            <span className="text-xs text-gray-400 ml-1">{t.staff_commissionHint}</span>
           </div>
         </div>
         <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -56,12 +58,12 @@ function TechEditForm({ draft, setDraft, onSave, onCancel, title }) {
             onChange={e => setDraft(d => ({ ...d, is_active: e.target.checked }))}
             className="w-4 h-4 rounded accent-pink-600"
           />
-          <span className="text-sm text-gray-700">Active — can be assigned to slips</span>
+          <span className="text-sm text-gray-700">{t.staff_activeAssign}</span>
         </label>
       </div>
       <div className="flex gap-2">
-        <button type="button" onClick={onCancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
-        <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-pink-700">Save Changes</button>
+        <button type="button" onClick={onCancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.staff_cancel}</button>
+        <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-pink-700">{t.staff_saveChanges}</button>
       </div>
     </form>
   )
@@ -81,6 +83,7 @@ async function apiRequest(method, body) {
 
 export default function StaffSettings() {
   const { user: currentUser } = useAuth()
+  const { t } = useLanguage()
 
   // ── Tech profile state ─────────────────────────────────────────────────────
   const [techs,     setTechs]     = useState([])
@@ -167,9 +170,9 @@ export default function StaffSettings() {
   async function handlePasswordReset(e) {
     e.preventDefault()
     setPwError(''); setPwSuccess(false)
-    if (pwNew.length < 6)                  { setPwError('New password must be at least 6 characters'); return }
-    if (pwNew !== pwConfirm)               { setPwError('New passwords do not match'); return }
-    if (isSelf && !pwCurrent)              { setPwError('Enter your current password'); return }
+    if (pwNew.length < 6)                  { setPwError(t.staff_pwTooShort); return }
+    if (pwNew !== pwConfirm)               { setPwError(t.staff_pwMismatch); return }
+    if (isSelf && !pwCurrent)              { setPwError(t.staff_pwNoCurrent); return }
     setPwSaving(true)
 
     if (isSelf) {
@@ -177,14 +180,14 @@ export default function StaffSettings() {
       const { error: verifyErr } = await supabase.auth.signInWithPassword({
         email: pwEmail, password: pwCurrent,
       })
-      if (verifyErr) { setPwError('Current password is incorrect'); setPwSaving(false); return }
+      if (verifyErr) { setPwError(t.staff_pwIncorrect); setPwSaving(false); return }
       // Update password
       const { error: updateErr } = await supabase.auth.updateUser({ password: pwNew })
       if (updateErr) { setPwError(updateErr.message); setPwSaving(false); return }
     } else {
       // Admin reset — no current password needed
       const { ok, data } = await apiRequest('PATCH', { userId: pwUserId, password: pwNew })
-      if (!ok) { setPwError(data.error ?? 'Failed to reset password'); setPwSaving(false); return }
+      if (!ok) { setPwError(data.error ?? t.staff_pwFailed); setPwSaving(false); return }
     }
 
     setPwSuccess(true)
@@ -205,7 +208,7 @@ export default function StaffSettings() {
       techId:   loginDraft.role === 'tech' ? loginDraft.techId || null : null,
     })
     if (!ok) {
-      setLoginError(data.error ?? 'Failed to create login')
+      setLoginError(data.error ?? t.staff_pwFailed)
       setLoginSaving(false)
       return
     }
@@ -224,7 +227,7 @@ export default function StaffSettings() {
   const activeTechs   = techs.filter(t => t.is_active)
   const inactiveTechs = techs.filter(t => !t.is_active)
 
-  if (loading) return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
+  if (loading) return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
 
   return (
     <div className="max-w-xl mx-auto">
@@ -232,25 +235,25 @@ export default function StaffSettings() {
       {/* ── Tech Profiles ─────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Staff Settings</h1>
-          <p className="text-sm text-gray-500 mt-0.5">{activeTechs.length} active · {inactiveTechs.length} inactive</p>
+          <h1 className="text-2xl font-bold text-gray-900">{t.staff_title}</h1>
+          <p className="text-sm text-gray-500 mt-0.5">{activeTechs.length} {t.staff_activeCount} · {inactiveTechs.length} {t.staff_inactiveCount}</p>
         </div>
         <button
           onClick={startAdd}
           disabled={editingId !== null}
           className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700 disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          <Plus size={16} /> Add Tech
+          <Plus size={16} /> {t.staff_addTech}
         </button>
       </div>
 
       <div className="flex flex-col gap-3 mb-10">
         {editingId === 'new' && (
-          <TechEditForm draft={draft} setDraft={setDraft} onSave={handleSave} onCancel={cancelEdit} title="New Tech" />
+          <TechEditForm draft={draft} setDraft={setDraft} onSave={handleSave} onCancel={cancelEdit} title={t.staff_newTech} />
         )}
         {techs.map(tech => (
           editingId === tech.id ? (
-            <TechEditForm key={tech.id} draft={draft} setDraft={setDraft} onSave={handleSave} onCancel={cancelEdit} title={`Editing — ${tech.name}`} />
+            <TechEditForm key={tech.id} draft={draft} setDraft={setDraft} onSave={handleSave} onCancel={cancelEdit} title={`${t.staff_editing} — ${tech.name}`} />
           ) : (
             <div key={tech.id} className={`bg-white rounded-xl border border-gray-200 px-5 py-4 flex items-center justify-between gap-4 ${!tech.is_active ? 'opacity-50' : ''}`}>
               <div className="flex items-center gap-3 min-w-0">
@@ -260,16 +263,16 @@ export default function StaffSettings() {
                 <div className="min-w-0">
                   <p className="font-semibold text-gray-900">{tech.name}</p>
                   <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                    <span className="text-xs font-semibold text-pink-700 bg-pink-50 px-2 py-0.5 rounded-full">{(tech.commission_pct * 100).toFixed(1)}% commission</span>
+                    <span className="text-xs font-semibold text-pink-700 bg-pink-50 px-2 py-0.5 rounded-full">{(tech.commission_pct * 100).toFixed(1)}% {t.staff_commissionBadge}</span>
                     {tech.is_active
-                      ? <span className="text-xs font-medium text-green-700 bg-green-50 px-2 py-0.5 rounded-full">Active</span>
-                      : <span className="text-xs font-medium text-red-600 bg-red-50 px-2 py-0.5 rounded-full">Inactive</span>}
+                      ? <span className="text-xs font-medium text-green-700 bg-green-50 px-2 py-0.5 rounded-full">{t.staff_activeBadge}</span>
+                      : <span className="text-xs font-medium text-red-600 bg-red-50 px-2 py-0.5 rounded-full">{t.staff_inactiveBadge}</span>}
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button onClick={() => startEdit(tech)} disabled={editingId !== null} className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
-                  <Edit2 size={13} /> Edit
+                  <Edit2 size={13} /> {t.techs_edit}
                 </button>
                 <button onClick={() => toggleActive(tech)} disabled={editingId !== null} title={tech.is_active ? 'Deactivate' : 'Activate'} className={`p-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed ${tech.is_active ? 'text-green-600 hover:bg-green-50' : 'text-gray-400 hover:bg-gray-100'}`}>
                   {tech.is_active ? <ToggleRight size={22} /> : <ToggleLeft size={22} />}
@@ -284,25 +287,25 @@ export default function StaffSettings() {
       <div className="border-t border-gray-200 pt-8">
         <div className="flex items-center justify-between mb-5">
           <div>
-            <h2 className="text-lg font-bold text-gray-900">Logins</h2>
-            <p className="text-sm text-gray-500">App accounts and access levels</p>
+            <h2 className="text-lg font-bold text-gray-900">{t.staff_loginsTitle}</h2>
+            <p className="text-sm text-gray-500">{t.staff_loginsSubtitle}</p>
           </div>
           <button
             onClick={() => { setShowAddLogin(true); setLoginError(''); setLoginDraft(EMPTY_LOGIN) }}
             disabled={showAddLogin}
             className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <UserPlus size={15} /> Add Login
+            <UserPlus size={15} /> {t.staff_addLogin}
           </button>
         </div>
 
         {/* Add Login Form */}
         {showAddLogin && (
           <form onSubmit={handleCreateLogin} className="bg-white rounded-xl border-2 border-pink-300 p-5 mb-4">
-            <p className="text-xs font-semibold text-pink-600 uppercase tracking-wide mb-4">New Login</p>
+            <p className="text-xs font-semibold text-pink-600 uppercase tracking-wide mb-4">{t.staff_newLogin}</p>
             <div className="flex flex-col gap-3 mb-4">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Full Name *</label>
+                <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_fullName} *</label>
                 <input
                   required autoFocus
                   value={loginDraft.name}
@@ -312,7 +315,7 @@ export default function StaffSettings() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Email *</label>
+                <label className="block text-xs font-medium text-gray-600 mb-1">{t.login_email} *</label>
                 <input
                   required type="email"
                   value={loginDraft.email}
@@ -322,7 +325,7 @@ export default function StaffSettings() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Password *</label>
+                <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_passwordLabel} *</label>
                 <div className="relative">
                   <input
                     required
@@ -330,7 +333,7 @@ export default function StaffSettings() {
                     minLength={6}
                     value={loginDraft.password}
                     onChange={e => setLoginDraft(d => ({ ...d, password: e.target.value }))}
-                    placeholder="Min. 6 characters"
+                    placeholder={t.staff_minChars}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                   />
                   <button type="button" onClick={() => setShowPassword(p => !p)} className="absolute right-3 top-2.5 text-gray-400 hover:text-gray-600">
@@ -339,7 +342,7 @@ export default function StaffSettings() {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Role *</label>
+                <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_roleLabel} *</label>
                 <div className="flex flex-col gap-2">
                   {ROLES.map(r => (
                     <label key={r.value} className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${loginDraft.role === r.value ? 'border-pink-400 bg-pink-50' : 'border-gray-200 hover:bg-gray-50'}`}>
@@ -359,7 +362,7 @@ export default function StaffSettings() {
               </div>
               {loginDraft.role === 'tech' && (
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">Link to Tech Profile (optional)</label>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_linkTech}</label>
                   <SearchableSelect
                     value={loginDraft.techId}
                     onChange={val => setLoginDraft(d => ({ ...d, techId: val }))}
@@ -367,15 +370,15 @@ export default function StaffSettings() {
                     placeholder="— None —"
                     className="w-full"
                   />
-                  <p className="text-xs text-gray-400 mt-1">Allows this login to be the default tech on new slips</p>
+                  <p className="text-xs text-gray-400 mt-1">{t.staff_linkTechHint}</p>
                 </div>
               )}
             </div>
             {loginError && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 mb-3">{loginError}</p>}
             <div className="flex gap-2">
-              <button type="button" onClick={() => setShowAddLogin(false)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
+              <button type="button" onClick={() => setShowAddLogin(false)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.staff_cancel}</button>
               <button type="submit" disabled={loginSaving} className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-pink-700 disabled:opacity-50">
-                {loginSaving ? 'Creating…' : 'Create Login'}
+                {loginSaving ? t.staff_creating : t.staff_createLogin}
               </button>
             </div>
           </form>
@@ -383,9 +386,9 @@ export default function StaffSettings() {
 
         {/* User list */}
         {usersLoading ? (
-          <div className="text-center py-6 text-sm text-gray-400">Loading logins…</div>
+          <div className="text-center py-6 text-sm text-gray-400">{t.staff_loadingLogins}</div>
         ) : users.length === 0 ? (
-          <div className="text-center py-6 text-sm text-gray-400">No logins yet</div>
+          <div className="text-center py-6 text-sm text-gray-400">{t.staff_noLogins}</div>
         ) : (
           <div className="flex flex-col gap-2">
             {users.map(u => (
@@ -424,19 +427,19 @@ export default function StaffSettings() {
                 {pwUserId === u.id && (
                   <form onSubmit={handlePasswordReset} className="border-t border-pink-100 bg-pink-50 px-5 py-4">
                     <p className="text-xs font-semibold text-pink-700 uppercase tracking-wide mb-3">
-                      {isSelf ? 'Change Your Password' : `Reset Password — ${u.name}`}
+                      {isSelf ? t.staff_changePassword : `${t.staff_resetPasswordFor} — ${u.name}`}
                     </p>
                     <div className="flex flex-col gap-2.5">
                       {isSelf && (
                         <div>
-                          <label className="block text-xs font-medium text-gray-600 mb-1">Current Password</label>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_currentPassword}</label>
                           <div className="relative">
                             <input
                               type={pwShowCur ? 'text' : 'password'}
                               autoFocus
                               value={pwCurrent}
                               onChange={e => { setPwCurrent(e.target.value); setPwError('') }}
-                              placeholder="Current password"
+                              placeholder={t.staff_currentPwHint}
                               className="w-full border border-gray-300 rounded-lg px-3 py-2 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white"
                             />
                             <button type="button" onClick={() => setPwShowCur(v => !v)} className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-600">
@@ -446,14 +449,14 @@ export default function StaffSettings() {
                         </div>
                       )}
                       <div>
-                        <label className="block text-xs font-medium text-gray-600 mb-1">New Password</label>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_newPassword}</label>
                         <div className="relative">
                           <input
                             type={pwShowNew ? 'text' : 'password'}
                             autoFocus={!isSelf}
                             value={pwNew}
                             onChange={e => { setPwNew(e.target.value); setPwError('') }}
-                            placeholder="Min. 6 characters"
+                            placeholder={t.staff_minChars}
                             className="w-full border border-gray-300 rounded-lg px-3 py-2 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white"
                           />
                           <button type="button" onClick={() => setPwShowNew(v => !v)} className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-600">
@@ -462,13 +465,13 @@ export default function StaffSettings() {
                         </div>
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-gray-600 mb-1">Confirm New Password</label>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_confirmPassword}</label>
                         <div className="relative">
                           <input
                             type={pwShowCon ? 'text' : 'password'}
                             value={pwConfirm}
                             onChange={e => { setPwConfirm(e.target.value); setPwError('') }}
-                            placeholder="Repeat new password"
+                            placeholder={t.staff_confirmPwHint}
                             className="w-full border border-gray-300 rounded-lg px-3 py-2 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 bg-white"
                           />
                           <button type="button" onClick={() => setPwShowCon(v => !v)} className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-600">
@@ -478,11 +481,11 @@ export default function StaffSettings() {
                       </div>
                     </div>
                     {pwError   && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 mt-2">{pwError}</p>}
-                    {pwSuccess && <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 mt-2">Password updated successfully.</p>}
+                    {pwSuccess && <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 mt-2">{t.staff_pwUpdated}</p>}
                     <div className="flex gap-2 mt-3">
-                      <button type="button" onClick={closePwForm} className="flex-1 border border-gray-300 bg-white text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
+                      <button type="button" onClick={closePwForm} className="flex-1 border border-gray-300 bg-white text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.staff_cancel}</button>
                       <button type="submit" disabled={pwSaving} className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-pink-700 disabled:opacity-50">
-                        {pwSaving ? 'Saving…' : 'Update Password'}
+                        {pwSaving ? t.loading : t.staff_updatePassword}
                       </button>
                     </div>
                     {!isSelf && (
@@ -492,7 +495,7 @@ export default function StaffSettings() {
                           onClick={() => { closePwForm(); handleDeleteLogin(u.id, u.name) }}
                           className="w-full flex items-center justify-center gap-2 text-sm text-red-600 hover:text-red-700 hover:bg-red-50 border border-red-200 rounded-lg py-2"
                         >
-                          <Trash2 size={14} /> Remove Login
+                          <Trash2 size={14} /> {t.staff_removeLogin}
                         </button>
                       </div>
                     )}

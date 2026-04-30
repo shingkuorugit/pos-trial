@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
+import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { Lock, ChevronDown, ChevronUp } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
@@ -9,6 +10,7 @@ import * as XLSX from 'xlsx'
 
 function StaffBreakdown({ slips }) {
   const [expandedTech, setExpandedTech] = useState(null)
+  const { t } = useLanguage()
 
   const byTech = useMemo(() => {
     const map = {}
@@ -52,14 +54,14 @@ function StaffBreakdown({ slips }) {
   return (
     <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
       <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
-        <h2 className="font-semibold text-gray-800 text-sm">Staff Summary</h2>
-        <p className="text-xs text-gray-400 mt-0.5">Click a tech to see their transaction detail</p>
+        <h2 className="font-semibold text-gray-800 text-sm">{t.close_staffSummary}</h2>
+        <p className="text-xs text-gray-400 mt-0.5">{t.close_clickTech}</p>
       </div>
       <div className="grid grid-cols-4 text-xs font-semibold text-gray-500 uppercase px-5 py-2 border-b border-gray-100">
-        <span>Tech</span>
-        <span className="text-right">Services</span>
-        <span className="text-right">Cash Tips</span>
-        <span className="text-right">Card Tips</span>
+        <span>{t.close_tech}</span>
+        <span className="text-right">{t.close_services2}</span>
+        <span className="text-right">{t.close_cashTips}</span>
+        <span className="text-right">{t.close_cardTips}</span>
       </div>
       {byTech.map(tech => {
         const isOpen = expandedTech === tech.techId
@@ -82,10 +84,10 @@ function StaffBreakdown({ slips }) {
             {isOpen && (
               <div className="bg-pink-50 border-t border-pink-100 px-5 pb-3 pt-2">
                 <div className="grid grid-cols-4 text-xs font-semibold text-pink-400 uppercase mb-1.5">
-                  <span>Client</span>
-                  <span>Service(s)</span>
-                  <span className="text-right">Amount</span>
-                  <span className="text-right">Tips</span>
+                  <span>{t.close_client}</span>
+                  <span>{t.close_service}</span>
+                  <span className="text-right">{t.close_amount}</span>
+                  <span className="text-right">{t.close_tipsCol}</span>
                 </div>
                 {detail.map((row, i) => (
                   <div key={i} className="grid grid-cols-4 text-xs text-gray-700 py-1.5 border-t border-pink-100 first:border-0">
@@ -101,7 +103,7 @@ function StaffBreakdown({ slips }) {
                   </div>
                 ))}
                 <div className="grid grid-cols-4 text-xs font-semibold text-gray-700 pt-1.5 mt-1 border-t border-pink-200">
-                  <span className="col-span-2">Total</span>
+                  <span className="col-span-2">{t.close_total}</span>
                   <span className="text-right">{fmt(detail.reduce((s, r) => s + r.amount, 0))}</span>
                   <span className="text-right text-gray-600">
                     {fmt(detail.reduce((s, r) => s + r.cashTip + r.cardTip, 0))}
@@ -113,7 +115,7 @@ function StaffBreakdown({ slips }) {
         )
       })}
       <div className="grid grid-cols-4 items-center px-5 py-3 bg-gray-50 font-semibold text-sm border-t border-gray-200">
-        <span>Total</span>
+        <span>{t.close_total}</span>
         <span className="text-right">{fmt(totalRevenue)}</span>
         <span className="text-right">{fmt(totalCashTips)}</span>
         <span className="text-right">{fmt(totalCardTips)}</span>
@@ -131,11 +133,11 @@ function addDays(dateStr, n) {
 const TODAY = torontoToday()
 
 const METHODS = [
-  { key: 'cash',      label: 'Cash',       tooltip: 'Envelope Cash' },
-  { key: 'credit',    label: 'Credit',     tooltip: 'Total Credit Amount Received — Credit Sales + HST + Card Tips' },
-  { key: 'debit',     label: 'Debit',      tooltip: 'Total Debit Amount Received — Debit Sales + HST + Card Tips' },
-  { key: 'etransfer', label: 'E-Transfer', tooltip: null },
-  { key: 'gift_card', label: 'Gift Card',  tooltip: null },
+  { key: 'cash',      labelKey: 'close_cash',      tooltip: 'Envelope Cash' },
+  { key: 'credit',    labelKey: 'close_credit',    tooltip: 'Total Credit Amount Received — Credit Sales + HST + Card Tips' },
+  { key: 'debit',     labelKey: 'close_debit',     tooltip: 'Total Debit Amount Received — Debit Sales + HST + Card Tips' },
+  { key: 'etransfer', labelKey: 'close_eTransfer', tooltip: null },
+  { key: 'gift_card', labelKey: 'close_giftCard',  tooltip: null },
 ]
 
 function Tooltip({ text }) {
@@ -151,6 +153,7 @@ function Tooltip({ text }) {
 
 export default function DailyClose() {
   const { user, role } = useAuth()
+  const { t } = useLanguage()
   const [searchParams] = useSearchParams()
 
   const [selectedDate, setSelectedDate] = useState(() => {
@@ -335,8 +338,8 @@ export default function DailyClose() {
       [],
       // Payment reconciliation
       ['PAYMENT RECONCILIATION', 'Expected', 'Actual', 'Variance'],
-      ...METHODS.map(({ key, label }) => [
-        label,
+      ...METHODS.map(({ key, labelKey }) => [
+        t[labelKey],
         key === 'cash' ? expectedCashNet : expected[key],
         effectiveActual(key),
         variance(key),
@@ -440,14 +443,14 @@ export default function DailyClose() {
   }
 
   if (loading) {
-    return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
+    return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
   }
 
   return (
     <div className="max-w-2xl mx-auto">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Daily Close</h1>
+          <h1 className="text-2xl font-bold text-gray-900">{t.close_title}</h1>
           <div className="flex items-center gap-1 mt-1">
             <button
               onClick={() => setSelectedDate(d => addDays(d, -1))}
@@ -463,7 +466,7 @@ export default function DailyClose() {
               <button
                 onClick={() => setSelectedDate(TODAY)}
                 className="ml-2 text-xs text-pink-600 hover:underline"
-              >Today</button>
+              >{t.today}</button>
             )}
           </div>
         </div>
@@ -472,44 +475,44 @@ export default function DailyClose() {
 
       {!isToday && !canEdit && (
         <div className="bg-gray-50 border border-gray-200 text-gray-600 rounded-lg px-4 py-3 text-sm mb-5">
-          Read only — closes can only be edited within 2 days.
+          {t.close_readOnly}
         </div>
       )}
 
       {!isToday && canEdit && (
         <div className="bg-blue-50 border border-blue-200 text-blue-700 rounded-lg px-4 py-3 text-sm mb-5">
           {role === 'owner' && daysAgo > 1
-            ? 'Viewing past date — you can submit or update this close as owner.'
-            : 'Previous day — you can still submit or update this close.'}
+            ? t.close_pastOwner
+            : t.close_prevDay}
         </div>
       )}
 
       {submitted && (
         <div className="bg-green-50 border border-green-200 text-green-700 rounded-lg px-4 py-3 text-sm mb-5">
-          Daily close submitted. You can update it below if needed.
+          {t.close_submitted}
         </div>
       )}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
         <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-500 mb-1">Slips</p>
+          <p className="text-xs text-gray-500 mb-1">{t.close_slips}</p>
           <p className="text-2xl font-bold">{todaySlips.length}</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-500 mb-1">Services</p>
+          <p className="text-xs text-gray-500 mb-1">{t.close_services}</p>
           <p className="text-2xl font-bold text-pink-700">{fmt(totalServiceRevenue)}</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-500 mb-1">Tax / HST</p>
+          <p className="text-xs text-gray-500 mb-1">{t.close_taxHst}</p>
           <p className="text-2xl font-bold text-gray-700">{fmt(totalTax)}</p>
           {totalSurcharge !== 0 && (
             <p className="text-xs text-gray-400 mt-0.5">
-              {totalSurcharge > 0 ? `+${fmt(totalSurcharge)} surcharge` : `${fmt(totalSurcharge)} cash disc.`}
+              {totalSurcharge > 0 ? `+${fmt(totalSurcharge)} ${t.close_surcharge}` : `${fmt(totalSurcharge)} ${t.close_cashDisc}`}
             </p>
           )}
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <p className="text-xs text-gray-500 mb-1">Tips</p>
+          <p className="text-xs text-gray-500 mb-1">{t.close_tips}</p>
           <p className="text-2xl font-bold text-gray-700">{fmt(totalTips)}</p>
         </div>
       </div>
@@ -517,27 +520,27 @@ export default function DailyClose() {
       <form onSubmit={handleSubmit}>
 
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-4 py-3 text-sm mb-5 font-medium">
-          Before you do anything — put <span className="font-bold">${tillFloat.toFixed(0)}</span> back in the cash till.
+          {t.close_beforeFloat} <span className="font-bold">${tillFloat.toFixed(0)}</span> {t.close_backInTill}
         </div>
 
         {/* ── Cash Adjustments ── */}
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
           <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
-            <h2 className="font-semibold text-gray-800 text-sm">Cash Adjustments</h2>
-            <p className="text-xs text-gray-400 mt-0.5">Enter these before counting the envelope — sets the expected cash below</p>
+            <h2 className="font-semibold text-gray-800 text-sm">{t.close_cashAdj}</h2>
+            <p className="text-xs text-gray-400 mt-0.5">{t.close_cashAdjHint}</p>
           </div>
           <div className="px-5 py-4 flex flex-col gap-3">
             <div className="flex items-center justify-between text-sm">
-              <span className="text-gray-600">Cash collected from slips</span>
+              <span className="text-gray-600">{t.close_cashCollected}</span>
               <span className="font-medium text-gray-800">{fmt(expected.cash)}</span>
             </div>
             <div className="flex items-center justify-between text-sm">
-              <span className="text-gray-600">Cash tips paid out to techs</span>
+              <span className="text-gray-600">{t.close_cashTipsPaid}</span>
               <span className="font-medium text-gray-800">− {fmt(totalCashTips)}</span>
             </div>
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-3">
-                <label className="text-sm text-gray-600 shrink-0">Cash expenses</label>
+                <label className="text-sm text-gray-600 shrink-0">{t.close_cashExpenses}</label>
                 <div className="flex items-center gap-1.5">
                   <span className="text-gray-400 text-sm">−</span>
                   <input
@@ -552,7 +555,7 @@ export default function DailyClose() {
               {(canEdit || cashExpensesNotes) && (
                 <input
                   type="text"
-                  placeholder="Expense notes (e.g. supplies, float top-up…)"
+                  placeholder={t.close_expenseNotes}
                   value={cashExpensesNotes}
                   onChange={e => setCashExpensesNotes(e.target.value)}
                   disabled={!canEdit}
@@ -561,7 +564,7 @@ export default function DailyClose() {
               )}
             </div>
             <div className="flex items-center justify-between text-sm font-semibold border-t border-gray-100 pt-3">
-              <span className="text-gray-700">Expected cash in envelope</span>
+              <span className="text-gray-700">{t.close_expectedEnv}</span>
               <span className="text-pink-700">{fmt(Math.max(expectedCashNet, 0))}</span>
             </div>
           </div>
@@ -570,8 +573,8 @@ export default function DailyClose() {
         {/* ── Clover Batch Summary ── */}
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
           <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
-            <h2 className="font-semibold text-gray-800 text-sm">Clover Batch Summary</h2>
-            <p className="text-xs text-gray-400 mt-0.5">Enter numbers from your Clover end-of-day report — Credit and Debit will fill automatically</p>
+            <h2 className="font-semibold text-gray-800 text-sm">{t.close_cloverTitle}</h2>
+            <p className="text-xs text-gray-400 mt-0.5">{t.close_cloverHint}</p>
           </div>
           <div className="px-5 py-4 grid grid-cols-2 gap-3">
             {[
@@ -605,12 +608,12 @@ export default function DailyClose() {
         {/* ── Reconciliation table ── */}
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
           <div className="grid grid-cols-4 text-xs font-semibold text-gray-500 uppercase px-5 py-3 border-b border-gray-100 bg-gray-50">
-            <span>Method</span>
-            <span className="text-right">Expected</span>
-            <span className="text-right">Actual</span>
-            <span className="text-right">Variance</span>
+            <span>{t.close_method}</span>
+            <span className="text-right">{t.close_expected}</span>
+            <span className="text-right">{t.close_actual}</span>
+            <span className="text-right">{t.close_variance}</span>
           </div>
-          {METHODS.map(({ key, label, tooltip }) => {
+          {METHODS.map(({ key, labelKey, tooltip }) => {
             const v   = variance(key)
             const exp = key === 'cash' ? expectedCashNet : expected[key]
             const count = txCounts[key]
@@ -618,10 +621,10 @@ export default function DailyClose() {
               <div key={key} className="grid grid-cols-4 items-center px-5 py-3 border-b border-gray-100 last:border-0">
                 <div>
                   <div className="flex items-center text-sm font-medium text-gray-700">
-                    {label}
+                    {t[labelKey]}
                     {tooltip && <Tooltip text={tooltip} />}
                   </div>
-                  <div className="text-xs text-gray-400 mt-0.5">{count} transaction{count !== 1 ? 's' : ''}</div>
+                  <div className="text-xs text-gray-400 mt-0.5">{count} {count !== 1 ? t.close_transactions : t.close_transaction}</div>
                 </div>
                 <span className="text-sm text-right text-gray-600">{fmt(exp)}</span>
                 <div className="flex justify-end">
@@ -643,7 +646,7 @@ export default function DailyClose() {
             )
           })}
           <div className="grid grid-cols-4 items-center px-5 py-3 bg-gray-50 font-semibold text-sm border-t border-gray-200">
-            <span>Total</span>
+            <span>{t.close_total}</span>
             <span className="text-right">{fmt(totalExpected)}</span>
             <span className="text-right">{fmt(totalActual)}</span>
             <span className={`text-right ${totalVariance === 0 ? 'text-gray-400' : 'text-red-600'}`}>
@@ -655,11 +658,11 @@ export default function DailyClose() {
         <StaffBreakdown slips={todaySlips} />
 
         <div className="bg-white rounded-xl border border-gray-200 p-5 mb-5">
-          <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+          <label className="block text-sm font-medium text-gray-700 mb-1">{t.close_notes}</label>
           <textarea
             rows={2} value={notes}
             onChange={e => setNotes(e.target.value)}
-            placeholder="Any notes for today's close…"
+            placeholder={t.close_notesHint}
             disabled={!canEdit}
             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 resize-none disabled:bg-gray-50 disabled:text-gray-500"
           />
@@ -667,7 +670,7 @@ export default function DailyClose() {
 
         {saveError && (
           <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm mb-2">
-            <p className="font-medium mb-0.5">Save failed</p>
+            <p className="font-medium mb-0.5">{t.close_saveFailed}</p>
             <p className="text-xs">{saveError}</p>
           </div>
         )}
@@ -679,7 +682,7 @@ export default function DailyClose() {
             className="w-full flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-3 text-sm font-medium hover:bg-pink-700 disabled:opacity-60"
           >
             <Lock size={16} />
-            {saving ? 'Saving…' : submitted ? 'Update Daily Close' : 'Submit Daily Close'}
+            {saving ? t.close_saving : submitted ? t.close_update : t.close_submit}
           </button>
         )}
       </form>

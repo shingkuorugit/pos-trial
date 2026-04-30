@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { db } from '../lib/db.js'
+import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday, formatPhone, phoneDigits } from '../utils/calculations.js'
 import { Search, UserPlus, X, ChevronDown, ChevronUp, Download, Upload, AlertCircle } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
@@ -23,13 +24,14 @@ function formatDate(dateStr) {
 
 function VisitDetail({ clientId, date }) {
   const [slips, setSlips] = useState([])
+  const { t } = useLanguage()
 
   useEffect(() => {
     db.getSlipsByClientAndDate(clientId, date).then(setSlips)
   }, [clientId, date])
 
   if (slips.length === 0) {
-    return <p className="text-xs text-gray-400 py-1">No slip record found for this date.</p>
+    return <p className="text-xs text-gray-400 py-1">{t.clients_noSlipRecord}</p>
   }
 
   return (
@@ -63,6 +65,7 @@ function VisitDetail({ clientId, date }) {
 
 function ClientDetail({ client, onClose }) {
   const [expandedDate, setExpandedDate] = useState(null)
+  const { t } = useLanguage()
 
   const visitDates = client.visit_dates ?? (client.last_visit_date ? [client.last_visit_date] : [])
 
@@ -83,7 +86,7 @@ function ClientDetail({ client, onClose }) {
               ID {formatClientId(client.client_id_number)} · {client.visit_count || 0} visits
             </p>
             {(client.referral_credits || 0) > 0 && (
-              <p className="text-sm text-green-700 font-medium mt-0.5">{client.referral_credits} referral credit{client.referral_credits !== 1 ? 's' : ''} available</p>
+              <p className="text-sm text-green-700 font-medium mt-0.5">{client.referral_credits} {client.referral_credits !== 1 ? t.clients_loyaltyP : t.clients_loyalty}</p>
             )}
           </div>
           <button onClick={onClose} className="p-1.5 hover:bg-gray-100 rounded-lg shrink-0">
@@ -95,25 +98,25 @@ function ClientDetail({ client, onClose }) {
           <div className="flex flex-col gap-1.5 text-sm">
             {client.phone && (
               <div className="flex gap-3">
-                <span className="text-gray-400 w-14 shrink-0">Phone</span>
+                <span className="text-gray-400 w-14 shrink-0">{t.clients_phone}</span>
                 <span className="text-gray-800">{formatPhone(client.phone)}</span>
               </div>
             )}
             {client.email && (
               <div className="flex gap-3">
-                <span className="text-gray-400 w-14 shrink-0">Email</span>
+                <span className="text-gray-400 w-14 shrink-0">{t.clients_email}</span>
                 <span className="text-gray-800">{client.email}</span>
               </div>
             )}
             {client.notes && (
               <div className="flex gap-3">
-                <span className="text-gray-400 w-14 shrink-0">Notes</span>
+                <span className="text-gray-400 w-14 shrink-0">{t.clients_notes}</span>
                 <span className="text-gray-700 italic">{client.notes}</span>
               </div>
             )}
             {client.created_at && (
               <div className="flex gap-3">
-                <span className="text-gray-400 w-14 shrink-0">Since</span>
+                <span className="text-gray-400 w-14 shrink-0">{t.clients_since}</span>
                 <span className="text-gray-500">{formatDate(client.created_at.slice(0, 10))}</span>
               </div>
             )}
@@ -122,7 +125,7 @@ function ClientDetail({ client, onClose }) {
           {visitDates.length > 0 && (
             <div>
               <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-                Recent Visits
+                {t.clients_recentVisits}
               </h3>
               <div className="flex flex-col gap-1">
                 {visitDates.map(date => {
@@ -152,7 +155,7 @@ function ClientDetail({ client, onClose }) {
           )}
 
           {visitDates.length === 0 && (
-            <p className="text-sm text-gray-400 text-center py-2">No visit history recorded.</p>
+            <p className="text-sm text-gray-400 text-center py-2">{t.clients_noVisitHistory}</p>
           )}
         </div>
       </div>
@@ -161,6 +164,7 @@ function ClientDetail({ client, onClose }) {
 }
 
 function MergeModal({ clientA, clientB, onClose, onMerged }) {
+  const { t } = useLanguage()
   const [keepId,    setKeepId]    = useState(clientA.id)
   const [nameFrom,  setNameFrom]  = useState(clientA.id)
   const [emailFrom, setEmailFrom] = useState(clientA.id)
@@ -236,8 +240,8 @@ function MergeModal({ clientA, clientB, onClose, onMerged }) {
 
         <div className="flex items-center justify-between p-5 pb-4 border-b border-gray-100 shrink-0">
           <div>
-            <h2 className="text-lg font-bold text-gray-900">Merge Duplicate Clients</h2>
-            <p className="text-xs text-gray-500 mt-0.5">Both share phone {formatPhone(clientA.phone)}</p>
+            <h2 className="text-lg font-bold text-gray-900">{t.clients_mergeDuplicates}</h2>
+            <p className="text-xs text-gray-500 mt-0.5">{t.clients_sharePhone} {formatPhone(clientA.phone)}</p>
           </div>
           <button onClick={onClose} className="p-1.5 hover:bg-gray-100 rounded-lg"><X size={18} /></button>
         </div>
@@ -246,7 +250,7 @@ function MergeModal({ clientA, clientB, onClose, onMerged }) {
 
           {/* Which record's ID to keep */}
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Keep which Client ID?</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{t.clients_keepId}</p>
             <div className="flex flex-col gap-2">
               {[clientA, clientB].map(c => (
                 <label key={c.id} className={`flex items-center gap-3 cursor-pointer rounded-lg px-3 py-2.5 border ${keepId === c.id ? 'border-pink-300 bg-pink-50' : 'border-gray-200 hover:bg-gray-50'}`}>
@@ -264,7 +268,7 @@ function MergeModal({ clientA, clientB, onClose, onMerged }) {
 
           {/* Field-level choices */}
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Choose field values</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{t.clients_chooseFields}</p>
             <div className="divide-y divide-gray-100">
               <FieldRow label="Name"  valA={clientA.name}  valB={clientB.name}  fromId={nameFrom}  setFromId={setNameFrom} />
               <FieldRow label="Email" valA={clientA.email} valB={clientB.email} fromId={emailFrom} setFromId={setEmailFrom} />
@@ -274,20 +278,20 @@ function MergeModal({ clientA, clientB, onClose, onMerged }) {
 
           {/* Merged result summary */}
           <div className="bg-gray-50 rounded-xl px-4 py-3 text-sm flex flex-col gap-1.5">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-0.5">Merged result</p>
-            <div className="flex justify-between"><span className="text-gray-500">Name</span><span className="font-medium text-gray-900">{mergedName}</span></div>
-            <div className="flex justify-between"><span className="text-gray-500">Phone</span><span className="text-gray-700">{formatPhone(clientA.phone)}</span></div>
-            {mergedEmail && <div className="flex justify-between"><span className="text-gray-500">Email</span><span className="text-gray-700">{mergedEmail}</span></div>}
-            <div className="flex justify-between"><span className="text-gray-500">Total visits</span><span className="text-gray-700">{totalVisits}</span></div>
-            {totalCredits > 0 && <div className="flex justify-between"><span className="text-gray-500">Referral credits</span><span className="font-medium text-green-700">{totalCredits}</span></div>}
-            <div className="flex justify-between"><span className="text-gray-500">Slips re-assigned</span><span className="text-gray-700">{reassigned}</span></div>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-0.5">{t.clients_mergedResult}</p>
+            <div className="flex justify-between"><span className="text-gray-500">{t.clients_name}</span><span className="font-medium text-gray-900">{mergedName}</span></div>
+            <div className="flex justify-between"><span className="text-gray-500">{t.clients_phone}</span><span className="text-gray-700">{formatPhone(clientA.phone)}</span></div>
+            {mergedEmail && <div className="flex justify-between"><span className="text-gray-500">{t.clients_email}</span><span className="text-gray-700">{mergedEmail}</span></div>}
+            <div className="flex justify-between"><span className="text-gray-500">{t.clients_totalVisitsLabel}</span><span className="text-gray-700">{totalVisits}</span></div>
+            {totalCredits > 0 && <div className="flex justify-between"><span className="text-gray-500">{t.clients_referralCreditLbl}</span><span className="font-medium text-green-700">{totalCredits}</span></div>}
+            <div className="flex justify-between"><span className="text-gray-500">{t.clients_slipsReassigned}</span><span className="text-gray-700">{reassigned}</span></div>
           </div>
         </div>
 
         <div className="p-5 pt-3 border-t border-gray-100 flex gap-3 shrink-0">
-          <button onClick={onClose} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
+          <button onClick={onClose} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.clients_cancel}</button>
           <button onClick={handleConfirm} disabled={saving} className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700 disabled:opacity-50">
-            {saving ? 'Merging…' : 'Confirm Merge'}
+            {saving ? t.clients_merging : t.clients_confirmMerge}
           </button>
         </div>
 
@@ -297,6 +301,7 @@ function MergeModal({ clientA, clientB, onClose, onMerged }) {
 }
 
 export default function Clients() {
+  const { t } = useLanguage()
   const [clients,       setClients]       = useState([])
   const [loading,       setLoading]       = useState(true)
   const [search,        setSearch]        = useState('')

@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react'
 import { db } from '../../lib/db.js'
+import { useLanguage } from '../../context/LanguageContext'
 import { Plus, Edit2, ToggleLeft, ToggleRight, Check, X } from 'lucide-react'
 
 const EMPTY = { name: '', commission_pct: '', is_active: true }
 
 export default function Techs() {
+  const { t } = useLanguage()
   const [techs, setTechs] = useState([])
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState(null)
@@ -72,30 +74,30 @@ export default function Techs() {
   }
 
   if (loading) {
-    return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
+    return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
   }
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Nail Techs</h1>
+          <h1 className="text-2xl font-bold text-gray-900">{t.techs_title}</h1>
           <p className="text-sm text-gray-500 mt-0.5">Click a commission % to edit it directly</p>
         </div>
         <button
           onClick={startAdd}
           className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700"
         >
-          <Plus size={16} /> Add Tech
+          <Plus size={16} /> {t.techs_add}
         </button>
       </div>
 
       {showForm && (
         <form onSubmit={handleSave} className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
-          <h2 className="font-semibold text-gray-800 mb-4">{editing ? 'Edit Tech' : 'New Tech'}</h2>
+          <h2 className="font-semibold text-gray-800 mb-4">{editing ? t.techs_editTech : t.techs_newTech}</h2>
           <div className="grid grid-cols-2 gap-3 mb-4">
             <div className="col-span-2">
-              <label className="block text-xs font-medium text-gray-600 mb-1">Name *</label>
+              <label className="block text-xs font-medium text-gray-600 mb-1">{t.techs_name} *</label>
               <input
                 required
                 value={form.name}
@@ -104,14 +106,14 @@ export default function Techs() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Commission % *</label>
+              <label className="block text-xs font-medium text-gray-600 mb-1">{t.techs_commission} *</label>
               <input
                 required
                 type="number"
                 step="0.1"
                 min="0"
                 max="100"
-                placeholder="e.g. 45"
+                placeholder={t.techs_commissionHint}
                 value={form.commission_pct}
                 onChange={e => setForm(f => ({ ...f, commission_pct: e.target.value }))}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
@@ -130,14 +132,14 @@ export default function Techs() {
             </div>
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
-            <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700">Save</button>
+            <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.techs_cancel}</button>
+            <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700">{t.techs_save}</button>
           </div>
         </form>
       )}
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        {techs.length === 0 && <p className="text-center py-12 text-gray-500">No techs yet</p>}
+        {techs.length === 0 && <p className="text-center py-12 text-gray-500">{t.techs_noTechs}</p>}
         {techs.map(tech => (
           <div
             key={tech.id}
@@ -146,7 +148,7 @@ export default function Techs() {
             <div className="flex items-center gap-4 min-w-0">
               <div className="min-w-0">
                 <p className="font-medium text-gray-900">{tech.name}</p>
-                {!tech.is_active && <span className="text-xs text-red-500">Inactive</span>}
+                {!tech.is_active && <span className="text-xs text-red-500">{t.techs_inactive}</span>}
               </div>
 
               {editingComm === tech.id ? (
