@@ -245,7 +245,7 @@ export default function SlipForm() {
   const serviceTotal   = calcTotal(subtotal, totalDiscountAmt, taxAmt)
   const tipsTotal      = calcTipsTotal(tips)
   const creditSurcharge = calcCreditSurcharge(settings, serviceTotal + tipsTotal, payment.credit)
-  const cashDiscount    = calcCashDiscount(settings, serviceTotal, payment)
+  const cashDiscount    = calcCashDiscount(settings, Math.max(subtotal - totalDiscountAmt, 0), payment)
   const surchargeAmt    = parseFloat((creditSurcharge - cashDiscount).toFixed(2))
   const total           = parseFloat((serviceTotal + surchargeAmt).toFixed(2))
   const grandTotal   = calcGrandTotal(total, tipsTotal)
