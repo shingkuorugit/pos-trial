@@ -1,5 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { db } from '../lib/db.js'
+import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { Search, ChevronDown, Upload, X } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
@@ -56,6 +57,7 @@ function getPresetRange(preset) {
 }
 
 function MultiSelect({ label, options, selected, onChange }) {
+  const { t } = useLanguage()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   useEffect(() => {
@@ -63,7 +65,7 @@ function MultiSelect({ label, options, selected, onChange }) {
     document.addEventListener('mousedown', onDown)
     return () => document.removeEventListener('mousedown', onDown)
   }, [])
-  const display = selected.length === 0 ? 'All' : `${selected.length} selected`
+  const display = selected.length === 0 ? t.rawReport_all : `${selected.length} selected`
   function toggle(id) {
     onChange(selected.includes(id) ? selected.filter(x => x !== id) : [...selected, id])
   }
@@ -79,7 +81,7 @@ function MultiSelect({ label, options, selected, onChange }) {
         <div className="absolute top-full left-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-30 w-52 max-h-56 overflow-y-auto">
           <button type="button" onClick={() => { onChange([]); setOpen(false) }}
             className="w-full text-left px-3 py-2 text-sm text-pink-600 font-medium hover:bg-pink-50 border-b border-gray-100">
-            All (clear)
+            {t.rawReport_allClear}
           </button>
           {options.map(opt => (
             <label key={opt.id} className="flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-gray-50 cursor-pointer">
@@ -94,30 +96,24 @@ function MultiSelect({ label, options, selected, onChange }) {
 }
 
 const PRESETS = [
-  { key: 'today',      label: 'Today' },
-  { key: 'this_week',  label: 'This Week' },
-  { key: 'last_week',  label: 'Last Week' },
-  { key: 'this_month', label: 'This Month' },
-  { key: 'last_month', label: 'Last Month' },
-  { key: 'custom',     label: 'Custom' },
+  { key: 'today',      labelKey: 'rawReport_today' },
+  { key: 'this_week',  labelKey: 'rawReport_thisWeek' },
+  { key: 'last_week',  labelKey: 'rawReport_lastWeek' },
+  { key: 'this_month', labelKey: 'rawReport_thisMonth' },
+  { key: 'last_month', labelKey: 'rawReport_lastMonth' },
+  { key: 'custom',     labelKey: 'rawReport_custom' },
 ]
 
 const PAYMENT_OPTIONS = [
-  { key: 'all',       label: 'All Methods' },
-  { key: 'cash',      label: 'Cash' },
-  { key: 'credit',    label: 'Credit' },
-  { key: 'debit',     label: 'Debit' },
-  { key: 'gift_card', label: 'Gift Card' },
-]
-
-const COL_HEADERS = [
-  'Date', 'Slip ID', 'Client', 'Service', 'Tech',
-  'Price', 'Comm %', 'Commission',
-  'Cash Tip', 'Card Tip', 'Discount',
-  'Payment', 'Subtotal', 'Tax', 'Total',
+  { key: 'all',       labelKey: 'rawReport_allMethods' },
+  { key: 'cash',      labelKey: 'rawReport_cash' },
+  { key: 'credit',    labelKey: 'rawReport_credit' },
+  { key: 'debit',     labelKey: 'rawReport_debit' },
+  { key: 'gift_card', labelKey: 'rawReport_giftCard' },
 ]
 
 export default function RawSlipReport() {
+  const { t } = useLanguage()
   const [techs,    setTechs]    = useState([])
   const [services, setServices] = useState([])
   const [allSlips, setAllSlips] = useState([])
@@ -137,7 +133,7 @@ export default function RawSlipReport() {
   // Fetch techs and services once on mount
   useEffect(() => {
     Promise.all([db.getTechs(), db.getServices()]).then(([ts, svcs]) => {
-      setTechs(ts.filter(t => t.is_active))
+      setTechs(ts.filter(tc => tc.is_active))
       setServices(svcs.filter(s => s.is_active))
     })
   }, [])
@@ -174,7 +170,7 @@ export default function RawSlipReport() {
     const result = []
     filtered.forEach(slip => {
       const tipMap = {}
-      ;(slip.tips || []).forEach(t => { tipMap[t.techId] = t })
+      ;(slip.tips || []).forEach(tip => { tipMap[tip.techId] = tip })
 
       const parts = []
       if ((slip.payment_cash      || 0) > 0) parts.push('Cash')
@@ -256,12 +252,12 @@ export default function RawSlipReport() {
         map[row.techId].cardTips += row.cardTip
       }
     })
-    return Object.values(map).sort((a, b) => a.name.localeCompare(b.name)).map(t => ({
-      name: t.name, slipCount: t.slipIds.size,
-      revenue:    parseFloat(t.revenue.toFixed(2)),
-      commission: parseFloat(t.commission.toFixed(2)),
-      tips:       parseFloat((t.cashTips + t.cardTips).toFixed(2)),
-      payout:     parseFloat((t.commission + t.cashTips + t.cardTips).toFixed(2)),
+    return Object.values(map).sort((a, b) => a.name.localeCompare(b.name)).map(tech => ({
+      name: tech.name, slipCount: tech.slipIds.size,
+      revenue:    parseFloat(tech.revenue.toFixed(2)),
+      commission: parseFloat(tech.commission.toFixed(2)),
+      tips:       parseFloat((tech.cashTips + tech.cardTips).toFixed(2)),
+      payout:     parseFloat((tech.commission + tech.cashTips + tech.cardTips).toFixed(2)),
     }))
   }, [rows])
 
@@ -281,7 +277,7 @@ export default function RawSlipReport() {
         return lower.includes('date') && lower.includes('slip id')
       })
       if (headerIdx === -1) {
-        setCorrectionStatus({ error: 'Could not find "Date" and "Slip ID" columns. Please use an exported Slip Report file.' })
+        setCorrectionStatus({ error: t.rawReport_errNoColumns })
         setCorrectionLoading(false)
         return
       }
@@ -306,7 +302,7 @@ export default function RawSlipReport() {
 
       const entries = Object.entries(dateMap)
       if (entries.length === 0) {
-        setCorrectionStatus({ error: 'No valid Slip ID + Date pairs found. Make sure you are uploading an exported Slip Report file with full Slip IDs (use the Export to Excel button, then re-upload that file).' })
+        setCorrectionStatus({ error: t.rawReport_errNoPairs })
         setCorrectionLoading(false)
         return
       }
@@ -328,7 +324,7 @@ export default function RawSlipReport() {
 
       setCorrectionStatus({ updated, errors })
     } catch {
-      setCorrectionStatus({ error: 'Could not read the file. Make sure it is a valid .xlsx file.' })
+      setCorrectionStatus({ error: t.rawReport_errReadFile })
     }
     setCorrectionLoading(false)
     if (correctionFileRef.current) correctionFileRef.current.value = ''
@@ -370,8 +366,8 @@ export default function RawSlipReport() {
     <div>
       <div className="flex items-start justify-between mb-4 gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Slip Report</h1>
-          <p className="text-sm text-gray-500 mt-0.5">One row per service line item</p>
+          <h1 className="text-2xl font-bold text-gray-900">{t.rawReport_title}</h1>
+          <p className="text-sm text-gray-500 mt-0.5">{t.rawReport_subtitle}</p>
         </div>
         <div className="flex gap-2 flex-wrap justify-end">
           <button
@@ -379,7 +375,7 @@ export default function RawSlipReport() {
             disabled={correctionLoading}
             className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-40"
           >
-            <Upload size={16} /> {correctionLoading ? 'Updating…' : 'Upload Date Corrections'}
+            <Upload size={16} /> {correctionLoading ? t.rawReport_updating : t.rawReport_uploadCorrections}
           </button>
           <ExportButton onExport={handleExport} disabled={rows.length === 0} />
           <input
@@ -394,11 +390,11 @@ export default function RawSlipReport() {
           <div>
             {correctionStatus.error ? correctionStatus.error : (
               <>
-                <span className="font-medium">{correctionStatus.updated} slip{correctionStatus.updated !== 1 ? 's' : ''} updated.</span>
+                <span className="font-medium">{correctionStatus.updated} {correctionStatus.updated !== 1 ? t.rawReport_slipsUpdated : t.rawReport_slipUpdated}</span>
                 {correctionStatus.errors.length > 0 && (
-                  <p className="text-xs mt-0.5 opacity-80">Failed: {correctionStatus.errors.join(', ')}</p>
+                  <p className="text-xs mt-0.5 opacity-80">{t.rawReport_updateFailed} {correctionStatus.errors.join(', ')}</p>
                 )}
-                <p className="text-xs mt-1 text-green-600">Remember to regenerate payroll for any affected weeks, and resubmit daily closes for the corrected dates.</p>
+                <p className="text-xs mt-1 text-green-600">{t.rawReport_updateHint}</p>
               </>
             )}
           </div>
@@ -411,38 +407,38 @@ export default function RawSlipReport() {
           {PRESETS.map(p => (
             <button key={p.key} onClick={() => applyPreset(p.key)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${preset === p.key ? 'bg-pink-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-              {p.label}
+              {t[p.labelKey]}
             </button>
           ))}
         </div>
         <div className="flex flex-wrap gap-4 items-end">
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">From</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">{t.rawReport_from}</label>
             <input type="date" value={dateFrom}
               onChange={e => { setDateFrom(e.target.value); setPreset('custom') }}
               className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">To</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">{t.rawReport_to}</label>
             <input type="date" value={dateTo}
               onChange={e => { setDateTo(e.target.value); setPreset('custom') }}
               className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
           </div>
-          <MultiSelect label="Nail Tech"  options={techs.map(t => ({ id: t.id, name: t.name }))}    selected={selectedTechs}    onChange={setSelectedTechs} />
-          <MultiSelect label="Service"    options={services.map(s => ({ id: s.id, name: s.name }))} selected={selectedServices} onChange={setSelectedServices} />
+          <MultiSelect label={t.rawReport_nailTech} options={techs.map(tc => ({ id: tc.id, name: tc.name }))}    selected={selectedTechs}    onChange={setSelectedTechs} />
+          <MultiSelect label={t.rawReport_service}  options={services.map(s => ({ id: s.id, name: s.name }))} selected={selectedServices} onChange={setSelectedServices} />
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Payment Method</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">{t.rawReport_paymentMethod}</label>
             <select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}
               className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500">
-              {PAYMENT_OPTIONS.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
+              {PAYMENT_OPTIONS.map(o => <option key={o.key} value={o.key}>{t[o.labelKey]}</option>)}
             </select>
           </div>
           <div className="flex-1 min-w-44">
-            <label className="block text-xs font-medium text-gray-600 mb-1">Client Name</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">{t.rawReport_clientName}</label>
             <div className="relative">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
               <input type="text" value={clientSearch} onChange={e => setClientSearch(e.target.value)}
-                placeholder="Search client…"
+                placeholder={t.rawReport_searchClient}
                 className="w-full pl-8 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
             </div>
           </div>
@@ -452,11 +448,11 @@ export default function RawSlipReport() {
       {rows.length > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-5">
           {[
-            ['Slips',      summary.slipCount],
-            ['Revenue',    fmt(summary.totalRevenue)],
-            ['Commission', fmt(summary.totalCommission)],
-            ['Tips',       fmt(summary.totalTips)],
-            ['Discounts',  summary.totalDiscounts > 0 ? `-${fmt(summary.totalDiscounts)}` : '$0.00'],
+            [t.rawReport_slips,      summary.slipCount],
+            [t.rawReport_revenue,    fmt(summary.totalRevenue)],
+            [t.rawReport_commission, fmt(summary.totalCommission)],
+            [t.rawReport_tips,       fmt(summary.totalTips)],
+            [t.rawReport_discounts,  summary.totalDiscounts > 0 ? `-${fmt(summary.totalDiscounts)}` : '$0.00'],
           ].map(([label, val]) => (
             <div key={label} className="bg-white rounded-xl border border-gray-200 p-4">
               <p className="text-xs text-gray-500 mb-1">{label}</p>
@@ -468,15 +464,21 @@ export default function RawSlipReport() {
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         {loading ? (
-          <p className="text-center py-12 text-gray-400 text-sm">Loading…</p>
+          <p className="text-center py-12 text-gray-400 text-sm">{t.loading}</p>
         ) : rows.length === 0 ? (
-          <p className="text-center py-12 text-gray-400 text-sm">No results for the selected filters</p>
+          <p className="text-center py-12 text-gray-400 text-sm">{t.rawReport_noResults}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs whitespace-nowrap">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-200">
-                  {COL_HEADERS.map(col => (
+                  {[
+                    t.rawReport_colDate, t.rawReport_colSlipId, t.rawReport_colClient,
+                    t.rawReport_colService, t.rawReport_colTech, t.rawReport_colPrice,
+                    t.rawReport_colCommPct, t.rawReport_commission,
+                    t.rawReport_colCashTip, t.rawReport_colCardTip, t.rawReport_colDiscount,
+                    t.rawReport_colPayment, t.rawReport_colSubtotal, t.rawReport_colTax, t.rawReport_colTotal,
+                  ].map(col => (
                     <th key={col} className="px-3 py-2.5 text-left font-semibold text-gray-500 uppercase tracking-wide">{col}</th>
                   ))}
                 </tr>
@@ -508,7 +510,7 @@ export default function RawSlipReport() {
               </tbody>
               <tfoot>
                 <tr className="bg-gray-50 border-t-2 border-gray-200 text-xs font-semibold">
-                  <td className="px-3 py-2.5 text-gray-700" colSpan={2}>{summary.slipCount} slips · {summary.lineCount} lines</td>
+                  <td className="px-3 py-2.5 text-gray-700" colSpan={2}>{summary.slipCount} {t.rawReport_slips} · {summary.lineCount} {t.rawReport_lines}</td>
                   <td colSpan={3} />
                   <td className="px-3 py-2.5 text-right text-gray-900">{fmt(summary.totalRevenue)}</td>
                   <td />

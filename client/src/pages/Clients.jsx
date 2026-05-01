@@ -489,16 +489,16 @@ export default function Clients() {
   }
 
   if (loading) {
-    return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
+    return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
   }
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Clients</h1>
+          <h1 className="text-2xl font-bold text-gray-900">{t.clients_title}</h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            {(filterBy || search.trim()) ? `${filtered.length} of ${clients.length}` : clients.length} total
+            {(filterBy || search.trim()) ? `${filtered.length} of ${clients.length}` : clients.length} {t.clients_total}
           </p>
         </div>
         <div className="flex gap-2 flex-wrap justify-end">
@@ -506,21 +506,21 @@ export default function Clients() {
             onClick={downloadTemplate}
             className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50"
           >
-            <Download size={16} /> Template
+            <Download size={16} /> {t.template}
           </button>
           <button
             onClick={() => fileRef.current?.click()}
             disabled={importLoading}
             className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-40"
           >
-            <Upload size={16} /> {importLoading ? 'Importing…' : 'Import'}
+            <Upload size={16} /> {importLoading ? t.clients_importing : t.import}
           </button>
-          <ExportButton onExport={handleExport} label="Export" disabled={clients.length === 0} />
+          <ExportButton onExport={handleExport} label={t.export} disabled={clients.length === 0} />
           <button
             onClick={() => setShowAdd(o => !o)}
             className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700"
           >
-            <UserPlus size={16} /> Add Client
+            <UserPlus size={16} /> {t.clients_add}
           </button>
           <input
             ref={fileRef} type="file" accept=".xlsx,.xls" className="hidden"
@@ -534,9 +534,9 @@ export default function Clients() {
           <div>
             {importStatus.error
               ? importStatus.error
-              : <><span className="font-medium">{importStatus.added} client{importStatus.added !== 1 ? 's' : ''} added.</span>
+              : <><span className="font-medium">{importStatus.added} {importStatus.added !== 1 ? t.clients_addedCount : t.clients_addedCount1}</span>
                   {importStatus.skipped > 0 && (
-                    <p className="text-xs mt-0.5 opacity-80">{importStatus.skipped} skipped — already exist (duplicate ID).</p>
+                    <p className="text-xs mt-0.5 opacity-80">{importStatus.skipped} {t.clients_skippedDupe}</p>
                   )}
                   {importStatus.errors.length > 0 && (
                     <ul className="mt-1 list-disc list-inside text-xs opacity-80">
@@ -552,10 +552,10 @@ export default function Clients() {
 
       {showAdd && (
         <form onSubmit={handleAdd} className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
-          <h2 className="font-semibold text-gray-800 mb-4">New Client</h2>
+          <h2 className="font-semibold text-gray-800 mb-4">{t.clients_newClient}</h2>
           <div className="grid grid-cols-2 gap-3 mb-4">
             <div className="col-span-2">
-              <label className="block text-xs font-medium text-gray-600 mb-1">Name *</label>
+              <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_name} *</label>
               <input
                 required
                 value={form.name}
@@ -564,7 +564,7 @@ export default function Clients() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Phone</label>
+              <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_phone}</label>
               <input
                 type="tel"
                 placeholder="1 416-555-0101"
@@ -578,7 +578,7 @@ export default function Clients() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Email</label>
+              <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_email}</label>
               <input
                 type="email"
                 value={form.email}
@@ -587,7 +587,7 @@ export default function Clients() {
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-xs font-medium text-gray-600 mb-1">Notes</label>
+              <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_notes}</label>
               <input
                 value={form.notes}
                 onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
@@ -596,8 +596,8 @@ export default function Clients() {
             </div>
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={() => setShowAdd(false)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
-            <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700">Add Client</button>
+            <button type="button" onClick={() => setShowAdd(false)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.clients_cancel}</button>
+            <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700">{t.clients_add}</button>
           </div>
         </form>
       )}
@@ -606,7 +606,7 @@ export default function Clients() {
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
         <input
           type="text"
-          placeholder="Search by name or phone…"
+          placeholder={t.clients_searchPlaceholder}
           value={search}
           onChange={e => setSearch(e.target.value)}
           className="w-full pl-9 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
@@ -619,15 +619,15 @@ export default function Clients() {
           onChange={e => setSortBy(e.target.value)}
           className="text-sm border border-gray-200 rounded-lg px-2.5 py-1.5 text-gray-600 bg-white focus:outline-none focus:ring-2 focus:ring-pink-500"
         >
-          <option value="name">Name A–Z</option>
-          <option value="visits">Most Visits</option>
-          <option value="lastVisit">Last Visit</option>
-          <option value="recentlyAdded">Recently Added</option>
+          <option value="name">{t.clients_nameAZ}</option>
+          <option value="visits">{t.clients_mostVisits}</option>
+          <option value="lastVisit">{t.clients_lastVisitSort}</option>
+          <option value="recentlyAdded">{t.clients_recentlyAdded}</option>
         </select>
         {[
-          ['hasCredits',   'Has referral credits'],
-          ['neverVisited', 'Never visited'],
-          ['inactive',     'Inactive 90+ days'],
+          ['hasCredits',   t.clients_hasCredits],
+          ['neverVisited', t.clients_neverVisited],
+          ['inactive',     t.clients_inactive90],
         ].map(([key, label]) => (
           <button
             key={key}
@@ -653,7 +653,7 @@ export default function Clients() {
           }`}
         >
           <AlertCircle size={15} />
-          {dupeGroups.length} duplicate phone group{dupeGroups.length > 1 ? 's' : ''} — {showDupes ? 'Back to list' : 'Review'}
+          {dupeGroups.length} {dupeGroups.length > 1 ? t.clients_dupeGroupP : t.clients_dupeGroup} — {showDupes ? t.clients_backToList : t.clients_review}
         </button>
       )}
 
@@ -672,12 +672,12 @@ export default function Clients() {
                   <div className="flex items-center gap-2">
                     <AlertCircle size={14} className="text-orange-500 shrink-0" />
                     <span className="text-sm font-medium text-orange-800">
-                      {formatPhone(group[0].phone)} — {group.length} records with this number
+                      {formatPhone(group[0].phone)} — {group.length} {t.clients_recordsSuffix}
                     </span>
                   </div>
                   {isLarge && (
                     <p className="text-xs text-orange-600 pl-5">
-                      Large group — likely a placeholder phone number from an import, not real duplicates.
+                      {t.clients_largePlaceholder}
                     </p>
                   )}
                 </div>
@@ -688,7 +688,7 @@ export default function Clients() {
                       <div className="min-w-0">
                         <p className="font-medium text-gray-900">{client.name}</p>
                         <p className="text-xs text-gray-500 truncate">
-                          {[client.email].filter(Boolean).join('') || 'No email'}
+                          {[client.email].filter(Boolean).join('') || t.clients_noEmail}
                         </p>
                         {client.client_id_number && (
                           <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
@@ -697,14 +697,14 @@ export default function Clients() {
                       <div className="flex items-center gap-3 shrink-0 ml-4">
                         <div className="text-right">
                           <p className="text-sm font-medium text-gray-700">{client.visit_count || 0} visits</p>
-                          {recentDates[0] && <p className="text-xs text-gray-400">Last: {formatDate(recentDates[0])}</p>}
+                          {recentDates[0] && <p className="text-xs text-gray-400">{t.clients_lastLabel} {formatDate(recentDates[0])}</p>}
                         </div>
                         {ci > 0 && (
                           <button
                             onClick={() => setMergeTarget({ a: group[0], b: client })}
                             className="text-xs font-medium text-orange-600 border border-orange-300 rounded-lg px-3 py-1.5 hover:bg-orange-50"
                           >
-                            Merge
+                            {t.clients_merge}
                           </button>
                         )}
                       </div>
@@ -720,7 +720,7 @@ export default function Clients() {
                     })}
                     className="w-full px-5 py-2.5 text-xs text-orange-600 hover:bg-orange-50 border-t border-orange-100 text-left"
                   >
-                    {isExpanded ? 'Show less' : `Show ${hiddenCount} more record${hiddenCount > 1 ? 's' : ''}…`}
+                    {isExpanded ? t.clients_showLess : `${t.clients_review} ${hiddenCount} ${hiddenCount > 1 ? t.clients_showMoreP : t.clients_showMore}…`}
                   </button>
                 )}
               </div>
@@ -730,7 +730,7 @@ export default function Clients() {
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           {filtered.length === 0 ? (
-            <p className="text-center py-12 text-gray-500">No clients found</p>
+            <p className="text-center py-12 text-gray-500">{t.clients_noClients}</p>
           ) : (
             filtered.map(client => {
               const recentDates = (client.visit_dates ?? []).slice(0, 3)
@@ -743,7 +743,7 @@ export default function Clients() {
                   <div className="min-w-0">
                     <p className="font-medium text-gray-900">{client.name}</p>
                     <p className="text-xs text-gray-500 truncate">
-                      {[client.phone ? formatPhone(client.phone) : null, client.email].filter(Boolean).join(' · ') || 'No contact info'}
+                      {[client.phone ? formatPhone(client.phone) : null, client.email].filter(Boolean).join(' · ') || t.clients_noContact}
                     </p>
                     {client.client_id_number && (
                       <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
@@ -752,10 +752,10 @@ export default function Clients() {
                   <div className="text-right shrink-0 ml-4">
                     <p className="text-sm font-medium text-gray-700">{client.visit_count || 0} visits</p>
                     {recentDates[0] && (
-                      <p className="text-xs text-gray-400">Last: {formatDate(recentDates[0])}</p>
+                      <p className="text-xs text-gray-400">{t.clients_lastLabel} {formatDate(recentDates[0])}</p>
                     )}
                     {(client.referral_credits || 0) > 0 && (
-                      <p className="text-xs text-green-700 font-medium">{client.referral_credits} referral credit{client.referral_credits !== 1 ? 's' : ''}</p>
+                      <p className="text-xs text-green-700 font-medium">{client.referral_credits} {client.referral_credits !== 1 ? t.clients_loyaltyP : t.clients_loyalty}</p>
                     )}
                   </div>
                 </button>
