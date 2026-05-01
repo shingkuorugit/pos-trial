@@ -20,7 +20,8 @@ export default function AdminSettings() {
   const { t } = useLanguage()
   const [settings, setSettings] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [saved, setSaved] = useState(false)
+  const [saved, setSaved]       = useState(false)
+  const [saveError, setSaveError] = useState('')
 
   const [presets, setPresets]       = useState([])
   const [newPreset, setNewPreset]   = useState(EMPTY_PRESET)
@@ -59,9 +60,14 @@ export default function AdminSettings() {
 
   async function handleSave(e) {
     e.preventDefault()
-    await db.updateSettings(settings)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
+    setSaveError('')
+    try {
+      await db.updateSettings(settings)
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2000)
+    } catch (err) {
+      setSaveError(err.message || 'Failed to save — please try again')
+    }
   }
 
   const adminLinks = [
@@ -263,6 +269,9 @@ export default function AdminSettings() {
         >
           {saved ? <><Check size={16} /> {t.settings_saved}</> : t.settings_save}
         </button>
+        {saveError && (
+          <p className="text-sm text-red-600 text-center">{saveError}</p>
+        )}
       </form>
 
       {/* ── Discount Presets ── */}

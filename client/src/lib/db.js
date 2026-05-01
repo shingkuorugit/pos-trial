@@ -297,9 +297,10 @@ export const db = {
   async updateSettings(settings) {
     const rows = Object.entries(settings).map(([key, value]) => ({
       key,
-      value: value === null ? 'null' : String(value),
+      value: value === null || value === undefined ? 'null' : String(value),
     }))
-    await supabase.from('app_settings').upsert(rows, { onConflict: 'key' })
+    const { error } = await supabase.from('app_settings').upsert(rows, { onConflict: 'key' })
+    if (error) throw new Error(error.message)
   },
 
   // ── Slips ──────────────────────────────────────────────────────────────────

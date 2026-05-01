@@ -74,7 +74,7 @@ export default function SearchableSelect({ value, onChange, options = [], placeh
       </div>
 
       {open && (
-        <div className="absolute z-50 top-full left-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-52 overflow-y-auto w-full min-w-[180px]">
+        <div className="absolute z-50 top-full left-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-96 overflow-y-auto w-full min-w-[180px]">
           {filtered.length === 0 ? (
             <p className="px-3 py-2 text-sm text-gray-400 italic">No matches</p>
           ) : (
