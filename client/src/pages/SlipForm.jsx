@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import {
   calcSubtotal, calcDiscount, calcTax, calcTotal,
-  calcTipsTotal, calcGrandTotal, calcPaymentTotal, calcCommission,
+  calcTipsTotal, calcPaymentTotal, calcCommission,
   calcCreditSurcharge, calcCashDiscount, fmt, torontoToday,
   formatPhone, phoneDigits
 } from '../utils/calculations.js'
@@ -52,9 +52,12 @@ export default function SlipForm() {
   const [discountPresetId,  setDiscountPresetId]  = useState('')
   const [discount,          setDiscount]          = useState({ amount: '', reason: '', mode: 'fixed' })
   const [payment,        setPayment]        = useState({ cash: '', credit: '', debit: '', gift_card: '', etransfer: '' })
-  const [giftCardNumber, setGiftCardNumber] = useState('')
-  const [showGCModal,    setShowGCModal]    = useState(false)
-  const [gcModalInput,   setGcModalInput]   = useState('')
+  const [giftCardSales,   setGiftCardSales]   = useState([])
+  const [giftCardNumber,  setGiftCardNumber]  = useState('')
+  const [showGCModal,     setShowGCModal]     = useState(false)
+  const [gcModalInput,    setGcModalInput]    = useState('')
+  const [gcLookupResult,  setGcLookupResult]  = useState(null)
+  const [gcLookupLoading, setGcLookupLoading] = useState(false)
   const [notes,          setNotes]          = useState('')
   const [slipDate,       setSlipDate]       = useState(TODAY)
   const [error,            setError]            = useState('')
@@ -99,6 +102,11 @@ export default function SlipForm() {
           etransfer: String(existingSlip.payment_etransfer  || ''),
         })
         setGiftCardNumber(existingSlip.gift_card_number ?? '')
+        setGiftCardSales(
+          (existingSlip.gift_card_sales ?? []).map(g => ({
+            _id: uid(), code: g.code, amount: String(g.amount),
+          }))
+        )
         setNotes(existingSlip.notes ?? '')
       } else {
         const defaultTechId = role === 'tech' && userTechId ? userTechId : ''
@@ -115,6 +123,17 @@ export default function SlipForm() {
   useEffect(() => { db.getClients().then(setAllClients) }, [])
 
   useEffect(() => { setReferralCreditsToUse(0) }, [selectedClient?.id])
+
+  // Lookup gift card balance whenever the modal input reaches 6 digits or the modal opens
+  useEffect(() => {
+    if (!showGCModal) { setGcLookupResult(null); return }
+    if (!/^\d{6}$/.test(gcModalInput)) { setGcLookupResult(null); return }
+    setGcLookupLoading(true)
+    db.lookupGiftCard(gcModalInput).then(result => {
+      setGcLookupResult(result)
+      setGcLookupLoading(false)
+    })
+  }, [gcModalInput, showGCModal])
 
   const clientResults = useMemo(() => {
     if (!clientSearch.trim()) return []
@@ -143,6 +162,20 @@ export default function SlipForm() {
       }
       return { ...l, [field]: value }
     }))
+  }
+
+  // ── Gift Card Sales ───────────────────────────────────────────────────────
+  function generateGCCode() {
+    return String(Math.floor(100000 + Math.random() * 900000))
+  }
+  function addGiftCardSale() {
+    setGiftCardSales(prev => [...prev, { _id: uid(), code: generateGCCode(), amount: '' }])
+  }
+  function removeGiftCardSale(gcId) {
+    setGiftCardSales(prev => prev.filter(g => g._id !== gcId))
+  }
+  function updateGiftCardSale(gcId, amount) {
+    setGiftCardSales(prev => prev.map(g => g._id === gcId ? { ...g, amount } : g))
   }
 
   // ── Tips ──────────────────────────────────────────────────────────────────
@@ -246,11 +279,12 @@ export default function SlipForm() {
   const tipsTotal      = calcTipsTotal(tips)
   const creditSurcharge = calcCreditSurcharge(settings, serviceTotal + tipsTotal, payment.credit)
   const cashDiscount    = calcCashDiscount(settings, Math.max(subtotal - totalDiscountAmt, 0), payment)
-  const surchargeAmt    = parseFloat((creditSurcharge - cashDiscount).toFixed(2))
-  const total           = parseFloat((serviceTotal + surchargeAmt).toFixed(2))
-  const grandTotal   = calcGrandTotal(total, tipsTotal)
-  const paymentTotal = calcPaymentTotal(payment)
-  const remaining    = parseFloat((grandTotal - paymentTotal).toFixed(2))
+  const surchargeAmt       = parseFloat((creditSurcharge - cashDiscount).toFixed(2))
+  const total              = parseFloat((serviceTotal + surchargeAmt).toFixed(2))
+  const giftCardSalesTotal = parseFloat(giftCardSales.reduce((s, g) => s + (parseFloat(g.amount) || 0), 0).toFixed(2))
+  const grandTotal         = parseFloat((total + tipsTotal + giftCardSalesTotal).toFixed(2))
+  const paymentTotal       = calcPaymentTotal(payment)
+  const remaining          = parseFloat((grandTotal - paymentTotal).toFixed(2))
 
   // Tip mismatch — per-tech fields must sum to customer tip total when one is set
   const customerTipTotal = parseFloat(customerTip.amount) || 0
@@ -264,16 +298,22 @@ export default function SlipForm() {
   const ifCashPct    = parseFloat(settings.cash_discount_pct)    || 0
   const ifCreditVal  = parseFloat(settings.credit_surcharge_value) || 0
   const ifCreditMode = settings.credit_surcharge_mode ?? 'percent'
-  const ifCashTotal   = parseFloat((Math.max(subtotal - totalDiscountAmt, 0) * (1 - ifCashPct / 100) + taxAmt + tipsTotal).toFixed(2))
-  const ifCreditTotal = parseFloat((baseTotal + (ifCreditMode === 'fixed' ? ifCreditVal : baseTotal * ifCreditVal / 100)).toFixed(2))
+  const ifCashTotal   = parseFloat((Math.max(subtotal - totalDiscountAmt, 0) * (1 - ifCashPct / 100) + taxAmt + tipsTotal + giftCardSalesTotal).toFixed(2))
+  const ifCreditTotal = parseFloat((baseTotal + (ifCreditMode === 'fixed' ? ifCreditVal : baseTotal * ifCreditVal / 100) + giftCardSalesTotal).toFixed(2))
 
   // ── Submit ────────────────────────────────────────────────────────────────
   async function handleSubmit(e) {
     e.preventDefault()
     setError('')
 
-    if (lineItems.filter(l => l.techId && l.serviceId).length === 0) {
+    const validLines   = lineItems.filter(l => l.techId && l.serviceId)
+    const validGCSales = giftCardSales.filter(g => parseFloat(g.amount) > 0)
+    if (validLines.length === 0 && validGCSales.length === 0) {
       setError(t.form_errNoService)
+      return
+    }
+    if (parseFloat(payment.gift_card) > 0 && !giftCardNumber) {
+      setError(t.form_gcRequired)
       return
     }
     if (customerTipTotal > 0 && !customerTip.method) {
@@ -360,8 +400,10 @@ export default function SlipForm() {
       notes:                    notes || null,
       referral_credits_used:    referralCreditsToUse,
       referral_discount_amount: referralDiscountAmt,
+      gift_card_sales_total:    giftCardSalesTotal,
       line_items:               builtLines,
       tips:                     builtTips,
+      gift_card_sales:          validGCSales.map(g => ({ code: g.code, amount: parseFloat(g.amount) })),
     }
 
     let savedId
@@ -378,6 +420,9 @@ export default function SlipForm() {
     } else {
       const saved = await db.addSlip(slipData)
       savedId = saved.id
+      if (parseFloat(payment.gift_card) > 0 && giftCardNumber) {
+        await db.redeemGiftCard(giftCardNumber, parseFloat(payment.gift_card))
+      }
       if (clientId) await db.incrementVisit(clientId)
       const loyaltyThreshold = parseFloat(settings.loyalty_spend_threshold) || 0
       const creditsEarned = loyaltyThreshold > 0 && clientId ? Math.floor(subtotal / loyaltyThreshold) : 0
@@ -612,6 +657,42 @@ export default function SlipForm() {
           </div>
         </section>
 
+        {/* ── Gift Card Sales ── */}
+        <section className="bg-white rounded-xl border border-gray-200 p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{t.form_gcSalesSection}</h2>
+            {!isEdit && (
+              <button type="button" onClick={addGiftCardSale} className="text-xs text-pink-600 hover:underline">{t.form_gcAddBtn}</button>
+            )}
+          </div>
+          {giftCardSales.length === 0 ? (
+            <p className="text-xs text-gray-400">—</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {giftCardSales.map(gc => (
+                <div key={gc._id} className="flex items-center gap-2">
+                  <span className="text-sm font-mono font-bold text-purple-700 w-20 shrink-0">#{gc.code}</span>
+                  {isEdit ? (
+                    <span className="flex-1 text-sm text-gray-700">{fmt(parseFloat(gc.amount) || 0)}</span>
+                  ) : (
+                    <input
+                      type="number" step="0.01" min="0.01" placeholder="0.00"
+                      value={gc.amount}
+                      onChange={e => updateGiftCardSale(gc._id, e.target.value)}
+                      className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                    />
+                  )}
+                  {!isEdit && (
+                    <button type="button" onClick={() => removeGiftCardSale(gc._id)} className="p-2 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50">
+                      <Trash2 size={15} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         {/* ── Summary ── */}
         <section className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">{t.form_summary}</h2>
@@ -624,6 +705,7 @@ export default function SlipForm() {
               creditSurcharge > 0 ? [t.form_creditCardFee, `+${fmt(creditSurcharge)}`, 'text-orange-600'] : null,
               cashDiscount    > 0 ? [t.form_cashDiscount,  `-${fmt(cashDiscount)}`,    'text-green-700'] : null,
               tipsTotal > 0 ? [t.form_tipsTotal, fmt(tipsTotal), ''] : null,
+              giftCardSalesTotal > 0 ? [t.form_gcSalesTotal, fmt(giftCardSalesTotal), 'text-purple-700'] : null,
             ].filter(Boolean).map(([label, value, cls]) => (
               <div key={label} className={`flex justify-between ${cls}`}>
                 <span className="text-gray-500">{label}</span>
@@ -673,6 +755,7 @@ export default function SlipForm() {
                 onBlur={e => {
                   if ((parseFloat(e.target.value) || 0) > 0) {
                     setGcModalInput(giftCardNumber)
+                    setGcLookupResult(null)
                     setShowGCModal(true)
                   }
                 }}
@@ -808,7 +891,7 @@ export default function SlipForm() {
         </div>
       </form>
 
-      {/* ── Gift Card Number Modal ── */}
+      {/* ── Gift Card Redemption Modal ── */}
       {showGCModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
@@ -823,12 +906,34 @@ export default function SlipForm() {
             <input
               type="text"
               autoFocus
+              maxLength={6}
               placeholder={t.form_gcPlaceholder}
               value={gcModalInput}
-              onChange={e => setGcModalInput(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') { setGiftCardNumber(gcModalInput); setShowGCModal(false) } }}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-pink-500"
+              onChange={e => setGcModalInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && gcLookupResult) {
+                  setGiftCardNumber(gcModalInput)
+                  setShowGCModal(false)
+                }
+              }}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-pink-500"
             />
+            {gcLookupLoading && (
+              <p className="text-xs text-gray-400 mb-3">{t.loading}</p>
+            )}
+            {!gcLookupLoading && gcModalInput.length === 6 && gcLookupResult && (
+              <div className="mb-3">
+                <p className="text-xs text-green-700 font-medium">
+                  {t.form_gcBalanceLabel}: {fmt(gcLookupResult.remaining_balance)}
+                </p>
+                {parseFloat(payment.gift_card) > gcLookupResult.remaining_balance && (
+                  <p className="text-xs text-red-600 mt-0.5">{t.form_gcInsufficientBal}</p>
+                )}
+              </div>
+            )}
+            {!gcLookupLoading && gcModalInput.length === 6 && !gcLookupResult && (
+              <p className="text-xs text-red-600 mb-3">{t.form_gcNotFound}</p>
+            )}
             <div className="flex gap-2">
               <button
                 type="button"
@@ -839,8 +944,9 @@ export default function SlipForm() {
               </button>
               <button
                 type="button"
+                disabled={!gcLookupResult}
                 onClick={() => { setGiftCardNumber(gcModalInput); setShowGCModal(false) }}
-                className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700"
+                className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700 disabled:opacity-50"
               >
                 {t.save}
               </button>

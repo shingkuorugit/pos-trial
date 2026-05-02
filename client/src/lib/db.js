@@ -27,10 +27,11 @@ function normalizeSlip(slip) {
   if (!slip) return null
   return {
     ...slip,
-    clientId:   slip.client_id,
-    clientName: slip.client_name,
-    line_items: (slip.line_items ?? []).map(normalizeLine),
-    tips:       (slip.tips ?? []).map(normalizeTip),
+    clientId:        slip.client_id,
+    clientName:      slip.client_name,
+    line_items:      (slip.line_items      ?? []).map(normalizeLine),
+    tips:            (slip.tips            ?? []).map(normalizeTip),
+    gift_card_sales: slip.gift_card_sales  ?? [],
   }
 }
 
@@ -45,7 +46,7 @@ function normalizePayrollRun(run) {
 }
 
 // ── Slip SELECT fragment ───────────────────────────────────────────────────────
-const SLIP_SELECT = `*, line_items:slip_line_items(*), tips:slip_tips(*)`
+const SLIP_SELECT = `*, line_items:slip_line_items(*), tips:slip_tips(*), gift_card_sales:slip_gift_card_sales(*)`
 
 // ── Public API ────────────────────────────────────────────────────────────────
 export const db = {
@@ -350,7 +351,7 @@ export const db = {
     return normalizeSlip(data)
   },
 
-  async addSlip({ line_items, tips, clientId, clientName, ...rest }) {
+  async addSlip({ line_items, tips, gift_card_sales, clientId, clientName, ...rest }) {
     const { data: slip, error } = await supabase
       .from('slips')
       .insert({ ...rest, client_id: clientId ?? null, client_name: clientName ?? null })
@@ -384,6 +385,20 @@ export const db = {
           tech_name: t.techName,
           cash_tip: t.cash_tip,
           card_tip: t.card_tip,
+        }))
+      )
+    }
+
+    if (gift_card_sales?.length > 0) {
+      await supabase.from('slip_gift_card_sales').insert(
+        gift_card_sales.map(g => ({ slip_id: slip.id, code: g.code, amount: g.amount }))
+      )
+      await supabase.from('gift_cards').insert(
+        gift_card_sales.map(g => ({
+          code:              g.code,
+          original_amount:   g.amount,
+          remaining_balance: g.amount,
+          issued_slip_id:    slip.id,
         }))
       )
     }
@@ -588,5 +603,21 @@ export const db = {
     }
 
     return db.getPayrollRun(weekStart)
+  },
+
+  // ── Gift Cards ─────────────────────────────────────────────────────────────
+  async lookupGiftCard(code) {
+    const { data } = await supabase.from('gift_cards').select('*').eq('code', code).maybeSingle()
+    return data
+  },
+
+  async redeemGiftCard(code, amount) {
+    const { data: card } = await supabase
+      .from('gift_cards').select('remaining_balance').eq('code', code).maybeSingle()
+    if (!card) throw new Error('Gift card not found')
+    const newBal = parseFloat((card.remaining_balance - amount).toFixed(2))
+    const { error } = await supabase
+      .from('gift_cards').update({ remaining_balance: Math.max(0, newBal) }).eq('code', code)
+    if (error) throw new Error(error.message)
   },
 }
