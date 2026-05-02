@@ -410,7 +410,7 @@ export const db = {
     await supabase.from('slips').update({ date }).eq('id', id)
   },
 
-  async updateSlip(id, { line_items, tips, clientId, clientName, ...rest }) {
+  async updateSlip(id, { line_items, tips, gift_card_sales, clientId, clientName, ...rest }) {
     await supabase.from('slips').update({
       ...rest,
       ...(clientId   !== undefined && { client_id:   clientId }),
