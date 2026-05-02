@@ -357,7 +357,7 @@ export const db = {
       .insert({ ...rest, client_id: clientId ?? null, client_name: clientName ?? null })
       .select()
       .single()
-    if (error || !slip) return null
+    if (error || !slip) throw new Error(error?.message ?? 'Slip insert failed')
 
     if (line_items?.length > 0) {
       await supabase.from('slip_line_items').insert(

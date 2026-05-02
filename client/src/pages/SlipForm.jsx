@@ -407,27 +407,32 @@ export default function SlipForm() {
     }
 
     let savedId
-    if (isEdit) {
-      await db.updateSlip(id, slipData)
-      await db.logSlipEdit({
-        slipId:         id,
-        slipDate:       slipData.date,
-        clientName:     clientName,
-        changedBy:      user.id,
-        changedByName:  user.email,
-      })
-      savedId = id
-    } else {
-      const saved = await db.addSlip(slipData)
-      savedId = saved.id
-      if (parseFloat(payment.gift_card) > 0 && giftCardNumber) {
-        await db.redeemGiftCard(giftCardNumber, parseFloat(payment.gift_card))
+    try {
+      if (isEdit) {
+        await db.updateSlip(id, slipData)
+        await db.logSlipEdit({
+          slipId:         id,
+          slipDate:       slipData.date,
+          clientName:     clientName,
+          changedBy:      user.id,
+          changedByName:  user.email,
+        })
+        savedId = id
+      } else {
+        const saved = await db.addSlip(slipData)
+        savedId = saved.id
+        if (parseFloat(payment.gift_card) > 0 && giftCardNumber) {
+          await db.redeemGiftCard(giftCardNumber, parseFloat(payment.gift_card))
+        }
+        if (clientId) await db.incrementVisit(clientId)
+        const loyaltyThreshold = parseFloat(settings.loyalty_spend_threshold) || 0
+        const creditsEarned = loyaltyThreshold > 0 && clientId ? Math.floor(subtotal / loyaltyThreshold) : 0
+        if (creditsEarned > 0) await db.awardLoyaltyCredits(clientId, creditsEarned)
+        if (referralCreditsToUse > 0 && clientId) await db.redeemReferralCredits(clientId, referralCreditsToUse)
       }
-      if (clientId) await db.incrementVisit(clientId)
-      const loyaltyThreshold = parseFloat(settings.loyalty_spend_threshold) || 0
-      const creditsEarned = loyaltyThreshold > 0 && clientId ? Math.floor(subtotal / loyaltyThreshold) : 0
-      if (creditsEarned > 0) await db.awardLoyaltyCredits(clientId, creditsEarned)
-      if (referralCreditsToUse > 0 && clientId) await db.redeemReferralCredits(clientId, referralCreditsToUse)
+    } catch (err) {
+      setError(err.message || 'Failed to save — please try again.')
+      return
     }
 
     navigate(isEdit ? `/slips/${savedId}` : '/slips')
