@@ -49,6 +49,76 @@ function normalizePayrollRun(run) {
 // ── Slip SELECT fragment ───────────────────────────────────────────────────────
 const SLIP_SELECT = `*, line_items:slip_line_items(*), tips:slip_tips(*), gift_card_sales:slip_gift_card_sales(*)`
 
+// ── Appointment helpers ───────────────────────────────────────────────────────
+const APPT_SELECT = '*, items:appointment_items(*)'
+
+function sortApptItems(appt) {
+  return {
+    ...appt,
+    items: [...(appt.items ?? [])].sort((a, b) =>
+      a.guest_index - b.guest_index || a.start_at.localeCompare(b.start_at) || a.sort_order - b.sort_order),
+  }
+}
+
+function overlapError() {
+  const err = new Error('That time overlaps another booking for the same tech.')
+  err.code = 'OVERLAP'
+  return err
+}
+
+function itemRows(appointmentId, items, allowOverlap) {
+  return items.map((it, i) => ({
+    appointment_id:     appointmentId,
+    guest_index:        it.guest_index ?? 0,
+    guest_name:         it.guest_name || null,
+    service_id:         it.service_id || null,
+    service_name:       it.service_name,
+    tech_id:            it.tech_id,
+    tech_requested:     it.tech_requested ?? false,
+    start_at:           it.start_at,
+    end_at:             it.end_at,
+    price:              it.price ?? 0,
+    sort_order:         i,
+    active:             true,
+    enforce_no_overlap: allowOverlap ? false : (it.enforce_no_overlap ?? true),
+  }))
+}
+
+async function insertApptItems(appointmentId, items, allowOverlap) {
+  const { error } = await supabase.from('appointment_items').insert(itemRows(appointmentId, items, allowOverlap))
+  if (error) {
+    if (error.code === '23P01') throw overlapError()
+    throw new Error(error.message)
+  }
+}
+
+/**
+ * Swap an appointment's items for a new set without ever losing the old ones:
+ * old items are switched off (freeing their time) → new ones inserted →
+ * old ones deleted. If the insert fails, the old items are switched back on.
+ */
+async function replaceApptItems(appointmentId, items, allowOverlap) {
+  const { data: old, error: readErr } = await supabase
+    .from('appointment_items').select('id, active').eq('appointment_id', appointmentId)
+  if (readErr) throw new Error(readErr.message)
+  const oldIds = (old ?? []).map(r => r.id)
+  const wasActive = (old ?? []).some(r => r.active)
+
+  if (oldIds.length) {
+    const { error } = await supabase.from('appointment_items').update({ active: false }).in('id', oldIds)
+    if (error) throw new Error(error.message)
+  }
+  try {
+    await insertApptItems(appointmentId, items, allowOverlap)
+  } catch (err) {
+    if (oldIds.length && wasActive) {
+      await supabase.from('appointment_items').update({ active: true }).in('id', oldIds)
+    }
+    throw err
+  }
+  if (oldIds.length) await supabase.from('appointment_items').delete().in('id', oldIds)
+}
+
 // ── Public API ────────────────────────────────────────────────────────────────
 export const db = {
 
@@ -399,6 +469,150 @@ export const db = {
 
   async deleteTimeOff(id) {
     const { error } = await supabase.from('time_off').delete().eq('id', id)
+    if (error) throw new Error(error.message)
+  },
+
+  // ── Booking: appointments ─────────────────────────────────────────────────
+  /**
+   * Appointments (with all their items) that have any item in [fromIso, toIso),
+   * plus blocked times in that range. Cancelled appointments are left out.
+   */
+  async getCalendarData(fromIso, toIso) {
+    const [itemsRes, blocksRes] = await Promise.all([
+      supabase.from('appointment_items').select('appointment_id')
+        .lt('start_at', toIso).gt('end_at', fromIso),
+      supabase.from('blocked_times').select('*')
+        .lt('start_at', toIso).gt('end_at', fromIso).order('start_at'),
+    ])
+    if (itemsRes.error) throw new Error(itemsRes.error.message)
+    if (blocksRes.error) throw new Error(blocksRes.error.message)
+    const ids = [...new Set((itemsRes.data ?? []).map(r => r.appointment_id))]
+    let appointments = []
+    if (ids.length) {
+      const { data, error } = await supabase
+        .from('appointments').select(APPT_SELECT)
+        .in('id', ids).neq('status', 'cancelled')
+      if (error) throw new Error(error.message)
+      appointments = (data ?? []).map(sortApptItems)
+    }
+    return { appointments, blocks: blocksRes.data ?? [] }
+  },
+
+  async getAppointment(id) {
+    const { data, error } = await supabase.from('appointments').select(APPT_SELECT).eq('id', id).maybeSingle()
+    if (error) throw new Error(error.message)
+    return data ? sortApptItems(data) : null
+  },
+
+  /** Online bookings staff haven't opened yet + bookings waiting for approval. */
+  async getBookingAlerts() {
+    const { data, error } = await supabase
+      .from('appointments').select(APPT_SELECT)
+      .neq('status', 'cancelled')
+      .or('status.eq.pending,and(source.eq.online,seen_by_staff.eq.false)')
+      .order('created_at', { ascending: false })
+      .limit(50)
+    if (error) throw new Error(error.message)
+    return (data ?? []).map(sortApptItems)
+  },
+
+  async countBookingAlerts() {
+    const { count, error } = await supabase
+      .from('appointments').select('id', { count: 'exact', head: true })
+      .neq('status', 'cancelled')
+      .or('status.eq.pending,and(source.eq.online,seen_by_staff.eq.false)')
+    if (error) return 0
+    return count ?? 0
+  },
+
+  async markAppointmentSeen(id) {
+    await supabase.from('appointments').update({ seen_by_staff: true }).eq('id', id).eq('seen_by_staff', false)
+  },
+
+  /**
+   * Create an appointment with its items.
+   * Throws an Error with code 'OVERLAP' if a tech is already booked
+   * (retry with allowOverlap: true to book anyway).
+   */
+  async createAppointment(appt, items, { allowOverlap = false } = {}) {
+    const { data: { user } } = await supabase.auth.getUser()
+    const { data: row, error } = await supabase
+      .from('appointments')
+      .insert({ ...appt, created_by: user?.id ?? null, seen_by_staff: true })
+      .select().single()
+    if (error) throw new Error(error.message)
+    try {
+      await insertApptItems(row.id, items, allowOverlap)
+    } catch (err) {
+      await supabase.from('appointments').delete().eq('id', row.id)
+      throw err
+    }
+    return row
+  },
+
+  async updateAppointment(id, appt, items, { allowOverlap = false } = {}) {
+    if (items) await replaceApptItems(id, items, allowOverlap)
+    if (appt && Object.keys(appt).length) {
+      const { error } = await supabase.from('appointments').update(appt).eq('id', id)
+      if (error) throw new Error(error.message)
+    }
+  },
+
+  /** Move/reschedule: items = full new item list (same shape as create). */
+  async moveAppointment(id, items, { allowOverlap = false } = {}) {
+    await replaceApptItems(id, items, allowOverlap)
+  },
+
+  async setAppointmentStatus(id, status, extra = {}) {
+    const patch = { status, ...extra }
+    if (status === 'cancelled') patch.cancelled_at = new Date().toISOString()
+    if (status === 'booked' && extra.approve) {
+      const { data: { user } } = await supabase.auth.getUser()
+      delete patch.approve
+      patch.approved_by = user?.id ?? null
+      patch.approved_at = new Date().toISOString()
+    }
+    const { error } = await supabase.from('appointments').update(patch).eq('id', id)
+    if (error) {
+      // Re-activating a cancelled appointment can collide with a newer booking
+      if (error.code === '23P01') throw overlapError()
+      throw new Error(error.message)
+    }
+  },
+
+  async completeAppointment(id, slipId) {
+    const { error } = await supabase.from('appointments')
+      .update({ status: 'completed', slip_id: slipId }).eq('id', id)
+    if (error) throw new Error(error.message)
+  },
+
+  async getClientById(id) {
+    const { data } = await supabase.from('clients').select('*').eq('id', id).maybeSingle()
+    return data ?? null
+  },
+
+  async findClientByPhone(phone) {
+    const digits = (phone || '').replace(/\D/g, '').slice(-10)
+    if (digits.length < 10) return null
+    const all = await db.getClients()
+    return all.find(c => (c.phone || '').replace(/\D/g, '').slice(-10) === digits) ?? null
+  },
+
+  // ── Booking: blocked time ──────────────────────────────────────────────────
+  async saveBlockedTime({ id, techId, startAt, endAt, reason }) {
+    const row = { tech_id: techId, start_at: startAt, end_at: endAt, reason: reason || null }
+    if (id) {
+      const { error } = await supabase.from('blocked_times').update(row).eq('id', id)
+      if (error) throw new Error(error.message)
+      return
+    }
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase.from('blocked_times').insert({ ...row, created_by: user?.id ?? null })
+    if (error) throw new Error(error.message)
+  },
+
+  async deleteBlockedTime(id) {
+    const { error } = await supabase.from('blocked_times').delete().eq('id', id)
     if (error) throw new Error(error.message)
   },
 

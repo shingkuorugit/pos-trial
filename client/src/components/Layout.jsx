@@ -2,9 +2,10 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { supabase } from '../lib/supabase.js'
+import { db } from '../lib/db.js'
 import {
   ClipboardList, Plus, BarChart2, Users, Settings,
-  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift, Lock
+  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift, Lock, CalendarDays
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 
@@ -106,7 +107,25 @@ export default function Layout({ children }) {
   }
 
   // ── Nav ────────────────────────────────────────────────────────────────────
+  // ── New-booking badge ──────────────────────────────────────────────────────
+  const [bookingAlerts, setBookingAlerts] = useState(0)
+  useEffect(() => {
+    let alive = true
+    const refresh = () => db.countBookingAlerts().then(n => { if (alive) setBookingAlerts(n) })
+    refresh()
+    const id = setInterval(refresh, 60000)
+    window.addEventListener('booking-alerts-changed', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      alive = false
+      clearInterval(id)
+      window.removeEventListener('booking-alerts-changed', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
+
   const navItems = [
+    { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: bookingAlerts },
     { to: '/slips/new', label: t.nav_newEntry, icon: Plus },
     { to: '/slips', label: t.nav_transactions, icon: ClipboardList },
     { to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen },
@@ -133,7 +152,7 @@ export default function Layout({ children }) {
 
           {/* Desktop nav */}
           <nav className="hidden md:flex items-center gap-1">
-            {navItems.map(({ to, label, icon: Icon }) => (
+            {navItems.map(({ to, label, icon: Icon, badge }) => (
               <Link
                 key={to}
                 to={to}
@@ -145,6 +164,7 @@ export default function Layout({ children }) {
               >
                 <Icon size={15} />
                 {label}
+                {badge > 0 && <span className="ml-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-pink-600 text-white text-[10px] font-bold flex items-center justify-center">{badge}</span>}
               </Link>
             ))}
           </nav>
@@ -176,7 +196,7 @@ export default function Layout({ children }) {
         {/* Mobile menu */}
         {menuOpen && (
           <div className="md:hidden border-t border-gray-200 bg-white px-4 py-3 flex flex-col gap-1">
-            {navItems.map(({ to, label, icon: Icon }) => (
+            {navItems.map(({ to, label, icon: Icon, badge }) => (
               <Link
                 key={to}
                 to={to}
@@ -189,6 +209,7 @@ export default function Layout({ children }) {
               >
                 <Icon size={16} />
                 {label}
+                {badge > 0 && <span className="ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-pink-600 text-white text-[10px] font-bold flex items-center justify-center">{badge}</span>}
               </Link>
             ))}
             <button
@@ -201,7 +222,7 @@ export default function Layout({ children }) {
         )}
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+      <main className={`flex-1 w-full mx-auto px-4 ${location.pathname.startsWith('/calendar') ? 'max-w-none py-4' : 'max-w-6xl py-6'}`}>
         {children}
       </main>
 

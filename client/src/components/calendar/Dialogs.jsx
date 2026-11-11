@@ -1,0 +1,116 @@
+import { useState } from 'react'
+import { X, AlertTriangle } from 'lucide-react'
+import { db } from '../../lib/db.js'
+import { formatMinutes, salonToUtc, utcToSalon } from '../../utils/schedule.js'
+
+const SMALL = 'border border-gray-300 rounded-lg px-2 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
+const TIMES = Array.from({ length: ((23 * 60 + 45) - 5 * 60) / 15 + 1 }, (_, i) => 5 * 60 + i * 15)
+
+export function ConfirmDialog({ title, message, confirmLabel, cancelLabel, onConfirm, onCancel }) {
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4" onClick={onCancel}>
+      <div className="bg-white rounded-xl w-full max-w-sm p-5" onClick={e => e.stopPropagation()}>
+        <div className="flex items-start gap-3 mb-4">
+          <div className="w-9 h-9 rounded-full bg-amber-100 flex items-center justify-center shrink-0">
+            <AlertTriangle size={18} className="text-amber-600" />
+          </div>
+          <div>
+            <h3 className="font-semibold text-gray-900">{title}</h3>
+            <p className="text-sm text-gray-600 mt-1">{message}</p>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={onCancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{cancelLabel}</button>
+          <button onClick={onConfirm} autoFocus className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700">{confirmLabel}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Create or edit a blocked time.
+ * block: existing row, or null. defaults: { techId, date, startMin }
+ */
+export function BlockTimeModal({ t, block, defaults, techs, isManager, myTechId, onClose, onSaved }) {
+  const init = block
+    ? { techId: block.tech_id, date: utcToSalon(block.start_at).date, start: utcToSalon(block.start_at).minutes, end: utcToSalon(block.end_at).minutes || 1440 - 15, reason: block.reason ?? '' }
+    : { techId: defaults.techId ?? myTechId ?? '', date: defaults.date, start: defaults.startMin, end: Math.min(defaults.startMin + 60, 23 * 60 + 45), reason: '' }
+  const [form, setForm] = useState(init)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  const techList = isManager ? techs : techs.filter(x => x.id === myTechId)
+
+  async function save(e) {
+    e.preventDefault()
+    if (form.end <= form.start) { setError(t.cal_errBlockTimes); return }
+    if (!form.techId) return
+    setSaving(true)
+    try {
+      await db.saveBlockedTime({
+        id: block?.id,
+        techId: form.techId,
+        startAt: salonToUtc(form.date, form.start).toISOString(),
+        endAt: salonToUtc(form.date, form.end).toISOString(),
+        reason: form.reason.trim(),
+      })
+      onSaved()
+    } catch (err) {
+      setError(err.message); setSaving(false)
+    }
+  }
+
+  async function remove() {
+    setSaving(true)
+    try { await db.deleteBlockedTime(block.id); onSaved() } catch (err) { setError(err.message); setSaving(false) }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <form onSubmit={save} className="bg-white rounded-xl w-full max-w-sm p-5 flex flex-col gap-3" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="font-semibold text-gray-900">{block ? t.cal_editBlock : t.cal_blockTime}</h3>
+          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={18} /></button>
+        </div>
+        <label className="text-xs font-medium text-gray-600">{t.cal_tech}
+          <select required value={form.techId} onChange={e => setForm(f => ({ ...f, techId: e.target.value }))} className={`${SMALL} w-full mt-1`}>
+            <option value="" disabled>—</option>
+            {techList.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-medium text-gray-600">{t.cal_date}
+          <input type="date" required value={form.date} onChange={e => setForm(f => ({ ...f, date: e.target.value }))} className={`${SMALL} w-full mt-1`} />
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-xs font-medium text-gray-600">{t.cal_start}
+            <select value={form.start} onChange={e => setForm(f => ({ ...f, start: +e.target.value }))} className={`${SMALL} w-full mt-1`}>
+              {!TIMES.includes(form.start) && <option value={form.start}>{formatMinutes(form.start)}</option>}
+              {TIMES.map(m => <option key={m} value={m}>{formatMinutes(m)}</option>)}
+            </select>
+          </label>
+          <label className="text-xs font-medium text-gray-600">{t.cal_end}
+            <select value={form.end} onChange={e => setForm(f => ({ ...f, end: +e.target.value }))} className={`${SMALL} w-full mt-1`}>
+              {!TIMES.includes(form.end) && <option value={form.end}>{formatMinutes(form.end)}</option>}
+              {TIMES.map(m => <option key={m} value={m}>{formatMinutes(m)}</option>)}
+            </select>
+          </label>
+        </div>
+        <label className="text-xs font-medium text-gray-600">{t.cal_reason}
+          <input value={form.reason} placeholder={t.cal_blockReasonPh} onChange={e => setForm(f => ({ ...f, reason: e.target.value }))} className={`${SMALL} w-full mt-1`} />
+        </label>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex gap-2 mt-1">
+          {block && (
+            <button type="button" onClick={remove} disabled={saving} className="border border-red-300 text-red-700 rounded-lg px-3 py-2 text-sm hover:bg-red-50 disabled:opacity-50">{t.cal_delete}</button>
+          )}
+          <div className="flex-1" />
+          <button type="button" onClick={onClose} className="border border-gray-300 text-gray-700 rounded-lg px-4 py-2 text-sm hover:bg-gray-50">{t.cal_cancel}</button>
+          <button type="submit" disabled={saving} className="bg-pink-600 text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-pink-700 disabled:opacity-50">
+            {saving ? t.cal_saving : t.cal_save}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}

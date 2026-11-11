@@ -1,0 +1,525 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users } from 'lucide-react'
+import { db } from '../lib/db.js'
+import { useAuth } from '../context/AuthContext'
+import { useLanguage } from '../context/LanguageContext'
+import { torontoToday, fmt } from '../utils/calculations.js'
+import {
+  addDays, mondayOf, weekDates, formatDateLabel, shiftsForDate, toMinutes, formatShifts,
+  salonToUtc, utcToSalon, salonNowMinutes, techColor, formatMinutes,
+} from '../utils/schedule.js'
+import { STATUS_STYLE, guestLabel, apptTotal, notifyBookingAlertsChanged } from '../utils/calendar.js'
+import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
+import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
+import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
+import { BlockTimeModal, ConfirmDialog } from '../components/calendar/Dialogs.jsx'
+
+const POLL_MS = 60000
+
+function readPref(key, fallback) {
+  try { return localStorage.getItem(key) ?? fallback } catch { return fallback }
+}
+function writePref(key, value) {
+  try { localStorage.setItem(key, value) } catch { /* ignore */ }
+}
+
+export default function Calendar() {
+  const { role, techId: myTechId } = useAuth()
+  const { t } = useLanguage()
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const today = torontoToday()
+  const isManager = role === 'manager' || role === 'owner'
+
+  const date = params.get('date') || today
+  const view = params.get('view') === 'week' ? 'week' : 'day'
+  const [weekTechId, setWeekTechId] = useState(() => readPref('cal_week_tech', ''))
+  const [showAll, setShowAll] = useState(() => readPref('cal_show_all', '1') === '1')
+
+  // Reference data
+  const [techs, setTechs] = useState([])
+  const [services, setServices] = useState([])
+  const [techServices, setTechServices] = useState([])
+  const [maxGroupSize, setMaxGroupSize] = useState(4)
+  // Range data
+  const [shiftData, setShiftData] = useState({ patterns: [], overrides: [], timeOff: [] })
+  const [cal, setCal] = useState({ appointments: [], blocks: [] })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+
+  // UI
+  const [panel, setPanel] = useState(null)        // { mode: 'view'|'edit'|'new', apptId?, appt?, defaults? }
+  const [blockModal, setBlockModal] = useState(null)
+  const [slotMenu, setSlotMenu] = useState(null)  // { x, y, col, minutes }
+  const [alerts, setAlerts] = useState([])
+  const [alertsOpen, setAlertsOpen] = useState(false)
+  const [confirmState, setConfirmState] = useState(null)
+
+  const reload = useCallback(() => setReloadKey(k => k + 1), [])
+
+  function setNav(patch) {
+    const next = new URLSearchParams(params)
+    for (const [k, v] of Object.entries(patch)) {
+      if (v == null || (k === 'date' && v === today) || (k === 'view' && v === 'day')) next.delete(k)
+      else next.set(k, v)
+    }
+    setParams(next, { replace: true })
+  }
+
+  // ── Load reference data once ──
+  useEffect(() => {
+    Promise.all([db.getTechs(), db.getServices(), db.getTechServices(), db.getSettings()])
+      .then(([ts, svcs, tsv, settings]) => {
+        setTechs(ts.filter(x => x.is_active).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name)))
+        setServices(svcs.filter(s => s.is_active))
+        setTechServices(tsv)
+        setMaxGroupSize(Number(settings.booking_max_group_size) || 4)
+      })
+      .catch(err => setError(err.message))
+  }, [])
+
+  // ── Range for the current view ──
+  const rangeDates = useMemo(() => (view === 'week' ? weekDates(mondayOf(date)) : [date]), [view, date])
+  const fromDate = rangeDates[0]
+  const toDate = rangeDates[rangeDates.length - 1]
+
+  useEffect(() => {
+    let cancelled = false
+    const fromIso = salonToUtc(fromDate, 0).toISOString()
+    const toIso = salonToUtc(addDays(toDate, 1), 0).toISOString()
+    Promise.all([db.getShiftData(fromDate, toDate), db.getCalendarData(fromIso, toIso), db.getBookingAlerts()])
+      .then(([sd, cd, al]) => {
+        if (cancelled) return
+        setShiftData(sd); setCal(cd); setAlerts(al); setLoading(false); setError('')
+      })
+      .catch(err => { if (!cancelled) { setError(err.message); setLoading(false) } })
+    return () => { cancelled = true }
+  }, [fromDate, toDate, reloadKey])
+
+  // Refresh every minute and when the tab regains focus (new online bookings)
+  useEffect(() => {
+    const id = setInterval(reload, POLL_MS)
+    const onFocus = () => reload()
+    window.addEventListener('focus', onFocus)
+    return () => { clearInterval(id); window.removeEventListener('focus', onFocus) }
+  }, [reload])
+
+  // ── Permissions ──
+  const canEditAppt = useCallback(
+    appt => isManager || (myTechId && appt.items.some(it => it.tech_id === myTechId)),
+    [isManager, myTechId],
+  )
+  const canDragItem = useCallback(
+    (appt, item) => !['completed', 'cancelled'].includes(appt.status) && (isManager || item.tech_id === myTechId),
+    [isManager, myTechId],
+  )
+
+  // ── Columns ──
+  const weekTech = techs.find(x => x.id === weekTechId) ?? techs.find(x => x.id === myTechId) ?? techs[0]
+
+  const dayEventsByTech = useMemo(() => {
+    const set = new Set()
+    cal.appointments.forEach(a => a.items.forEach(it => { if (utcToSalon(it.start_at).date === date) set.add(it.tech_id) }))
+    cal.blocks.forEach(b => { if (utcToSalon(b.start_at).date === date) set.add(b.tech_id) })
+    return set
+  }, [cal, date])
+
+  const columns = useMemo(() => {
+    const toCol = (tech, d, key, title) => {
+      const r = shiftsForDate(shiftData, tech.id, d)
+      const shifts = r.shifts.map(s => ({ start: toMinutes(s.start), end: toMinutes(s.end) }))
+      const muted = r.source === 'closed' ? t.cal_closed : r.source === 'time_off' ? t.cal_timeOff : shifts.length === 0 ? t.cal_notWorking : null
+      return {
+        key, date: d, techId: tech.id, title, shifts, muted,
+        subtitle: shifts.length ? formatShifts(r.shifts) : muted,
+        color: view === 'day' ? techColor(tech) : null,
+        initial: tech.name.slice(0, 1).toUpperCase(),
+      }
+    }
+    if (view === 'week') {
+      if (!weekTech) return []
+      return rangeDates.map(d => toCol(weekTech, d, d, formatDateLabel(d, { weekday: 'short', day: 'numeric' })))
+    }
+    let list = techs
+    if (!showAll) {
+      list = techs.filter(x => shiftsForDate(shiftData, x.id, date).shifts.length > 0 || dayEventsByTech.has(x.id))
+      if (list.length === 0) list = techs
+    }
+    return list.map(x => toCol(x, date, x.id, x.name))
+  }, [view, techs, weekTech, rangeDates, date, showAll, shiftData, dayEventsByTech, t])
+
+  // ── Events ──
+  const events = useMemo(() => {
+    const out = []
+    const colKeyFor = (techId, d) => {
+      if (view === 'week') return techId === weekTech?.id && rangeDates.includes(d) ? d : null
+      return d === date ? techId : null
+    }
+    for (const appt of cal.appointments) {
+      for (const it of appt.items) {
+        const s = utcToSalon(it.start_at)
+        const e = utcToSalon(it.end_at)
+        const colKey = colKeyFor(it.tech_id, s.date)
+        if (!colKey) continue
+        out.push({
+          key: `i:${it.id}`, kind: 'appt', colKey, appt, item: it,
+          start: s.minutes, end: e.date === s.date ? e.minutes : 1440,
+          label: guestLabel(appt, it), sublabel: it.service_name,
+          draggable: canDragItem(appt, it),
+        })
+      }
+    }
+    for (const b of cal.blocks) {
+      const s = utcToSalon(b.start_at)
+      const e = utcToSalon(b.end_at)
+      const colKey = colKeyFor(b.tech_id, s.date)
+      if (!colKey) continue
+      out.push({
+        key: `b:${b.id}`, kind: 'block', colKey, block: b,
+        start: s.minutes, end: e.date === s.date ? e.minutes : 1440,
+        label: b.reason || t.cal_blockTime, sublabel: null,
+        draggable: isManager || b.tech_id === myTechId,
+      })
+    }
+    return out
+  }, [cal, view, weekTech, rangeDates, date, canDragItem, isManager, myTechId, t])
+
+  // Visible hours: 9am–8pm, stretched to fit shifts and bookings
+  const { startMin, endMin } = useMemo(() => {
+    let lo = 9 * 60, hi = 20 * 60
+    columns.forEach(c => c.shifts.forEach(s => { lo = Math.min(lo, s.start); hi = Math.max(hi, s.end) }))
+    events.forEach(ev => { lo = Math.min(lo, ev.start); hi = Math.max(hi, ev.end) })
+    return { startMin: Math.max(0, Math.floor(lo / 60) * 60), endMin: Math.min(1440, Math.ceil(hi / 60) * 60) }
+  }, [columns, events])
+
+  const scrollToMin = useMemo(() => {
+    const isToday = rangeDates.includes(today)
+    return isToday ? Math.max(startMin, salonNowMinutes() - 60) : startMin
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date, view])
+
+  // ── Overlap confirm (promise-based) ──
+  const askConfirm = useCallback(opts => new Promise(resolve => setConfirmState({ ...opts, resolve })), [])
+
+  /** Runs fn(false); on an overlap asks "Book anyway?" and runs fn(true). Resolves true if saved. */
+  const withOverlapConfirm = useCallback(async fn => {
+    try {
+      await fn(false)
+      return true
+    } catch (err) {
+      if (err.code !== 'OVERLAP') throw err
+      const ok = await askConfirm({ title: t.cal_overlapTitle, message: t.cal_overlapMsg, confirmLabel: t.cal_bookAnyway })
+      if (!ok) return false
+      await fn(true)
+      return true
+    }
+  }, [askConfirm, t])
+
+  // ── Interactions ──
+  function handleSlotClick(col, minutes, pos) {
+    if (!isManager && col.techId !== myTechId) return
+    setSlotMenu({ ...pos, col, minutes })
+  }
+
+  async function openAppointment(apptId) {
+    setPanel({ mode: 'view', apptId })
+    const a = cal.appointments.find(x => x.id === apptId) ?? alerts.find(x => x.id === apptId)
+    if (a && !a.seen_by_staff) {
+      await db.markAppointmentSeen(apptId)
+      setAlerts(list => list.map(x => (x.id === apptId ? { ...x, seen_by_staff: true } : x)).filter(x => x.status === 'pending' || !x.seen_by_staff))
+      notifyBookingAlertsChanged()
+    }
+  }
+
+  function handleEventClick(ev) {
+    if (ev.kind === 'block') {
+      if (isManager || ev.block.tech_id === myTechId) setBlockModal({ block: ev.block })
+      return
+    }
+    openAppointment(ev.appt.id)
+  }
+
+  async function handleEventDrop(ev, col, newStart) {
+    const targetDate = col.date
+    const targetTech = view === 'day' ? col.techId : ev.kind === 'block' ? ev.block.tech_id : ev.item.tech_id
+    const dur = ev.end - ev.start
+    const startAt = salonToUtc(targetDate, newStart).toISOString()
+    const endAt = salonToUtc(targetDate, newStart + dur).toISOString()
+    try {
+      if (ev.kind === 'block') {
+        await db.saveBlockedTime({ id: ev.block.id, techId: targetTech, startAt, endAt, reason: ev.block.reason })
+      } else {
+        const items = ev.appt.items.map(it => (it.id === ev.item.id ? { ...it, tech_id: targetTech, start_at: startAt, end_at: endAt } : it))
+        // Optimistic: show it in the new spot right away
+        setCal(c => ({ ...c, appointments: c.appointments.map(a => (a.id === ev.appt.id ? { ...a, items } : a)) }))
+        await withOverlapConfirm(allowOverlap => db.moveAppointment(ev.appt.id, items, { allowOverlap }))
+      }
+    } catch (err) {
+      setError(err.message)
+    }
+    reload()
+  }
+
+  function onHeaderClick(col) {
+    if (view === 'day') {
+      setWeekTechId(col.techId); writePref('cal_week_tech', col.techId)
+      setNav({ view: 'week' })
+    } else {
+      setNav({ view: 'day', date: col.date })
+    }
+  }
+
+  // Active appointment for the side panel (always fresh from loaded data)
+  const panelAppt = panel?.apptId
+    ? cal.appointments.find(a => a.id === panel.apptId) ?? alerts.find(a => a.id === panel.apptId) ?? panel.appt
+    : null
+
+  // If the open appointment isn't in the loaded range (e.g. from alerts), fetch it
+  const fetchedRef = useRef(null)
+  useEffect(() => {
+    if (!panel?.apptId || panelAppt || fetchedRef.current === panel.apptId) return
+    fetchedRef.current = panel.apptId
+    db.getAppointment(panel.apptId).then(a => { if (a) setPanel(p => (p?.apptId === a.id ? { ...p, appt: a } : p)) })
+  }, [panel, panelAppt])
+
+  async function changeStatus(appt, status, extra) {
+    try {
+      await db.setAppointmentStatus(appt.id, status, extra)
+    } catch (err) {
+      setError(err.message)
+    }
+    notifyBookingAlertsChanged()
+    reload()
+  }
+
+  // ── Header labels ──
+  const title = view === 'week'
+    ? `${formatDateLabel(rangeDates[0], { month: 'short', day: 'numeric' })} – ${formatDateLabel(rangeDates[6], { month: 'short', day: 'numeric', year: 'numeric' })}`
+    : formatDateLabel(date, { weekday: 'long', month: 'long', day: 'numeric' })
+  const step = view === 'week' ? 7 : 1
+  const alertCount = alerts.length
+
+  return (
+    <div>
+      {/* ── Toolbar ── */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <button onClick={() => setNav({ date: today })}
+          className="border border-gray-300 bg-white text-gray-700 rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-gray-50">{t.cal_today}</button>
+        <div className="flex items-center border border-gray-300 rounded-lg bg-white">
+          <button onClick={() => setNav({ date: addDays(date, -step) })} className="p-1.5 hover:bg-gray-50 rounded-l-lg"><ChevronLeft size={18} /></button>
+          <input type="date" value={date} onChange={e => e.target.value && setNav({ date: e.target.value })}
+            className="text-sm px-1 py-1 border-x border-gray-200 focus:outline-none w-[132px]" />
+          <button onClick={() => setNav({ date: addDays(date, step) })} className="p-1.5 hover:bg-gray-50 rounded-r-lg"><ChevronRight size={18} /></button>
+        </div>
+        <h1 className="text-lg font-bold text-gray-900 mr-auto">{title}</h1>
+
+        <div className="relative">
+          <button onClick={() => setAlertsOpen(o => !o)}
+            className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium border ${alertCount ? 'border-pink-300 bg-pink-50 text-pink-700' : 'border-gray-300 bg-white text-gray-600'}`}>
+            <Bell size={15} />
+            {alertCount > 0 ? `${alertCount} ${t.cal_new}` : ''}
+          </button>
+          {alertsOpen && (
+            <AlertsDropdown t={t} alerts={alerts} techs={techs}
+              onPick={a => {
+                setAlertsOpen(false)
+                const d = a.items[0] ? utcToSalon(a.items[0].start_at).date : date
+                setNav({ date: d })
+                openAppointment(a.id)
+              }}
+              onClose={() => setAlertsOpen(false)} />
+          )}
+        </div>
+
+        <div className="flex rounded-lg overflow-hidden border border-gray-300 bg-white">
+          {['day', 'week'].map(v => (
+            <button key={v} onClick={() => setNav({ view: v })}
+              className={`px-3 py-1.5 text-sm font-medium ${view === v ? 'bg-pink-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
+              {v === 'day' ? t.cal_day : t.cal_week}
+            </button>
+          ))}
+        </div>
+
+        {view === 'day' ? (
+          <button onClick={() => { const v = !showAll; setShowAll(v); writePref('cal_show_all', v ? '1' : '0') }}
+            className="flex items-center gap-1.5 border border-gray-300 bg-white text-gray-600 rounded-lg px-3 py-1.5 text-sm hover:bg-gray-50">
+            <Users size={15} /> {showAll ? t.cal_allTeam : t.cal_workingTeam}
+          </button>
+        ) : (
+          <select value={weekTech?.id ?? ''} onChange={e => { setWeekTechId(e.target.value); writePref('cal_week_tech', e.target.value) }}
+            className="border border-gray-300 bg-white rounded-lg px-2 py-1.5 text-sm">
+            {techs.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        )}
+
+        <button
+          onClick={() => setPanel({ mode: 'new', defaults: { date: view === 'week' ? date : date, startMin: defaultStart(today, date), techId: view === 'week' ? weekTech?.id : (isManager ? '' : myTechId) } })}
+          className="flex items-center gap-1.5 bg-pink-600 text-white rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-pink-700">
+          <Plus size={16} /> <span className="hidden sm:inline">{t.cal_newAppt}</span>
+        </button>
+      </div>
+
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-3 py-2 mb-3 flex justify-between">
+          <span>{error}</span>
+          <button onClick={() => setError('')} className="opacity-60 hover:opacity-100">✕</button>
+        </div>
+      )}
+
+      {loading && techs.length === 0 ? (
+        <div className="text-center py-16 text-sm text-gray-400">{t.cal_loading}</div>
+      ) : techs.length === 0 ? (
+        <div className="bg-white rounded-xl border border-gray-200 p-10 text-center text-sm text-gray-500">{t.cal_noTechs}</div>
+      ) : (
+        <CalendarGrid
+          columns={columns}
+          events={events}
+          startMin={startMin}
+          endMin={endMin}
+          today={today}
+          scrollToMin={scrollToMin}
+          onSlotClick={handleSlotClick}
+          onEventClick={handleEventClick}
+          onEventDrop={handleEventDrop}
+          onHeaderClick={onHeaderClick}
+        />
+      )}
+
+      {/* ── Slot menu ── */}
+      {slotMenu && (
+        <div className="fixed inset-0 z-40" onClick={() => setSlotMenu(null)}>
+          <div
+            className="absolute bg-white rounded-xl shadow-xl border border-gray-200 py-1 w-56"
+            style={{ left: Math.min(slotMenu.x, window.innerWidth - 232), top: Math.min(slotMenu.y, window.innerHeight - 120) }}
+            onClick={e => e.stopPropagation()}
+          >
+            <p className="px-3 py-1.5 text-xs text-gray-500 border-b border-gray-100">
+              {formatMinutes(slotMenu.minutes)} · {techs.find(x => x.id === slotMenu.col.techId)?.name}
+            </p>
+            <button className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50"
+              onClick={() => { setPanel({ mode: 'new', defaults: { date: slotMenu.col.date, startMin: slotMenu.minutes, techId: slotMenu.col.techId } }); setSlotMenu(null) }}>
+              <CalendarPlus size={15} className="text-pink-600" /> {t.cal_newAppt}
+            </button>
+            <button className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50"
+              onClick={() => { setBlockModal({ defaults: { date: slotMenu.col.date, startMin: slotMenu.minutes, techId: slotMenu.col.techId } }); setSlotMenu(null) }}>
+              <Ban size={15} className="text-gray-500" /> {t.cal_blockTime}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Side panel ── */}
+      {panel && (
+        <div className="fixed inset-0 z-40 flex justify-end bg-black/30" onClick={() => setPanel(null)}>
+          <div className="bg-white w-full sm:w-[460px] h-full shadow-2xl" onClick={e => e.stopPropagation()}>
+            {panel.mode === 'view' && panelAppt && (
+              <AppointmentDetails
+                t={t}
+                appt={panelAppt}
+                techs={techs}
+                isManager={isManager}
+                canEdit={canEditAppt(panelAppt)}
+                onClose={() => setPanel(null)}
+                onEdit={() => setPanel({ mode: 'edit', apptId: panelAppt.id, appt: panelAppt })}
+                onStatus={s => changeStatus(panelAppt, s)}
+                onApprove={() => changeStatus(panelAppt, 'booked', { approve: true, seen_by_staff: true })}
+                onDecline={() => changeStatus(panelAppt, 'cancelled', { cancel_reason: 'Declined by salon' }).then(() => setPanel(null))}
+                onCancelAppt={reason => changeStatus(panelAppt, 'cancelled', { cancel_reason: reason || null }).then(() => setPanel(null))}
+                onCheckout={() => navigate(`/slips/new?appointment=${panelAppt.id}`)}
+              />
+            )}
+            {panel.mode === 'view' && !panelAppt && (
+              <div className="p-10 text-center text-sm text-gray-400">{t.cal_loading}</div>
+            )}
+            {(panel.mode === 'new' || panel.mode === 'edit') && (
+              <AppointmentForm
+                t={t}
+                appt={panel.mode === 'edit' ? panel.appt : null}
+                defaults={panel.defaults ?? {}}
+                techs={techs}
+                services={services}
+                techServices={techServices}
+                isManager={isManager}
+                myTechId={myTechId}
+                maxGroupSize={maxGroupSize}
+                withOverlapConfirm={withOverlapConfirm}
+                onCancel={() => setPanel(panel.mode === 'edit' ? { mode: 'view', apptId: panel.apptId } : null)}
+                onSaved={id => {
+                  reload()
+                  setPanel({ mode: 'view', apptId: id })
+                }}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {blockModal && (
+        <BlockTimeModal
+          t={t}
+          block={blockModal.block ?? null}
+          defaults={blockModal.defaults ?? {}}
+          techs={techs}
+          isManager={isManager}
+          myTechId={myTechId}
+          onClose={() => setBlockModal(null)}
+          onSaved={() => { setBlockModal(null); reload() }}
+        />
+      )}
+
+      {confirmState && (
+        <ConfirmDialog
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmLabel={confirmState.confirmLabel}
+          cancelLabel={t.cal_cancel}
+          onConfirm={() => { confirmState.resolve(true); setConfirmState(null) }}
+          onCancel={() => { confirmState.resolve(false); setConfirmState(null) }}
+        />
+      )}
+    </div>
+  )
+}
+
+/** Default start time for "New appointment": next quarter hour today, else 10am. */
+function defaultStart(today, date) {
+  if (date !== today) return 10 * 60
+  const now = salonNowMinutes()
+  return Math.min(Math.ceil(now / 15) * 15, 22 * 60)
+}
+
+function AlertsDropdown({ t, alerts, techs, onPick, onClose }) {
+  return (
+    <>
+      <div className="fixed inset-0 z-30" onClick={onClose} />
+      <div className="absolute right-0 z-40 mt-1 w-80 max-w-[calc(100vw-32px)] bg-white rounded-xl shadow-xl border border-gray-200 overflow-hidden">
+        <p className="px-4 py-2.5 text-sm font-semibold text-gray-800 border-b border-gray-100">{t.cal_alertsTitle}</p>
+        {alerts.length === 0 && <p className="px-4 py-6 text-sm text-gray-400 text-center">{t.cal_noAlerts}</p>}
+        <div className="max-h-96 overflow-y-auto">
+          {alerts.map(a => {
+            const first = a.items[0]
+            const s = first ? utcToSalon(first.start_at) : null
+            const style = STATUS_STYLE[a.status] ?? STATUS_STYLE.booked
+            const techNames = [...new Set(a.items.map(it => techs.find(x => x.id === it.tech_id)?.name).filter(Boolean))].join(', ')
+            return (
+              <button key={a.id} onClick={() => onPick(a)} className="w-full text-left px-4 py-3 border-b border-gray-50 hover:bg-gray-50 flex gap-3">
+                <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${style.dot}`} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex justify-between gap-2">
+                    <span className="font-medium text-gray-900 truncate">{a.customer_name}</span>
+                    <span className="text-xs text-gray-500 shrink-0">{fmt(apptTotal(a.items))}</span>
+                  </span>
+                  {s && <span className="block text-xs text-gray-600">{formatDateLabel(s.date)} · {formatMinutes(s.minutes)}</span>}
+                  <span className="block text-xs text-gray-400 truncate">{a.items.map(it => it.service_name).join(', ')}{techNames ? ` · ${techNames}` : ''}</span>
+                  {a.status === 'pending' && <span className="block text-xs font-medium text-amber-700 mt-0.5">{t.cal_status_pending}</span>}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </>
+  )
+}

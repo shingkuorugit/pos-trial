@@ -1,3 +1,5 @@
+import { calEn, calVi } from './calendarTranslations.js'
+
 export const en = {
   // ── Nav ──────────────────────────────────────────────────────────────────
   nav_newEntry:      'New Entry',
@@ -1194,3 +1196,7 @@ export const vi = {
   staff_updatePassword:   'Cập Nhật Mật Khẩu',
   staff_removeLogin:      'Xoá Tài Khoản',
 }
+
+// Calendar / booking strings
+Object.assign(en, calEn)
+Object.assign(vi, calVi)

@@ -415,7 +415,8 @@ nail-salon-app/
 
 Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff calendar + Checkout → slip · 3) public booking page · 4) emails (disabled until salon has an email domain).
 
-- Schema: `supabase/migrations/020_booking.sql`. Scheduling logic (pure, shared with API): `client/src/utils/schedule.js`.
+- Schema: `supabase/migrations/020_booking.sql`. Scheduling + Toronto time zone logic (pure, shared with API): `client/src/utils/schedule.js`. Appointment times are stored as UTC `timestamptz`; always convert with `salonToUtc` / `utcToSalon`, never the browser's local time.
+- Staff calendar: `client/src/pages/Calendar.jsx` + `client/src/components/calendar/`. Checkout = `/slips/new?appointment=<id>`; saving the slip marks the appointment `completed` and sets `slip_id`.
 - Shifts work like Fresha: a regular pattern repeating every 1–4 weeks from a start date, plus single-day changes. Precedence for a date (highest first): salon closed (`time_off.tech_id is null`) → tech time off → single-day override → regular pattern.
 - Service duration = longest any tech takes (one value per service). `tech_services` = which techs may do which service.
 - Double-booking is prevented in the DB by an exclusion constraint on `appointment_items` (staff can override with `enforce_no_overlap = false`; online bookings never).

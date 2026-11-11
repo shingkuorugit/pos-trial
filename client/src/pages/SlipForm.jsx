@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
@@ -11,6 +11,7 @@ import {
 } from '../utils/calculations.js'
 import { Plus, Trash2, Save, AlertCircle } from 'lucide-react'
 import SearchableSelect from '../components/SearchableSelect.jsx'
+import { utcToSalon } from '../utils/schedule.js'
 
 function uid() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -29,6 +30,8 @@ function buildLineFromSlip(li) {
 export default function SlipForm() {
   const { id } = useParams()
   const isEdit = Boolean(id)
+  const [searchParams] = useSearchParams()
+  const appointmentId = isEdit ? null : searchParams.get('appointment')
   const { user, role, techId: userTechId } = useAuth()
   const { t } = useLanguage()
   const navigate = useNavigate()
@@ -62,15 +65,17 @@ export default function SlipForm() {
   const [slipDate,       setSlipDate]       = useState(TODAY)
   const [error,            setError]            = useState('')
   const [referralCreditsToUse, setReferralCreditsToUse] = useState(0)
+  const [fromAppointment, setFromAppointment] = useState(null)
 
   useEffect(() => {
     async function load() {
-      const [ts, svcs, st, existingSlip, presets] = await Promise.all([
+      const [ts, svcs, st, existingSlip, presets, appt] = await Promise.all([
         db.getTechs(),
         db.getServices(),
         db.getSettings(),
         isEdit ? db.getSlip(id) : Promise.resolve(null),
         db.getDiscountPresets(),
+        appointmentId ? db.getAppointment(appointmentId).catch(() => null) : Promise.resolve(null),
       ])
       setDiscountPresets(presets)
 
@@ -108,6 +113,25 @@ export default function SlipForm() {
           }))
         )
         setNotes(existingSlip.notes ?? '')
+      } else if (appt && appt.status !== 'completed' && appt.items.length) {
+        // Checkout from the calendar: prefill client + services
+        if (appt.client_id) {
+          const c = await db.getClientById(appt.client_id)
+          setSelectedClient({ id: appt.client_id, name: c?.name ?? appt.customer_name, credits: c?.referral_credits || 0 })
+        } else if (appt.customer_name && appt.customer_name !== 'Walk-in') {
+          setShowNewClient(true)
+          setNewClient({ name: appt.customer_name, phone: appt.customer_phone ?? '', email: appt.customer_email ?? '', notes: '' })
+        } else {
+          setSelectedClient({ id: null, name: 'Walk-in' })
+        }
+        setLineItems(appt.items.map(it => ({
+          _id: uid(),
+          techId: it.tech_id,
+          serviceId: it.service_id ?? '',
+          price: it.price ? String(it.price) : '',
+        })))
+        if (appt.customer_notes) setNotes(appt.customer_notes)
+        setFromAppointment(appt)
       } else {
         const defaultTechId = role === 'tech' && userTechId ? userTechId : ''
         setLineItems([{ _id: uid(), techId: defaultTechId, serviceId: '', price: '' }])
@@ -116,7 +140,7 @@ export default function SlipForm() {
       setLoading(false)
     }
     load()
-  }, [id, isEdit, role, userTechId])
+  }, [id, isEdit, role, userTechId, appointmentId])
 
   // ── Client search ─────────────────────────────────────────────────────────
   const [allClients, setAllClients] = useState([])
@@ -429,12 +453,21 @@ export default function SlipForm() {
         const creditsEarned = loyaltyThreshold > 0 && clientId ? Math.floor(subtotal / loyaltyThreshold) : 0
         if (creditsEarned > 0) await db.awardLoyaltyCredits(clientId, creditsEarned)
         if (referralCreditsToUse > 0 && clientId) await db.redeemReferralCredits(clientId, referralCreditsToUse)
+        if (fromAppointment) {
+          await db.completeAppointment(fromAppointment.id, savedId)
+          if (clientId && !fromAppointment.client_id) await db.updateAppointment(fromAppointment.id, { client_id: clientId })
+        }
       }
     } catch (err) {
       setError(err.message || 'Failed to save — please try again.')
       return
     }
 
+    if (fromAppointment) {
+      const d = fromAppointment.items[0] ? utcToSalon(fromAppointment.items[0].start_at).date : slipDate
+      navigate(d !== TODAY ? `/calendar?date=${d}` : '/calendar')
+      return
+    }
     navigate(isEdit ? `/slips/${savedId}` : '/slips')
   }
 

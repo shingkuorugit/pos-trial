@@ -1,0 +1,190 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText } from 'lucide-react'
+import { fmt } from '../../utils/calculations.js'
+import { formatMinutes, formatDateLabel, formatDuration, utcToSalon, techColor } from '../../utils/schedule.js'
+import { STATUS_STYLE, apptTotal } from '../../utils/calendar.js'
+
+// Statuses staff can pick by hand (completed happens through Checkout)
+const MANUAL_STATUSES = ['booked', 'arrived', 'started', 'no_show']
+
+export default function AppointmentDetails({
+  t, appt, techs, canEdit, isManager, onClose, onEdit, onStatus, onApprove, onDecline, onCancelAppt, onCheckout,
+}) {
+  const [confirmCancel, setConfirmCancel] = useState(false)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const style = STATUS_STYLE[appt.status] ?? STATUS_STYLE.booked
+  const first = appt.items[0]
+  const start = first ? utcToSalon(first.start_at) : null
+  const done = appt.status === 'completed' || appt.status === 'cancelled'
+
+  async function run(fn) {
+    setBusy(true)
+    try { await fn() } finally { setBusy(false) }
+  }
+
+  const guests = []
+  for (const it of appt.items) {
+    let g = guests.find(x => x.index === it.guest_index)
+    if (!g) { g = { index: it.guest_index, name: it.guest_index === 0 ? appt.customer_name : (it.guest_name || `${t.cal_guest} ${it.guest_index + 1}`), items: [] }; guests.push(g) }
+    g.items.push(it)
+  }
+
+  const statusLabel = s => t[`cal_status_${s}`] ?? s
+
+  return (
+    <div className="flex flex-col h-full">
+      {/* Header */}
+      <div className="px-5 py-4 border-b border-gray-200" style={{ background: style.bg }}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-medium" style={{ color: style.text }}>
+              {start && formatDateLabel(start.date, { weekday: 'long', month: 'long', day: 'numeric' })}
+              {start && ` · ${formatMinutes(start.minutes)}`}
+            </p>
+            <h2 className="text-xl font-bold text-gray-900 truncate mt-0.5">{appt.customer_name}</h2>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-sm text-gray-700">
+              {appt.customer_phone && <a href={`tel:${appt.customer_phone.replace(/[^\d+]/g, '')}`} className="flex items-center gap-1 hover:underline"><Phone size={13} /> {appt.customer_phone}</a>}
+              {appt.customer_email && <a href={`mailto:${appt.customer_email}`} className="flex items-center gap-1 hover:underline truncate"><Mail size={13} /> {appt.customer_email}</a>}
+            </div>
+          </div>
+          <button onClick={onClose} className="text-gray-500 hover:text-gray-800 shrink-0"><X size={20} /></button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 mt-3">
+          {canEdit && !done && appt.status !== 'pending' ? (
+            <select
+              value={appt.status}
+              disabled={busy}
+              onChange={e => run(() => onStatus(e.target.value))}
+              className="text-sm font-semibold rounded-full px-3 py-1 border bg-white"
+              style={{ borderColor: style.border, color: style.text }}
+            >
+              {MANUAL_STATUSES.map(s => <option key={s} value={s}>{statusLabel(s)}</option>)}
+            </select>
+          ) : (
+            <span className="text-sm font-semibold rounded-full px-3 py-1 border bg-white" style={{ borderColor: style.border, color: style.text }}>
+              {statusLabel(appt.status)}
+            </span>
+          )}
+          {appt.source === 'online' && (
+            <span className="flex items-center gap-1 text-xs font-medium text-gray-700 bg-white/70 rounded-full px-2 py-1"><Globe size={12} /> {t.cal_online}</span>
+          )}
+          {appt.source === 'walk_in' && (
+            <span className="text-xs font-medium text-gray-700 bg-white/70 rounded-full px-2 py-1">{t.cal_walkIn}</span>
+          )}
+        </div>
+      </div>
+
+      {/* Body */}
+      <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-5">
+        {appt.status === 'pending' && isManager && (
+          <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+            <p className="text-sm text-amber-800 mb-2">{t.cal_status_pending}</p>
+            <div className="flex gap-2">
+              <button disabled={busy} onClick={() => run(onApprove)}
+                className="flex-1 flex items-center justify-center gap-1 bg-green-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-green-700 disabled:opacity-50">
+                <Check size={15} /> {t.cal_approve}
+              </button>
+              <button disabled={busy} onClick={() => run(onDecline)}
+                className="flex-1 flex items-center justify-center gap-1 border border-red-300 text-red-700 rounded-lg py-2 text-sm font-medium hover:bg-red-50 disabled:opacity-50">
+                <Ban size={15} /> {t.cal_decline}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {guests.map(g => (
+          <div key={g.index}>
+            {guests.length > 1 && <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{g.name}</p>}
+            <div className="flex flex-col gap-2">
+              {g.items.map(it => {
+                const s = utcToSalon(it.start_at)
+                const dur = Math.round((Date.parse(it.end_at) - Date.parse(it.start_at)) / 60000)
+                const tech = techs.find(x => x.id === it.tech_id)
+                return (
+                  <div key={it.id} className="flex items-start gap-3 p-3 rounded-lg border border-gray-100" style={{ borderLeft: `4px solid ${techColor(tech)}` }}>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-gray-900">{it.service_name}</p>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        {formatMinutes(s.minutes)} – {formatMinutes(s.minutes + dur)} · {formatDuration(dur)}
+                      </p>
+                      <p className="text-xs text-gray-700 mt-0.5 flex items-center gap-1">
+                        {tech?.name ?? '—'}
+                        {it.tech_requested && <Heart size={11} className="text-pink-500 fill-pink-500" />}
+                      </p>
+                    </div>
+                    <span className="text-sm font-semibold text-gray-800">{fmt(it.price)}</span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+
+        <div className="flex items-center justify-between border-t border-gray-100 pt-3">
+          <span className="text-sm text-gray-600">{t.cal_total}</span>
+          <span className="text-lg font-bold text-gray-900">{fmt(apptTotal(appt.items))}</span>
+        </div>
+
+        {appt.customer_notes && (
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{t.cal_clientNotes}</p>
+            <p className="text-sm text-gray-800 whitespace-pre-wrap bg-gray-50 rounded-lg p-3">{appt.customer_notes}</p>
+          </div>
+        )}
+        {appt.internal_notes && (
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{t.cal_staffNotes}</p>
+            <p className="text-sm text-gray-800 whitespace-pre-wrap bg-gray-50 rounded-lg p-3">{appt.internal_notes}</p>
+          </div>
+        )}
+
+        <p className="text-xs text-gray-400">
+          {t.cal_bookedBy} {new Date(appt.created_at).toLocaleString('en-CA', { timeZone: 'America/Toronto', dateStyle: 'medium', timeStyle: 'short' })}
+        </p>
+
+        {!canEdit && <p className="text-xs text-gray-500 italic">{t.cal_readOnly}</p>}
+
+        {confirmCancel && (
+          <div className="bg-red-50 border border-red-200 rounded-lg p-3 flex flex-col gap-2">
+            <p className="text-sm font-medium text-red-800">{t.cal_cancelAppt}?</p>
+            <input value={reason} onChange={e => setReason(e.target.value)} placeholder={t.cal_cancelReason}
+              className="border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-400" />
+            <div className="flex gap-2">
+              <button onClick={() => setConfirmCancel(false)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm bg-white hover:bg-gray-50">{t.cal_keepAppt}</button>
+              <button disabled={busy} onClick={() => run(() => onCancelAppt(reason))}
+                className="flex-1 bg-red-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-red-700 disabled:opacity-50">{t.cal_confirmCancel}</button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="border-t border-gray-200 px-5 py-3 flex flex-wrap items-center gap-2 bg-white">
+        {appt.status === 'completed' && appt.slip_id && (
+          <Link to={`/slips/${appt.slip_id}`} className="flex-1 flex items-center justify-center gap-1.5 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">
+            <FileText size={15} /> {t.cal_viewSlip}
+          </Link>
+        )}
+        {canEdit && !done && (
+          <>
+            {!confirmCancel && (
+              <button onClick={() => setConfirmCancel(true)} className="text-sm text-red-600 hover:underline px-1">{t.cal_cancelAppt}</button>
+            )}
+            <div className="flex-1" />
+            <button onClick={onEdit} className="flex items-center gap-1.5 border border-gray-300 text-gray-700 rounded-lg px-4 py-2 text-sm hover:bg-gray-50">
+              <Pencil size={14} /> {t.cal_edit}
+            </button>
+            {appt.status !== 'pending' && (
+              <button onClick={onCheckout} className="flex items-center gap-1.5 bg-pink-600 text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-pink-700">
+                <Receipt size={15} /> {t.cal_checkout}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

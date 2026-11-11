@@ -22,6 +22,7 @@ import AdminGuard from './components/AdminGuard'
 import AppointmentSettings from './pages/admin/AppointmentSettings'
 import TechProfile from './pages/admin/TechProfile'
 import Shifts from './pages/admin/Shifts'
+import Calendar from './pages/Calendar'
 
 function AppRoutes() {
   return (
@@ -34,6 +35,7 @@ function AppRoutes() {
             <Layout>
               <Routes>
                 <Route path="/" element={<Navigate to="/slips" replace />} />
+                <Route path="/calendar" element={<Calendar />} />
                 <Route path="/slips" element={<SlipList />} />
                 <Route path="/slips/new" element={<SlipForm />} />
                 <Route path="/slips/:id" element={<SlipDetail />} />

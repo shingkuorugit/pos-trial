@@ -1,0 +1,273 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Globe, Heart, Clock, Ban } from 'lucide-react'
+import { formatMinutes, salonNowMinutes } from '../../utils/schedule.js'
+import { STATUS_STYLE, BLOCK_STYLE, layoutLanes } from '../../utils/calendar.js'
+
+const HOUR_PX = 72
+const PX_PER_MIN = HOUR_PX / 60
+const SNAP = 15
+const LONG_PRESS_MS = 350
+
+/**
+ * columns: [{ key, date, techId, title, subtitle, color, shifts:[{start,end}] (minutes), muted }]
+ * events:  [{ key, colKey, start, end, kind: 'appt'|'block', appt?, item?, block?, draggable, label, sublabel }]
+ */
+export default function CalendarGrid({
+  columns, events, startMin, endMin, today, scrollToMin,
+  onSlotClick, onEventClick, onEventDrop, onHeaderClick,
+}) {
+  const scrollRef = useRef(null)
+  const colRefs = useRef([])
+  const dragRef = useRef(null)
+  const ghostRef = useRef(null)
+  const [ghost, setGhost] = useState(null)
+  const [nowMin, setNowMin] = useState(() => salonNowMinutes())
+
+  const height = (endMin - startMin) * PX_PER_MIN
+
+  // Tick the "now" line every minute
+  useEffect(() => {
+    const id = setInterval(() => setNowMin(salonNowMinutes()), 60000)
+    return () => clearInterval(id)
+  }, [])
+
+  // Scroll to the requested time when the day/view changes
+  useLayoutEffect(() => {
+    if (!scrollRef.current || scrollToMin == null) return
+    scrollRef.current.scrollTop = Math.max(0, (scrollToMin - startMin) * PX_PER_MIN - 48)
+  }, [scrollToMin, startMin])
+
+  // While dragging with touch, stop the page from scrolling
+  useEffect(() => {
+    const block = e => { if (dragRef.current?.active) e.preventDefault() }
+    document.addEventListener('touchmove', block, { passive: false })
+    return () => document.removeEventListener('touchmove', block)
+  }, [])
+
+  function setGhostBoth(g) { ghostRef.current = g; setGhost(g) }
+
+  function handleColumnClick(e, col) {
+    if (e.target !== e.currentTarget && !e.target.dataset.slot) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const mins = startMin + Math.floor((e.clientY - rect.top) / PX_PER_MIN / SNAP) * SNAP
+    onSlotClick?.(col, Math.min(Math.max(mins, startMin), endMin - SNAP), { x: e.clientX, y: e.clientY })
+  }
+
+  function onEventPointerDown(e, ev) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    e.stopPropagation()
+    const st = {
+      ev, x0: e.clientX, y0: e.clientY, pointerType: e.pointerType,
+      active: false, cancelled: false, timer: null,
+    }
+    dragRef.current = st
+
+    if (ev.draggable && e.pointerType !== 'mouse') {
+      st.timer = setTimeout(() => {
+        if (dragRef.current === st && !st.cancelled) {
+          st.active = true
+          navigator.vibrate?.(15)
+          setGhostBoth({ colKey: ev.colKey, start: ev.start, end: ev.end, ev })
+        }
+      }, LONG_PRESS_MS)
+    }
+
+    function move(me) {
+      const dx = me.clientX - st.x0
+      const dy = me.clientY - st.y0
+      if (!st.active) {
+        if (Math.hypot(dx, dy) < 6) return
+        if (st.pointerType !== 'mouse' || !ev.draggable) { st.cancelled = true; clearTimeout(st.timer); return }
+        st.active = true
+      }
+      const idx = colRefs.current.findIndex(el => {
+        if (!el) return false
+        const r = el.getBoundingClientRect()
+        return me.clientX >= r.left && me.clientX < r.right
+      })
+      const dur = ev.end - ev.start
+      const delta = Math.round(dy / PX_PER_MIN / SNAP) * SNAP
+      const start = Math.min(Math.max(ev.start + delta, startMin), endMin - dur)
+      setGhostBoth({ colKey: idx >= 0 ? columns[idx].key : ev.colKey, start, end: start + dur, ev })
+    }
+
+    function up() {
+      cleanup()
+      const g = ghostRef.current
+      setGhostBoth(null)
+      if (st.active && g && (g.colKey !== ev.colKey || g.start !== ev.start)) {
+        const col = columns.find(c => c.key === g.colKey)
+        onEventDrop?.(ev, col, g.start)
+      } else if (!st.cancelled) {
+        onEventClick?.(ev)
+      }
+    }
+
+    function cancel() {
+      cleanup()
+      setGhostBoth(null)
+    }
+
+    function cleanup() {
+      clearTimeout(st.timer)
+      dragRef.current = null
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+    }
+
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+  }
+
+  const hours = []
+  for (let m = Math.ceil(startMin / 60) * 60; m < endMin; m += 60) hours.push(m)
+
+  const gridLines = {
+    backgroundImage:
+      `linear-gradient(to bottom, #d1d5db 1px, transparent 1px),` +
+      `linear-gradient(to bottom, #f3f4f6 1px, transparent 1px)`,
+    backgroundSize: `100% ${HOUR_PX}px, 100% ${HOUR_PX / 4}px`,
+    backgroundPositionY: `${((60 - (startMin % 60)) % 60) * PX_PER_MIN}px, ${((15 - (startMin % 15)) % 15) * PX_PER_MIN}px`,
+  }
+
+  return (
+    <div
+      ref={scrollRef}
+      className="overflow-auto bg-white border border-gray-200 rounded-xl select-none"
+      style={{ maxHeight: 'calc(100vh - 210px)', minHeight: 360, WebkitTouchCallout: 'none' }}
+    >
+      <div
+        className="grid"
+        style={{ gridTemplateColumns: `52px repeat(${columns.length}, minmax(${columns.length > 4 ? 128 : 160}px, 1fr))` }}
+      >
+        {/* ── Header row ── */}
+        <div className="sticky top-0 left-0 z-30 bg-white border-b border-gray-200" />
+        {columns.map(col => (
+          <button
+            key={col.key}
+            type="button"
+            onClick={() => onHeaderClick?.(col)}
+            className={`sticky top-0 z-20 bg-white border-b border-l border-gray-200 px-2 py-2 flex items-center gap-2 min-w-0 text-left ${onHeaderClick ? 'hover:bg-gray-50' : 'cursor-default'}`}
+          >
+            {col.color && (
+              <span className="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-xs font-bold text-gray-800" style={{ background: col.color }}>
+                {col.initial}
+              </span>
+            )}
+            <span className="min-w-0">
+              <span className={`block text-sm font-semibold truncate ${col.date === today && !col.color ? 'text-pink-700' : 'text-gray-900'}`}>{col.title}</span>
+              {col.subtitle && <span className="block text-[11px] text-gray-500 truncate">{col.subtitle}</span>}
+            </span>
+          </button>
+        ))}
+
+        {/* ── Time gutter ── */}
+        <div className="sticky left-0 z-10 bg-white" style={{ height }}>
+          {hours.map(m => (
+            <span key={m} className="absolute right-1.5 -translate-y-1/2 text-[11px] text-gray-400 whitespace-nowrap"
+              style={{ top: (m - startMin) * PX_PER_MIN }}>
+              {m === startMin ? '' : formatMinutes(m)}
+            </span>
+          ))}
+        </div>
+
+        {/* ── Columns ── */}
+        {columns.map((col, ci) => {
+          const colEvents = events.filter(ev => ev.colKey === col.key)
+          const lanes = layoutLanes(colEvents.map(ev => ({ key: ev.key, start: ev.start, end: ev.end })))
+          const showNow = col.date === today && nowMin >= startMin && nowMin <= endMin
+          return (
+            <div
+              key={col.key}
+              ref={el => { colRefs.current[ci] = el }}
+              className="relative border-l border-gray-200 cursor-pointer"
+              style={{ height, background: '#eef0f3' }}
+              onClick={e => handleColumnClick(e, col)}
+            >
+              {/* Working hours shading */}
+              {col.shifts.map((s, i) => (
+                <div key={i} data-slot="1" className="absolute inset-x-0 bg-white"
+                  style={{ top: (Math.max(s.start, startMin) - startMin) * PX_PER_MIN, height: (Math.min(s.end, endMin) - Math.max(s.start, startMin)) * PX_PER_MIN }} />
+              ))}
+              {col.muted && (
+                <div data-slot="1" className="absolute inset-x-0 top-2 text-center text-[11px] font-medium text-gray-400 uppercase tracking-wide">{col.muted}</div>
+              )}
+              <div className="absolute inset-0 pointer-events-none" style={gridLines} />
+
+              {showNow && (
+                <div className="absolute inset-x-0 z-10 pointer-events-none" style={{ top: (nowMin - startMin) * PX_PER_MIN }}>
+                  <div className="h-0.5 bg-red-500" />
+                  {ci === 0 && <div className="absolute -left-1 -top-[3px] w-2 h-2 rounded-full bg-red-500" />}
+                </div>
+              )}
+
+              {colEvents.map(ev => {
+                const { lane, lanes: n } = lanes.get(ev.key) ?? { lane: 0, lanes: 1 }
+                const dragging = ghost?.ev.key === ev.key
+                return (
+                  <EventBlock
+                    key={ev.key}
+                    ev={ev}
+                    top={(ev.start - startMin) * PX_PER_MIN}
+                    height={Math.max((ev.end - ev.start) * PX_PER_MIN - 2, 18)}
+                    left={`calc(${(lane * 100) / n}% + 2px)`}
+                    width={`calc(${100 / n}% - 4px)`}
+                    faded={dragging}
+                    onPointerDown={e => onEventPointerDown(e, ev)}
+                  />
+                )
+              })}
+
+              {ghost && ghost.colKey === col.key && (
+                <div
+                  className="absolute z-20 rounded-md border-2 border-dashed border-pink-500 bg-pink-100/70 pointer-events-none px-1.5 py-0.5 text-[11px] font-semibold text-pink-800"
+                  style={{ top: (ghost.start - startMin) * PX_PER_MIN, height: Math.max((ghost.end - ghost.start) * PX_PER_MIN - 2, 18), left: 2, right: 2 }}
+                >
+                  {formatMinutes(ghost.start)} – {formatMinutes(ghost.end)}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function EventBlock({ ev, top, height, left, width, faded, onPointerDown }) {
+  const isBlock = ev.kind === 'block'
+  const style = isBlock ? BLOCK_STYLE : STATUS_STYLE[ev.appt.status] ?? STATUS_STYLE.booked
+  const compact = height < 40
+  return (
+    <div
+      onPointerDown={onPointerDown}
+      onClick={e => e.stopPropagation()}
+      className={`absolute z-10 rounded-md overflow-hidden text-[11px] leading-tight px-1.5 py-0.5 shadow-sm transition-opacity ${
+        ev.draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+      } ${faded ? 'opacity-40' : ''}`}
+      style={{
+        top, height, left, width,
+        background: isBlock
+          ? `repeating-linear-gradient(45deg, ${style.bg}, ${style.bg} 6px, #f3f4f6 6px, #f3f4f6 12px)`
+          : style.bg,
+        borderLeft: `3px solid ${style.border}`,
+        color: style.text,
+        touchAction: 'manipulation',
+      }}
+      title={`${formatMinutes(ev.start)} – ${formatMinutes(ev.end)} ${ev.label}${ev.sublabel ? ' · ' + ev.sublabel : ''}`}
+    >
+      <div className={`flex items-center gap-1 ${compact ? '' : 'mb-0.5'}`}>
+        <span className="opacity-80 whitespace-nowrap">{formatMinutes(ev.start)}{!compact && ` – ${formatMinutes(ev.end)}`}</span>
+        {!isBlock && ev.appt.source === 'online' && <Globe size={10} className="shrink-0" />}
+        {!isBlock && ev.item?.tech_requested && <Heart size={10} className="shrink-0 fill-current" />}
+        {!isBlock && ev.appt.status === 'pending' && <Clock size={10} className="shrink-0" />}
+        {isBlock && <Ban size={10} className="shrink-0" />}
+        {compact && <span className="font-semibold truncate">{ev.label}</span>}
+      </div>
+      {!compact && <div className="font-semibold truncate">{ev.label}</div>}
+      {!compact && ev.sublabel && <div className="truncate opacity-90">{ev.sublabel}</div>}
+    </div>
+  )
+}

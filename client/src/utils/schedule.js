@@ -184,3 +184,50 @@ export function techColor(tech) {
 }
 
 export const DEFAULT_SHIFT = { start: '10:00', end: '19:00' }
+
+// ── Time zone (salon time is always America/Toronto) ────────────────────────
+export const SALON_TZ = 'America/Toronto'
+
+const tzFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: SALON_TZ, hourCycle: 'h23',
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+})
+
+function zonedParts(date) {
+  const p = Object.fromEntries(tzFormatter.formatToParts(date).map(x => [x.type, x.value]))
+  return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour % 24, mi: +p.minute, s: +p.second }
+}
+
+/** Minutes the salon clock is ahead of UTC at a given instant (e.g. -300 in winter). */
+function tzOffsetMin(date) {
+  const p = zonedParts(date)
+  const asUtc = Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s)
+  return Math.round((asUtc - Math.floor(date.getTime() / 1000) * 1000) / 60000)
+}
+
+/** Salon-local date + minutes-after-midnight → Date (UTC instant). */
+export function salonToUtc(dateStr, minutes) {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const guess = Date.UTC(y, m - 1, d, 0, 0) + minutes * 60000
+  let ts = guess - tzOffsetMin(new Date(guess)) * 60000
+  const off2 = tzOffsetMin(new Date(ts))
+  ts = guess - off2 * 60000
+  return new Date(ts)
+}
+
+/** Date | ISO string → { date: 'YYYY-MM-DD', minutes } in salon-local time. */
+export function utcToSalon(input) {
+  const p = zonedParts(input instanceof Date ? input : new Date(input))
+  const date = `${p.y}-${String(p.mo).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`
+  return { date, minutes: p.h * 60 + p.mi }
+}
+
+/** Current salon-local minutes after midnight. */
+export function salonNowMinutes() {
+  return utcToSalon(new Date()).minutes
+}
+
+/** Minutes after midnight → '1:30pm' */
+export function formatMinutes(mins) {
+  return formatTime(fromMinutes(((mins % 1440) + 1440) % 1440))
+}
