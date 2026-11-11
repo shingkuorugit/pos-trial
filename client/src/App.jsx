@@ -23,11 +23,16 @@ import AppointmentSettings from './pages/admin/AppointmentSettings'
 import TechProfile from './pages/admin/TechProfile'
 import Shifts from './pages/admin/Shifts'
 import Calendar from './pages/Calendar'
+import BookingPage from './pages/book/BookingPage'
+import ManageBooking from './pages/book/ManageBooking'
 
 function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      {/* Public customer pages: no staff login */}
+      <Route path="/book" element={<BookingPage />} />
+      <Route path="/book/manage" element={<ManageBooking />} />
       <Route
         path="/*"
         element={

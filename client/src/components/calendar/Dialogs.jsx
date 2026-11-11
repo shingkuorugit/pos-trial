@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { X, AlertTriangle } from 'lucide-react'
 import { db } from '../../lib/db.js'
-import { formatMinutes, salonToUtc, utcToSalon } from '../../utils/schedule.js'
+import { formatMinutes, salonToUtc, utcToSalon } from '../../utils/schedule.mjs'
 
 const SMALL = 'border border-gray-300 rounded-lg px-2 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 const TIMES = Array.from({ length: ((23 * 60 + 45) - 5 * 60) / 15 + 1 }, (_, i) => 5 * 60 + i * 15)

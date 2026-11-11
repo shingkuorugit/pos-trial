@@ -1,0 +1,200 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Loader2, Search, CalendarX, History } from 'lucide-react'
+import { formatPhone } from '../../utils/calculations.js'
+import { formatDateLabel } from '../../utils/schedule.mjs'
+import { bookingApi } from './bookingApi.js'
+import BookShell from './BookShell.jsx'
+import DateTimePicker from './DateTimePicker.jsx'
+import { BookingSummary } from './BookingPage.jsx'
+
+const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
+
+export default function ManageBooking() {
+  const [salon, setSalon] = useState(null)
+  const [form, setForm] = useState({ phone: '', lastName: '' })
+  const [searching, setSearching] = useState(false)
+  const [error, setError] = useState('')
+  const [data, setData] = useState(null) // { upcoming, past, cutoffHours }
+  const [rescheduling, setRescheduling] = useState(null) // token
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => { bookingApi('config').then(setSalon).catch(() => setSalon({})) }, [])
+
+  async function search(e) {
+    e?.preventDefault()
+    setError(''); setNotice('')
+    setSearching(true)
+    try {
+      setData(await bookingApi('lookup', form))
+    } catch (err) {
+      setError(err.message)
+      setData(null)
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  function replaceUpcoming(token, next) {
+    setData(d => ({ ...d, upcoming: next ? d.upcoming.map(u => (u.token === token ? next : u)) : d.upcoming.filter(u => u.token !== token) }))
+  }
+
+  return (
+    <BookShell salonName={salon?.salonName} title="Manage booking">
+      {!data && (
+        <form onSubmit={search} className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col gap-3">
+          <p className="text-sm text-gray-600">Enter the phone number and last name you booked with.</p>
+          <input required type="tel" autoComplete="tel" placeholder="Mobile number" value={form.phone}
+            onChange={e => setForm(f => ({ ...f, phone: formatPhone(e.target.value) }))}
+            onBlur={e => { const d = e.target.value.replace(/\D/g, ''); if (d.length === 10) setForm(f => ({ ...f, phone: formatPhone('1' + d) })) }}
+            className={INPUT} />
+          <input required autoComplete="family-name" placeholder="Last name" value={form.lastName}
+            onChange={e => setForm(f => ({ ...f, lastName: e.target.value }))} className={INPUT} />
+          {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
+          <button type="submit" disabled={searching}
+            className="w-full bg-pink-600 text-white rounded-xl py-3 font-semibold hover:bg-pink-700 disabled:opacity-60 flex items-center justify-center gap-2">
+            {searching ? <Loader2 size={18} className="animate-spin" /> : <Search size={18} />} Find my booking
+          </button>
+          <Link to="/book" className="text-sm text-center text-gray-500 hover:text-pink-600 mt-1">← Book a new appointment</Link>
+        </form>
+      )}
+
+      {data && (
+        <div className="flex flex-col gap-5">
+          {notice && <p className="text-sm text-green-800 bg-green-50 rounded-xl px-3 py-2">{notice}</p>}
+
+          <section>
+            <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-2">Upcoming</h2>
+            {data.upcoming.length === 0 && (
+              <div className="bg-white rounded-2xl border border-gray-200 p-6 text-center text-sm text-gray-500">
+                No upcoming appointments. <Link to="/book" className="text-pink-600 font-semibold hover:underline">Book now</Link>
+              </div>
+            )}
+            <div className="flex flex-col gap-3">
+              {data.upcoming.map(b => (
+                <UpcomingCard
+                  key={b.token}
+                  booking={b}
+                  cutoffHours={data.cutoffHours}
+                  salon={salon}
+                  rescheduling={rescheduling === b.token}
+                  onStartReschedule={() => { setRescheduling(b.token); setNotice('') }}
+                  onCancelReschedule={() => setRescheduling(null)}
+                  onRescheduled={next => { replaceUpcoming(b.token, next); setRescheduling(null); setNotice('Your booking has been moved.') }}
+                  onCancelled={() => { replaceUpcoming(b.token, null); setNotice('Your booking has been cancelled.') }}
+                />
+              ))}
+            </div>
+          </section>
+
+          {data.past.length > 0 && (
+            <section>
+              <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5"><History size={14} /> Past visits</h2>
+              <div className="bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100">
+                {data.past.map((p, i) => (
+                  <div key={i} className="px-4 py-3">
+                    <p className="text-sm font-medium text-gray-900">{formatDateLabel(p.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      {p.guests.flatMap(g => g.services.map(s => `${s.name} (${s.tech})`)).join(', ')}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <div className="flex justify-between text-sm">
+            <button onClick={() => { setData(null); setRescheduling(null) }} className="text-gray-500 hover:text-gray-800">Look up a different booking</button>
+            <Link to="/book" className="text-pink-600 font-semibold hover:underline">Book again</Link>
+          </div>
+        </div>
+      )}
+    </BookShell>
+  )
+}
+
+function UpcomingCard({ booking, cutoffHours, salon, rescheduling, onStartReschedule, onCancelReschedule, onRescheduled, onCancelled }) {
+  const [confirmCancel, setConfirmCancel] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [slot, setSlot] = useState(null)
+  const [refresh, setRefresh] = useState(0)
+
+  async function cancel() {
+    setBusy(true); setError('')
+    try { await bookingApi('cancel', { token: booking.token }); onCancelled() } catch (err) { setError(err.message); setBusy(false) }
+  }
+
+  async function reschedule() {
+    setBusy(true); setError('')
+    try {
+      const next = await bookingApi('reschedule', { token: booking.token, date: slot.date, start: slot.start })
+      onRescheduled(next)
+    } catch (err) {
+      setError(err.message)
+      if (err.code === 'TAKEN') { setSlot(null); setRefresh(k => k + 1) }
+      setBusy(false)
+    }
+  }
+
+  return (
+    <BookingSummary summary={booking}>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <span className={`text-xs font-semibold rounded-full px-2.5 py-1 ${booking.status === 'pending' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'}`}>
+          {booking.status === 'pending' ? 'Waiting for salon to confirm' : 'Confirmed'}
+        </span>
+      </div>
+
+      {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mt-3">{error}</p>}
+
+      {!booking.canChange && (
+        <p className="text-xs text-gray-500 mt-3">
+          Changes are only possible online up to {cutoffHours} hours before. Please call the salon.
+        </p>
+      )}
+
+      {booking.canChange && !rescheduling && !confirmCancel && (
+        <div className="flex gap-2 mt-4">
+          <button onClick={onStartReschedule} className="flex-1 border border-gray-300 rounded-xl py-2.5 text-sm font-semibold text-gray-800 hover:bg-gray-50">Reschedule</button>
+          <button onClick={() => setConfirmCancel(true)} className="flex-1 border border-red-200 rounded-xl py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50">Cancel</button>
+        </div>
+      )}
+
+      {confirmCancel && (
+        <div className="mt-4 bg-red-50 rounded-xl p-3">
+          <p className="text-sm font-medium text-red-800 flex items-center gap-1.5"><CalendarX size={16} /> Cancel this appointment?</p>
+          <div className="flex gap-2 mt-3">
+            <button onClick={() => setConfirmCancel(false)} className="flex-1 bg-white border border-gray-300 rounded-xl py-2 text-sm font-medium text-gray-700">Keep it</button>
+            <button onClick={cancel} disabled={busy} className="flex-1 bg-red-600 text-white rounded-xl py-2 text-sm font-semibold hover:bg-red-700 disabled:opacity-60">
+              {busy ? 'Cancelling…' : 'Yes, cancel'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {rescheduling && salon?.today && (
+        <div className="mt-4 border-t border-gray-100 pt-4">
+          <p className="font-semibold text-gray-900 mb-3">Pick a new time</p>
+          <DateTimePicker
+            today={salon.today}
+            lastDate={salon.lastDate}
+            refreshKey={refresh}
+            selected={slot}
+            onSelect={setSlot}
+            fetchSlots={(from, days) => bookingApi('reschedule-availability', { token: booking.token, from, days })}
+          />
+          <div className="flex gap-2 mt-4">
+            <button onClick={onCancelReschedule} className="flex-1 border border-gray-300 rounded-xl py-2.5 text-sm font-medium text-gray-700">Back</button>
+            <button onClick={reschedule} disabled={!slot || busy}
+              className="flex-1 bg-pink-600 text-white rounded-xl py-2.5 text-sm font-semibold hover:bg-pink-700 disabled:opacity-40">
+              {busy ? 'Saving…' : 'Confirm new time'}
+            </button>
+          </div>
+        </div>
+      )}
+      {rescheduling && !salon?.today && (
+        <p className="text-sm text-gray-500 mt-3">Online changes aren't available right now. Please call the salon.</p>
+      )}
+    </BookingSummary>
+  )
+}

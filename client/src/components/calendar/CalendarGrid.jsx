@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Globe, Heart, Clock, Ban } from 'lucide-react'
-import { formatMinutes, salonNowMinutes } from '../../utils/schedule.js'
+import { formatMinutes, salonNowMinutes } from '../../utils/schedule.mjs'
 import { STATUS_STYLE, BLOCK_STYLE, layoutLanes } from '../../utils/calendar.js'
 
 const HOUR_PX = 72

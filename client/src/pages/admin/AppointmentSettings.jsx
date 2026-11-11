@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { fmt, torontoToday } from '../../utils/calculations.js'
-import { formatDuration, formatDateLabel } from '../../utils/schedule.js'
+import { formatDuration, formatDateLabel } from '../../utils/schedule.mjs'
 import {
   CalendarClock, Check, Clock, Users, Mail, CalendarX, Plus, Trash2,
   ToggleLeft, ToggleRight, ChevronLeft, X, AlertTriangle,

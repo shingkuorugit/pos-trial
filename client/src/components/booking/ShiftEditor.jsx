@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react'
-import { fromMinutes, formatTime, toMinutes, DEFAULT_SHIFT } from '../../utils/schedule.js'
+import { fromMinutes, formatTime, toMinutes, DEFAULT_SHIFT } from '../../utils/schedule.mjs'
 
 // 5:00am → 11:45pm in 15-minute steps
 const TIME_OPTIONS = Array.from({ length: (24 - 5) * 4 }, (_, i) => fromMinutes(5 * 60 + i * 15))

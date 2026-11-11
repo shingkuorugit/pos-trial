@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Plus, Trash2, X, UserPlus } from 'lucide-react'
 import { db } from '../../lib/db.js'
 import { fmt, formatPhone } from '../../utils/calculations.js'
-import { formatMinutes, formatDuration, salonToUtc, utcToSalon } from '../../utils/schedule.js'
+import { formatMinutes, formatDuration, salonToUtc, utcToSalon } from '../../utils/schedule.mjs'
 import SearchableSelect from '../SearchableSelect.jsx'
 
 const INPUT = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'

@@ -8,7 +8,7 @@ import { torontoToday, fmt } from '../utils/calculations.js'
 import {
   addDays, mondayOf, weekDates, formatDateLabel, shiftsForDate, toMinutes, formatShifts,
   salonToUtc, utcToSalon, salonNowMinutes, techColor, formatMinutes,
-} from '../utils/schedule.js'
+} from '../utils/schedule.mjs'
 import { STATUS_STYLE, guestLabel, apptTotal, notifyBookingAlertsChanged } from '../utils/calendar.js'
 import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
 import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
@@ -514,6 +514,7 @@ function AlertsDropdown({ t, alerts, techs, onPick, onClose }) {
                   {s && <span className="block text-xs text-gray-600">{formatDateLabel(s.date)} · {formatMinutes(s.minutes)}</span>}
                   <span className="block text-xs text-gray-400 truncate">{a.items.map(it => it.service_name).join(', ')}{techNames ? ` · ${techNames}` : ''}</span>
                   {a.status === 'pending' && <span className="block text-xs font-medium text-amber-700 mt-0.5">{t.cal_status_pending}</span>}
+                  {a.status === 'cancelled' && <span className="block text-xs font-medium text-red-600 mt-0.5">{t.cal_cancelledByClient}</span>}
                 </span>
               </button>
             )

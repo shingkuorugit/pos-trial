@@ -1,0 +1,548 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Public booking API — the ONLY way the customer booking page touches data.
+// Uses the service role, so every input is validated here and responses only
+// contain what a customer is allowed to see.
+//
+// POST /api/booking  { action, ... }
+//   config                      → salon name, rules, bookable services + techs
+//   availability                → free start times for a date range
+//   book                        → create an online booking
+//   lookup                      → find bookings by phone + last name
+//   cancel / reschedule-availability / reschedule  (by manage token)
+// ─────────────────────────────────────────────────────────────────────────────
+import { addDays, salonToUtc, utcToSalon, techColor } from '../../client/src/utils/schedule.mjs'
+import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
+
+const MAX_LINES_PER_GUEST = 8
+const MAX_RANGE_DAYS = 14
+const BOOK_LIMIT = { max: 5, windowMin: 60 }      // bookings per device per hour
+const LOOKUP_LIMIT = { max: 5, windowMin: 15 }    // wrong lookups per device per 15 min
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+const TOKEN_RE = /^[a-f0-9]{64}$/
+const ACTIVE_STATUSES = ['pending', 'booked', 'arrived', 'started']
+
+class PublicError extends Error {
+  constructor(status, message, code) { super(message); this.status = status; this.code = code }
+}
+
+// ── Small helpers ───────────────────────────────────────────────────────────
+const num = (v, d) => (v == null || v === '' || isNaN(Number(v)) ? d : Number(v))
+
+function phoneDigits(p) { return String(p ?? '').replace(/\D/g, '').slice(-10) }
+
+function formatPhone(p) {
+  const d = String(p ?? '').replace(/\D/g, '')
+  const full = d.length === 10 ? '1' + d : d.slice(0, 11)
+  return `${full[0]} ${full.slice(1, 4)}-${full.slice(4, 7)}-${full.slice(7)}`
+}
+
+function normName(s) {
+  return String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd')
+    .toLowerCase().replace(/[^a-z0-9' -]/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+function clientIp(req) {
+  const xf = req.headers['x-forwarded-for']
+  const first = (Array.isArray(xf) ? xf[0] : xf || '').split(',')[0].trim()
+  return first || req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown'
+}
+
+function check(res, label) {
+  if (res.error) throw new Error(`${label}: ${res.error.message}`)
+  return res.data ?? []
+}
+
+function dateRange(from, to) {
+  const out = []
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d)
+  return out
+}
+
+// ── Rate limiting (stored in booking_rate_hits) ─────────────────────────────
+async function overLimit(admin, key, { max, windowMin }) {
+  const since = new Date(Date.now() - windowMin * 60000).toISOString()
+  const { count } = await admin.from('booking_rate_hits')
+    .select('id', { count: 'exact', head: true }).eq('key', key).gte('created_at', since)
+  return (count ?? 0) >= max
+}
+
+async function recordHit(admin, key) {
+  await admin.from('booking_rate_hits').insert({ key })
+  if (Math.random() < 0.05) {
+    await admin.from('booking_rate_hits').delete().lt('created_at', new Date(Date.now() - 86400000).toISOString())
+  }
+}
+
+// ── Loaders ─────────────────────────────────────────────────────────────────
+async function loadSettings(admin) {
+  const rows = check(await admin.from('app_settings').select('key, value'), 'settings')
+  const s = Object.fromEntries(rows.map(r => [r.key, r.value]))
+  return {
+    enabled: s.booking_enabled === 'true',
+    salonName: s.salon_name || 'Nail Salon',
+    interval: Math.max(5, num(s.booking_slot_interval_min, 15)),
+    minNotice: Math.max(0, num(s.booking_min_notice_min, 120)),
+    maxAdvance: Math.max(1, num(s.booking_max_advance_days, 60)),
+    cutoffHours: Math.max(0, num(s.booking_cancel_cutoff_hours, 24)),
+    threshold: Math.max(0, num(s.booking_approval_threshold, 0)),
+    maxGroup: Math.min(10, Math.max(1, num(s.booking_max_group_size, 4))),
+  }
+}
+
+async function loadCatalog(admin) {
+  const [svc, techs, ts] = await Promise.all([
+    admin.from('service_catalog').select('id, name, category, price, duration_min, is_active, bookable_online'),
+    admin.from('nail_techs').select('id, name, bio, calendar_color, is_active, bookable_online, sort_order'),
+    admin.from('tech_services').select('tech_id, service_id'),
+  ])
+  const bookableTechs = check(techs, 'techs')
+    .filter(t => t.is_active && t.bookable_online !== false)
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name))
+  const techIds = new Set(bookableTechs.map(t => t.id))
+  const qualified = new Set(check(ts, 'tech_services').filter(r => techIds.has(r.tech_id)).map(r => `${r.tech_id}:${r.service_id}`))
+  const services = check(svc, 'services')
+    .filter(s => s.is_active && s.bookable_online !== false)
+    .filter(s => bookableTechs.some(t => qualified.has(`${t.id}:${s.id}`)))
+    .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
+  const serviceMap = new Map(services.map(s => [s.id, s]))
+  const techMap = new Map(bookableTechs.map(t => [t.id, t]))
+  return { services, serviceMap, techs: bookableTechs, techMap, qualified }
+}
+
+/** Shifts + busy minutes per date per tech, for [from, to]. */
+async function loadRange(admin, from, to, excludeApptId = null) {
+  const fromIso = salonToUtc(from, 0).toISOString()
+  const toIso = salonToUtc(addDays(to, 1), 0).toISOString()
+  const [patterns, overrides, timeOff, items, blocks] = await Promise.all([
+    admin.from('tech_shift_patterns').select('*'),
+    admin.from('tech_shift_overrides').select('*').gte('date', from).lte('date', to),
+    admin.from('time_off').select('*').lte('start_date', to).gte('end_date', from),
+    admin.from('appointment_items').select('appointment_id, tech_id, start_at, end_at')
+      .eq('active', true).lt('start_at', toIso).gt('end_at', fromIso),
+    admin.from('blocked_times').select('tech_id, start_at, end_at').lt('start_at', toIso).gt('end_at', fromIso),
+  ])
+  const shiftData = {
+    patterns: check(patterns, 'patterns'),
+    overrides: check(overrides, 'overrides'),
+    timeOff: check(timeOff, 'time off'),
+  }
+  const busyByDate = new Map()
+  const add = (techId, startAt, endAt) => {
+    const s = utcToSalon(startAt)
+    const e = utcToSalon(endAt)
+    // Split anything crossing midnight into per-day pieces
+    for (let d = s.date; d <= e.date; d = addDays(d, 1)) {
+      const start = d === s.date ? s.minutes : 0
+      const end = d === e.date ? e.minutes : 1440
+      if (end <= start) continue
+      if (!busyByDate.has(d)) busyByDate.set(d, new Map())
+      const m = busyByDate.get(d)
+      if (!m.has(techId)) m.set(techId, [])
+      m.get(techId).push({ start, end })
+    }
+  }
+  check(items, 'items').filter(i => i.appointment_id !== excludeApptId).forEach(i => add(i.tech_id, i.start_at, i.end_at))
+  check(blocks, 'blocks').forEach(b => add(b.tech_id, b.start_at, b.end_at))
+  return { shiftData, busyByDate }
+}
+
+// ── Booking window (min notice / max advance) ───────────────────────────────
+function bookingWindow(settings) {
+  const now = new Date()
+  const today = utcToSalon(now).date
+  const earliest = utcToSalon(new Date(now.getTime() + settings.minNotice * 60000))
+  return { today, earliestDate: earliest.date, earliestMin: earliest.minutes, lastDate: addDays(today, settings.maxAdvance) }
+}
+
+function earliestMinFor(date, w) {
+  if (date < w.earliestDate || date > w.lastDate) return null
+  return date === w.earliestDate ? w.earliestMin : 0
+}
+
+function dayFor(catalog, range, date) {
+  return buildDay({
+    techs: catalog.techs, qualified: catalog.qualified, shiftData: range.shiftData,
+    busy: range.busyByDate.get(date) ?? new Map(), date,
+  })
+}
+
+async function computeSlots(admin, catalog, settings, guests, from, to, w, excludeApptId) {
+  const range = await loadRange(admin, from, to, excludeApptId)
+  const slots = {}
+  for (const d of dateRange(from, to)) {
+    const earliest = earliestMinFor(d, w)
+    slots[d] = earliest == null ? [] : findStartTimes(dayFor(catalog, range, d), guests, { interval: settings.interval, earliest })
+  }
+  return slots
+}
+
+async function findNextAvailable(admin, catalog, settings, guests, after, w, excludeApptId) {
+  let from = addDays(after, 1)
+  while (from <= w.lastDate) {
+    const to = [addDays(from, MAX_RANGE_DAYS - 1), w.lastDate].sort()[0]
+    const slots = await computeSlots(admin, catalog, settings, guests, from, to, w, excludeApptId)
+    const hit = Object.keys(slots).sort().find(d => slots[d].length)
+    if (hit) return hit
+    from = addDays(to, 1)
+  }
+  return null
+}
+
+// ── Input validation ────────────────────────────────────────────────────────
+function normalizeGuests(raw, catalog, settings) {
+  if (!Array.isArray(raw) || raw.length === 0) throw new PublicError(400, 'Choose at least one service.')
+  if (raw.length > settings.maxGroup) throw new PublicError(400, `Groups are limited to ${settings.maxGroup} people.`)
+  return raw.map((g, gi) => {
+    const lines = Array.isArray(g?.lines) ? g.lines : []
+    if (lines.length === 0) throw new PublicError(400, `Choose a service for guest ${gi + 1}.`)
+    if (lines.length > MAX_LINES_PER_GUEST) throw new PublicError(400, 'Too many services for one person.')
+    return {
+      name: typeof g.name === 'string' ? g.name.trim().slice(0, 60) : '',
+      lines: lines.map(l => {
+        const svc = catalog.serviceMap.get(l?.serviceId)
+        if (!svc) throw new PublicError(400, 'One of the services is no longer available. Please start again.', 'STALE')
+        let techId = l.techId || null
+        if (techId && (!catalog.techMap.has(techId) || !catalog.qualified.has(`${techId}:${svc.id}`))) {
+          throw new PublicError(400, 'That team member is no longer available for this service. Please choose again.', 'STALE')
+        }
+        return { serviceId: svc.id, techId, duration: svc.duration_min ?? 30, price: Number(svc.price) || 0, name: svc.name }
+      }),
+    }
+  })
+}
+
+function validDate(d) { return typeof d === 'string' && DATE_RE.test(d) ? d : null }
+
+function validCustomer(c) {
+  const firstName = String(c?.firstName ?? '').trim().slice(0, 60)
+  const lastName = String(c?.lastName ?? '').trim().slice(0, 60)
+  const email = String(c?.email ?? '').trim().toLowerCase().slice(0, 120)
+  const digits = String(c?.phone ?? '').replace(/\D/g, '')
+  const notes = String(c?.notes ?? '').trim().slice(0, 500)
+  if (!firstName || !lastName) throw new PublicError(400, 'Please enter your first and last name.')
+  if (!(digits.length === 10 || (digits.length === 11 && digits[0] === '1'))) throw new PublicError(400, 'Please enter a valid 10-digit phone number.')
+  if (!EMAIL_RE.test(email)) throw new PublicError(400, 'Please enter a valid email address.')
+  return { firstName, lastName, email, phone: formatPhone(digits), notes }
+}
+
+// ── Clients ─────────────────────────────────────────────────────────────────
+async function findOrCreateClient(admin, { name, phone, email }) {
+  const digits = phoneDigits(phone)
+  const rows = check(await admin.from('clients').select('id, phone, email').ilike('phone', `%${digits.slice(-4)}`), 'clients')
+  const match = rows.find(c => phoneDigits(c.phone) === digits)
+  if (match) {
+    if (!match.email && email) await admin.from('clients').update({ email }).eq('id', match.id)
+    return match.id
+  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: top } = await admin.from('clients').select('client_id_number')
+      .lt('client_id_number', 100000000).order('client_id_number', { ascending: false }).limit(1).maybeSingle()
+    const { data, error } = await admin.from('clients').insert({
+      name, phone, email, visit_count: 0, visit_dates: [],
+      client_id_number: (top?.client_id_number ?? 0) + 1 + attempt,
+    }).select('id').single()
+    if (!error) return data.id
+    if (error.code !== '23505') throw new Error(`client insert: ${error.message}`)
+  }
+  return null
+}
+
+// ── Appointment helpers ─────────────────────────────────────────────────────
+function summarize(appt, techMap, allTechs) {
+  const items = [...(appt.items ?? [])].sort((a, b) => a.guest_index - b.guest_index || a.start_at.localeCompare(b.start_at))
+  const techName = id => techMap.get(id)?.name ?? allTechs.get(id)?.name ?? 'Team member'
+  const guests = []
+  for (const it of items) {
+    let g = guests.find(x => x.index === it.guest_index)
+    if (!g) {
+      g = { index: it.guest_index, name: it.guest_index === 0 ? appt.customer_name : (it.guest_name || `Guest ${it.guest_index + 1}`), services: [] }
+      guests.push(g)
+    }
+    const s = utcToSalon(it.start_at)
+    const e = utcToSalon(it.end_at)
+    g.services.push({ name: it.service_name, tech: techName(it.tech_id), start: s.minutes, end: e.minutes, price: Number(it.price) || 0 })
+  }
+  const first = items[0] ? utcToSalon(items[0].start_at) : null
+  const lastEnd = items.reduce((m, it) => (it.end_at > m ? it.end_at : m), items[0]?.end_at ?? '')
+  return {
+    date: first?.date ?? null,
+    start: first?.minutes ?? null,
+    end: lastEnd ? utcToSalon(lastEnd).minutes : null,
+    status: appt.status,
+    total: items.reduce((s, it) => s + (Number(it.price) || 0), 0),
+    guests,
+  }
+}
+
+function firstStartMs(appt) {
+  return Math.min(...(appt.items ?? []).map(it => Date.parse(it.start_at)))
+}
+
+function canChange(appt, settings) {
+  return ['pending', 'booked'].includes(appt.status) && firstStartMs(appt) - Date.now() >= settings.cutoffHours * 3600000
+}
+
+async function loadByToken(admin, token) {
+  if (typeof token !== 'string' || !TOKEN_RE.test(token)) throw new PublicError(404, 'Booking not found.')
+  const { data, error } = await admin.from('appointments').select('*, items:appointment_items(*)').eq('manage_token', token).maybeSingle()
+  if (error) throw new Error(error.message)
+  if (!data) throw new PublicError(404, 'Booking not found.')
+  return data
+}
+
+async function allTechNames(admin) {
+  const rows = check(await admin.from('nail_techs').select('id, name'), 'techs')
+  return new Map(rows.map(t => [t.id, t]))
+}
+
+/** Guests/lines for re-planning an existing appointment (reschedule). */
+function guestsFromAppointment(appt, catalog) {
+  const byGuest = new Map()
+  const items = [...appt.items].sort((a, b) => a.guest_index - b.guest_index || a.start_at.localeCompare(b.start_at))
+  for (const it of items) {
+    if (!byGuest.has(it.guest_index)) byGuest.set(it.guest_index, { name: it.guest_name ?? '', lines: [] })
+    const known = it.service_id && catalog.serviceMap.has(it.service_id)
+    byGuest.get(it.guest_index).lines.push({
+      serviceId: it.service_id,
+      // Keep a specifically requested tech; otherwise let anyone qualified take it
+      techId: it.tech_requested || !known ? it.tech_id : null,
+      duration: Math.round((Date.parse(it.end_at) - Date.parse(it.start_at)) / 60000),
+      price: Number(it.price) || 0,
+      name: it.service_name,
+    })
+  }
+  return [...byGuest.entries()].sort((a, b) => a[0] - b[0]).map(([, g]) => g)
+}
+
+function itemRows(appointmentId, guests, assignment, date) {
+  return assignment.map((a, i) => {
+    const g = guests[a.gi]
+    const l = g.lines[a.li]
+    return {
+      appointment_id: appointmentId,
+      guest_index: a.gi,
+      guest_name: a.gi > 0 ? (g.name || null) : null,
+      service_id: l.serviceId,
+      service_name: l.name,
+      tech_id: a.techId,
+      tech_requested: a.requested,
+      start_at: salonToUtc(date, a.start).toISOString(),
+      end_at: salonToUtc(date, a.end).toISOString(),
+      price: l.price,
+      sort_order: i,
+      active: true,
+      enforce_no_overlap: true,
+    }
+  })
+}
+
+async function planAt(admin, catalog, settings, guests, date, start, excludeApptId) {
+  const w = bookingWindow(settings)
+  const earliest = earliestMinFor(date, w)
+  if (earliest == null || !Number.isInteger(start) || start < earliest || start < 0 || start >= 1440) {
+    throw new PublicError(409, 'That time is no longer available. Please pick another time.', 'TAKEN')
+  }
+  const range = await loadRange(admin, date, date, excludeApptId)
+  const assignment = assignAt(dayFor(catalog, range, date), guests, start)
+  if (!assignment) throw new PublicError(409, 'Sorry, that time was just taken. Please pick another time.', 'TAKEN')
+  return assignment
+}
+
+// ── Actions ─────────────────────────────────────────────────────────────────
+const actions = {
+  async config(admin) {
+    const settings = await loadSettings(admin)
+    if (!settings.enabled) return { enabled: false, salonName: settings.salonName }
+    const catalog = await loadCatalog(admin)
+    const w = bookingWindow(settings)
+    return {
+      enabled: true,
+      salonName: settings.salonName,
+      maxGroup: settings.maxGroup,
+      cutoffHours: settings.cutoffHours,
+      today: w.today,
+      lastDate: w.lastDate,
+      services: catalog.services.map(s => ({
+        id: s.id, name: s.name, category: s.category, price: Number(s.price) || 0, duration: s.duration_min ?? 30,
+      })),
+      techs: catalog.techs.map(t => ({
+        id: t.id, name: t.name, bio: t.bio ?? '', color: techColor(t),
+        serviceIds: catalog.services.filter(s => catalog.qualified.has(`${t.id}:${s.id}`)).map(s => s.id),
+      })),
+    }
+  },
+
+  async availability(admin, body) {
+    const settings = await loadSettings(admin)
+    if (!settings.enabled) throw new PublicError(403, 'Online booking is not available right now.', 'CLOSED')
+    const catalog = await loadCatalog(admin)
+    const guests = normalizeGuests(body.guests, catalog, settings)
+    return slotsResponse(admin, catalog, settings, guests, body, null)
+  },
+
+  async book(admin, body, req) {
+    if (body.website) throw new PublicError(400, 'Something went wrong. Please call the salon.')
+    const settings = await loadSettings(admin)
+    if (!settings.enabled) throw new PublicError(403, 'Online booking is not available right now.', 'CLOSED')
+    const ipKey = `book:${clientIp(req)}`
+    if (await overLimit(admin, ipKey, BOOK_LIMIT)) {
+      throw new PublicError(429, 'Too many bookings from this device. Please call the salon to book.')
+    }
+    const catalog = await loadCatalog(admin)
+    const guests = normalizeGuests(body.guests, catalog, settings)
+    const customer = validCustomer(body.customer)
+    const date = validDate(body.date)
+    if (!date) throw new PublicError(400, 'Please pick a date.')
+
+    const assignment = await planAt(admin, catalog, settings, guests, date, body.start, null)
+    const total = guests.reduce((s, g) => s + g.lines.reduce((x, l) => x + l.price, 0), 0)
+    const status = settings.threshold > 0 && total > settings.threshold ? 'pending' : 'booked'
+    const name = `${customer.firstName} ${customer.lastName}`
+    const clientId = await findOrCreateClient(admin, { name, phone: customer.phone, email: customer.email })
+
+    const { data: appt, error } = await admin.from('appointments').insert({
+      client_id: clientId,
+      customer_name: name,
+      customer_phone: customer.phone,
+      customer_email: customer.email,
+      status,
+      source: 'online',
+      total_price: total,
+      customer_notes: customer.notes || null,
+      seen_by_staff: false,
+    }).select('*').single()
+    if (error) throw new Error(`appointment insert: ${error.message}`)
+
+    const rows = itemRows(appt.id, guests, assignment, date)
+    const ins = await admin.from('appointment_items').insert(rows)
+    if (ins.error) {
+      await admin.from('appointments').delete().eq('id', appt.id)
+      if (ins.error.code === '23P01') throw new PublicError(409, 'Sorry, that time was just taken. Please pick another time.', 'TAKEN')
+      throw new Error(`items insert: ${ins.error.message}`)
+    }
+    await recordHit(admin, ipKey)
+    return { summary: summarize({ ...appt, items: rows }, catalog.techMap, new Map()) }
+  },
+
+  async lookup(admin, body, req) {
+    const settings = await loadSettings(admin)
+    const ipKey = `lookup:${clientIp(req)}`
+    if (await overLimit(admin, ipKey, LOOKUP_LIMIT)) {
+      throw new PublicError(429, 'Too many attempts. Please wait 15 minutes, or call the salon.')
+    }
+    const digits = phoneDigits(body.phone)
+    const last = normName(body.lastName)
+    if (digits.length < 10 || !last) throw new PublicError(400, 'Enter your phone number and last name.')
+
+    const rows = check(await admin.from('appointments').select('*, items:appointment_items(*)')
+      .ilike('customer_phone', `%${digits.slice(-4)}`).order('created_at', { ascending: false }).limit(300), 'lookup')
+    const mine = rows.filter(a =>
+      phoneDigits(a.customer_phone) === digits &&
+      ` ${normName(a.customer_name)} `.includes(` ${last} `) &&
+      (a.items ?? []).length > 0)
+
+    if (mine.length === 0) {
+      await recordHit(admin, ipKey)
+      throw new PublicError(404, "We couldn't find any bookings for that phone number and last name.")
+    }
+
+    const techs = await allTechNames(admin)
+    const now = Date.now()
+    const upcoming = mine
+      .filter(a => ACTIVE_STATUSES.includes(a.status) && Math.max(...a.items.map(it => Date.parse(it.end_at))) > now)
+      .sort((a, b) => firstStartMs(a) - firstStartMs(b))
+      .map(a => ({ token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs) }))
+    const past = mine
+      .filter(a => a.status === 'completed')
+      .sort((a, b) => firstStartMs(b) - firstStartMs(a))
+      .slice(0, 20)
+      .map(a => summarize(a, new Map(), techs))
+    return { upcoming, past, cutoffHours: settings.cutoffHours }
+  },
+
+  async cancel(admin, body) {
+    const settings = await loadSettings(admin)
+    const appt = await loadByToken(admin, body.token)
+    if (appt.status === 'cancelled') return { ok: true }
+    if (!canChange(appt, settings)) {
+      throw new PublicError(403, `Bookings can only be cancelled online up to ${settings.cutoffHours} hours before. Please call the salon.`)
+    }
+    const { error } = await admin.from('appointments').update({
+      status: 'cancelled', cancelled_at: new Date().toISOString(), cancelled_by_customer: true,
+      cancel_reason: 'Cancelled by client online', seen_by_staff: false,
+    }).eq('id', appt.id)
+    if (error) throw new Error(error.message)
+    return { ok: true }
+  },
+
+  async 'reschedule-availability'(admin, body) {
+    const settings = await loadSettings(admin)
+    if (!settings.enabled) throw new PublicError(403, 'Online booking is not available right now. Please call the salon.', 'CLOSED')
+    const appt = await loadByToken(admin, body.token)
+    if (!canChange(appt, settings)) throw new PublicError(403, 'This booking can no longer be changed online. Please call the salon.')
+    const catalog = await loadCatalog(admin)
+    const guests = guestsFromAppointment(appt, catalog)
+    return slotsResponse(admin, catalog, settings, guests, body, appt.id)
+  },
+
+  async reschedule(admin, body) {
+    const settings = await loadSettings(admin)
+    if (!settings.enabled) throw new PublicError(403, 'Online booking is not available right now. Please call the salon.', 'CLOSED')
+    const appt = await loadByToken(admin, body.token)
+    if (!canChange(appt, settings)) throw new PublicError(403, 'This booking can no longer be changed online. Please call the salon.')
+    const date = validDate(body.date)
+    if (!date) throw new PublicError(400, 'Please pick a date.')
+    const catalog = await loadCatalog(admin)
+    const guests = guestsFromAppointment(appt, catalog)
+    const assignment = await planAt(admin, catalog, settings, guests, date, body.start, appt.id)
+
+    // Swap items safely: switch old ones off → insert new → delete old
+    const oldIds = appt.items.map(i => i.id)
+    await admin.from('appointment_items').update({ active: false }).in('id', oldIds)
+    const rows = itemRows(appt.id, guests, assignment, date)
+    const ins = await admin.from('appointment_items').insert(rows)
+    if (ins.error) {
+      await admin.from('appointment_items').update({ active: true }).in('id', oldIds)
+      if (ins.error.code === '23P01') throw new PublicError(409, 'Sorry, that time was just taken. Please pick another time.', 'TAKEN')
+      throw new Error(`reschedule insert: ${ins.error.message}`)
+    }
+    await admin.from('appointment_items').delete().in('id', oldIds)
+    await admin.from('appointments').update({ seen_by_staff: false }).eq('id', appt.id)
+    const techs = await allTechNames(admin)
+    return { token: appt.manage_token, canChange: true, ...summarize({ ...appt, items: rows }, new Map(), techs) }
+  },
+}
+
+async function slotsResponse(admin, catalog, settings, guests, body, excludeApptId) {
+  const w = bookingWindow(settings)
+  let from = validDate(body.from) ?? w.today
+  if (from < w.today) from = w.today
+  const days = Math.min(MAX_RANGE_DAYS, Math.max(1, num(body.days, 7)))
+  const to = [addDays(from, days - 1), w.lastDate].sort()[0]
+  if (from > w.lastDate) return { slots: {}, nextAvailable: null, lastDate: w.lastDate }
+  const slots = await computeSlots(admin, catalog, settings, guests, from, to, w, excludeApptId)
+  const any = Object.values(slots).some(s => s.length)
+  const nextAvailable = any ? null : await findNextAvailable(admin, catalog, settings, guests, to, w, excludeApptId)
+  return { slots, nextAvailable, lastDate: w.lastDate }
+}
+
+// ── Entry point ─────────────────────────────────────────────────────────────
+export function createBookingHandler(getAdmin) {
+  return async function bookingHandler(req, res) {
+    res.setHeader('Cache-Control', 'no-store')
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+    let body = req.body ?? {}
+    if (typeof body === 'string') { try { body = JSON.parse(body) } catch { body = {} } }
+    const fn = actions[body.action]
+    if (!fn) return res.status(400).json({ error: 'Unknown action' })
+    try {
+      const result = await fn(getAdmin(), body, req)
+      return res.status(200).json(result)
+    } catch (err) {
+      if (err instanceof PublicError) return res.status(err.status).json({ error: err.message, code: err.code })
+      console.error('[booking]', body.action, err)
+      return res.status(500).json({ error: 'Something went wrong. Please try again, or call the salon.' })
+    }
+  }
+}

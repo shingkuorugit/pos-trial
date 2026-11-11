@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
-import { formatMinutes, formatDateLabel, formatDuration, utcToSalon, techColor } from '../../utils/schedule.js'
+import { formatMinutes, formatDateLabel, formatDuration, utcToSalon, techColor } from '../../utils/schedule.mjs'
 import { STATUS_STYLE, apptTotal } from '../../utils/calendar.js'
 
 // Statuses staff can pick by hand (completed happens through Checkout)
@@ -79,6 +79,13 @@ export default function AppointmentDetails({
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-5">
+        {appt.status === 'cancelled' && (
+          <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-800">
+            {appt.cancelled_by_customer ? t.cal_cancelledByClient : t.cal_status_cancelled}
+            {appt.cancel_reason && !appt.cancelled_by_customer && <span className="text-red-700"> · {appt.cancel_reason}</span>}
+          </div>
+        )}
+
         {appt.status === 'pending' && isManager && (
           <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
             <p className="text-sm text-amber-800 mb-2">{t.cal_status_pending}</p>

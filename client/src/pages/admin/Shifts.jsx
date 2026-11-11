@@ -5,7 +5,7 @@ import { torontoToday } from '../../utils/calculations.js'
 import {
   addDays, mondayOf, weekDates, formatDateLabel, shiftsForDate, regularShiftsFor,
   formatTime, shiftMinutes, formatHours, validateShifts, techColor,
-} from '../../utils/schedule.js'
+} from '../../utils/schedule.mjs'
 import ShiftEditor from '../../components/booking/ShiftEditor.jsx'
 import { ChevronLeft, ChevronRight, X, CalendarDays } from 'lucide-react'
 

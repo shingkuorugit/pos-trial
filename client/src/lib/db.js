@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js'
 import { torontoToday } from '../utils/calculations.js'
-import { addDays } from '../utils/schedule.js'
+import { addDays } from '../utils/schedule.mjs'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
 // Supabase returns snake_case. Pages use camelCase for nested objects.
@@ -51,6 +51,13 @@ const SLIP_SELECT = `*, line_items:slip_line_items(*), tips:slip_tips(*), gift_c
 
 // ── Appointment helpers ───────────────────────────────────────────────────────
 const APPT_SELECT = '*, items:appointment_items(*)'
+
+// Bell/badge: waiting for approval, new or changed online bookings, and
+// cancellations made by the client — until a staff member opens them.
+const ALERT_FILTER =
+  'status.eq.pending,' +
+  'and(source.eq.online,seen_by_staff.eq.false,status.neq.cancelled),' +
+  'and(cancelled_by_customer.eq.true,seen_by_staff.eq.false)'
 
 function sortApptItems(appt) {
   return {
@@ -508,8 +515,7 @@ export const db = {
   async getBookingAlerts() {
     const { data, error } = await supabase
       .from('appointments').select(APPT_SELECT)
-      .neq('status', 'cancelled')
-      .or('status.eq.pending,and(source.eq.online,seen_by_staff.eq.false)')
+      .or(ALERT_FILTER)
       .order('created_at', { ascending: false })
       .limit(50)
     if (error) throw new Error(error.message)
@@ -519,8 +525,7 @@ export const db = {
   async countBookingAlerts() {
     const { count, error } = await supabase
       .from('appointments').select('id', { count: 'exact', head: true })
-      .neq('status', 'cancelled')
-      .or('status.eq.pending,and(source.eq.online,seen_by_staff.eq.false)')
+      .or(ALERT_FILTER)
     if (error) return 0
     return count ?? 0
   },

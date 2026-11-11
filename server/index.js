@@ -3,6 +3,8 @@ import express from 'express'
 import cors from 'cors'
 import exportRouter from './routes/export.js'
 import payrollRouter from './routes/payroll.js'
+import { supabase } from './services/supabaseAdmin.js'
+import { createBookingHandler } from '../api/_lib/booking.mjs'
 
 const app = express()
 app.use(cors())
@@ -10,6 +12,8 @@ app.use(express.json())
 
 app.use('/api/export', exportRouter)
 app.use('/api/payroll', payrollRouter)
+// Public booking API (same handler Vercel runs from api/booking.mjs)
+app.all('/api/booking', createBookingHandler(() => supabase))
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }))
 

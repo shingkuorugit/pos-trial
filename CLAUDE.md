@@ -415,7 +415,7 @@ nail-salon-app/
 
 Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff calendar + Checkout → slip · 3) public booking page · 4) emails (disabled until salon has an email domain).
 
-- Schema: `supabase/migrations/020_booking.sql`. Scheduling + Toronto time zone logic (pure, shared with API): `client/src/utils/schedule.js`. Appointment times are stored as UTC `timestamptz`; always convert with `salonToUtc` / `utcToSalon`, never the browser's local time.
+- Schema: `supabase/migrations/020_booking.sql`. Scheduling + Toronto time zone logic (pure, shared with API): `client/src/utils/schedule.mjs`. Appointment times are stored as UTC `timestamptz`; always convert with `salonToUtc` / `utcToSalon`, never the browser's local time.
 - Staff calendar: `client/src/pages/Calendar.jsx` + `client/src/components/calendar/`. Checkout = `/slips/new?appointment=<id>`; saving the slip marks the appointment `completed` and sets `slip_id`.
 - Shifts work like Fresha: a regular pattern repeating every 1–4 weeks from a start date, plus single-day changes. Precedence for a date (highest first): salon closed (`time_off.tech_id is null`) → tech time off → single-day override → regular pattern.
 - Service duration = longest any tech takes (one value per service). `tech_services` = which techs may do which service.
@@ -423,4 +423,7 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - Booking rules live in `app_settings` keys `booking_*` (interval, min notice, max advance, 24h cancel cutoff, approval threshold $ pre-tax, max group size 4).
 - Online bookings above the approval threshold get status `pending` and hold the slot until owner/manager approves.
 - Customers must give name, phone and email. Matched to existing `clients` by phone.
+- Public pages: `/book` (booking flow) and `/book/manage` in `client/src/pages/book/`. They call only `POST /api/booking` (`api/booking.mjs` on Vercel; the same handler `api/_lib/booking.mjs` is mounted in `server/index.js` for local dev). Free times come from `client/src/utils/availability.mjs` (shared with the server; keep it pure).
+- "Manage booking" lookup is **phone + last name** for now (owner's choice) with a failed-attempt limit (`booking_rate_hits`, migration 021). The owner plans to switch to email-based verification once Resend is set up. Lookup returns each booking's `manage_token`, which authorises cancel/reschedule.
+- Customer cancellations/reschedules set `seen_by_staff = false` so they show in the staff bell/badge.
 - **No payment processing** — app records how payment was made, does not process cards

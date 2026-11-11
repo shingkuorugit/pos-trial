@@ -79,6 +79,7 @@ export const calEn = {
   cal_bookedBy:        'Booked',
   cal_loading:         'Loading…',
   cal_minutes:         'min',
+  cal_cancelledByClient: 'Cancelled by client',
 }
 
 export const calVi = {
@@ -160,4 +161,5 @@ export const calVi = {
   cal_bookedBy:        'Đặt lúc',
   cal_loading:         'Đang tải…',
   cal_minutes:         'phút',
+  cal_cancelledByClient: 'Khách đã hủy',
 }

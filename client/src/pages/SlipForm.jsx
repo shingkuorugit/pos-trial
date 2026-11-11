@@ -11,7 +11,7 @@ import {
 } from '../utils/calculations.js'
 import { Plus, Trash2, Save, AlertCircle } from 'lucide-react'
 import SearchableSelect from '../components/SearchableSelect.jsx'
-import { utcToSalon } from '../utils/schedule.js'
+import { utcToSalon } from '../utils/schedule.mjs'
 
 function uid() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
