@@ -159,6 +159,12 @@ export const db = {
     await supabase.from('service_catalog').update(data).eq('id', id)
   },
 
+  /** Like updateService, but returns the error message (or null) instead of swallowing it. */
+  async updateServiceStrict(id, data) {
+    const { error } = await supabase.from('service_catalog').update(data).eq('id', id)
+    return error ? error.message : null
+  },
+
   async deleteService(id) {
     await supabase.from('service_catalog').delete().eq('id', id)
   },

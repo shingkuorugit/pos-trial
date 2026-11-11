@@ -1,0 +1,35 @@
+// Display order of categories and services on the booking page — pure, shared
+// by the Appointment Settings page and the public booking API.
+//
+// Categories: the owner's saved order (app_settings.booking_category_order,
+// a JSON array of names) first; any category not in it after, alphabetically,
+// with add-on / extra categories always at the end.
+// Services: service_catalog.sort_order within a category, then name.
+
+const ADDON_RE = /add[\s-]?ons?\b|extras?\b/i
+
+export function parseCategoryOrder(raw) {
+  try {
+    const arr = typeof raw === 'string' ? JSON.parse(raw) : raw
+    return Array.isArray(arr) ? arr.filter(x => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function orderCategories(categories, savedOrder = []) {
+  const pos = c => { const i = savedOrder.indexOf(c); return i === -1 ? Infinity : i }
+  return [...new Set(categories)].sort((a, b) =>
+    pos(a) - pos(b) ||
+    Number(ADDON_RE.test(a)) - Number(ADDON_RE.test(b)) ||
+    a.localeCompare(b))
+}
+
+export function sortServices(services, savedOrder = []) {
+  const cats = orderCategories(services.map(s => s.category), savedOrder)
+  const ci = new Map(cats.map((c, i) => [c, i]))
+  return [...services].sort((a, b) =>
+    ci.get(a.category) - ci.get(b.category) ||
+    (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
+    a.name.localeCompare(b.name))
+}

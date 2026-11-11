@@ -12,6 +12,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { addDays, salonToUtc, utcToSalon, techColor } from '../../client/src/utils/schedule.mjs'
 import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
+import { parseCategoryOrder, sortServices } from '../../client/src/utils/serviceOrder.mjs'
 
 const MAX_LINES_PER_GUEST = 8
 const MAX_RANGE_DAYS = 14
@@ -87,12 +88,13 @@ async function loadSettings(admin) {
     cutoffHours: Math.max(0, num(s.booking_cancel_cutoff_hours, 24)),
     threshold: Math.max(0, num(s.booking_approval_threshold, 0)),
     maxGroup: Math.min(10, Math.max(1, num(s.booking_max_group_size, 4))),
+    categoryOrder: parseCategoryOrder(s.booking_category_order),
   }
 }
 
 async function loadCatalog(admin) {
   const [svc, techs, ts] = await Promise.all([
-    admin.from('service_catalog').select('id, name, category, price, duration_min, is_active, bookable_online'),
+    admin.from('service_catalog').select('*'),
     admin.from('nail_techs').select('id, name, bio, calendar_color, is_active, bookable_online, sort_order'),
     admin.from('tech_services').select('tech_id, service_id'),
   ])
@@ -363,7 +365,7 @@ const actions = {
       cutoffHours: settings.cutoffHours,
       today: w.today,
       lastDate: w.lastDate,
-      services: catalog.services.map(s => ({
+      services: sortServices(catalog.services, settings.categoryOrder).map(s => ({
         id: s.id, name: s.name, category: s.category, price: Number(s.price) || 0, duration: s.duration_min ?? 30,
       })),
       techs: catalog.techs.map(t => ({

@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { fmt, torontoToday } from '../../utils/calculations.js'
 import { formatDuration, formatDateLabel } from '../../utils/schedule.mjs'
+import { orderCategories, parseCategoryOrder } from '../../utils/serviceOrder.mjs'
 import {
   CalendarClock, Check, Clock, Users, Mail, CalendarX, Plus, Trash2,
-  ToggleLeft, ToggleRight, ChevronLeft, X, AlertTriangle, Link2, Copy, ExternalLink,
+  ToggleLeft, ToggleRight, ChevronLeft, X, AlertTriangle, Link2, Copy, ExternalLink, ChevronUp, ChevronDown,
 } from 'lucide-react'
 
 const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -74,6 +75,8 @@ export default function AppointmentSettings() {
   const [error,    setError]    = useState('')
 
   const [services,     setServices]     = useState([])
+  const [categoryOrder, setCategoryOrder] = useState([])
+  const [orderError,   setOrderError]   = useState('')
   const [techs,        setTechs]        = useState([])
   const [techServices, setTechServices] = useState([])
   const [editingTechsFor, setEditingTechsFor] = useState(null)
@@ -95,6 +98,7 @@ export default function AppointmentSettings() {
       }
       setRules(r)
       setServices(svcs)
+      setCategoryOrder(parseCategoryOrder(settings.booking_category_order))
       setTechs(ts.filter(t => t.is_active))
       setTechServices(tsv)
       setClosures(closed)
@@ -118,7 +122,42 @@ export default function AppointmentSettings() {
 
   // ── Services ───────────────────────────────────────────────────────────────
   const activeServices = services.filter(s => s.is_active)
-  const categories = [...new Set(activeServices.map(s => s.category))].sort()
+  const categories = orderCategories(activeServices.map(s => s.category), categoryOrder)
+  const servicesIn = cat => activeServices
+    .filter(s => s.category === cat)
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name))
+
+  async function moveCategory(cat, dir) {
+    const list = [...categories]
+    const i = list.indexOf(cat)
+    const j = i + dir
+    if (j < 0 || j >= list.length) return
+    ;[list[i], list[j]] = [list[j], list[i]]
+    setCategoryOrder(list)
+    setOrderError('')
+    try {
+      await db.updateSettings({ booking_category_order: JSON.stringify(list) })
+    } catch (err) {
+      setOrderError(err.message)
+    }
+  }
+
+  async function moveService(cat, id, dir) {
+    const list = servicesIn(cat)
+    const i = list.findIndex(s => s.id === id)
+    const j = i + dir
+    if (j < 0 || j >= list.length) return
+    ;[list[i], list[j]] = [list[j], list[i]]
+    const changed = list.map((s, idx) => ({ id: s.id, sort_order: idx, was: s.sort_order ?? 0 })).filter(x => x.sort_order !== x.was)
+    setServices(all => all.map(s => {
+      const c = changed.find(x => x.id === s.id)
+      return c ? { ...s, sort_order: c.sort_order } : s
+    }))
+    setOrderError('')
+    const results = await Promise.all(changed.map(c => db.updateServiceStrict(c.id, { sort_order: c.sort_order })))
+    const failed = results.find(Boolean)
+    if (failed) setOrderError(/sort_order/.test(failed) ? 'Run migration 022_service_order.sql in Supabase to save service order.' : failed)
+  }
   const activeTechIds = useMemo(() => new Set(techs.map(t => t.id)), [techs])
 
   function techsFor(serviceId) {
@@ -289,18 +328,32 @@ export default function AppointmentSettings() {
         {/* ── Services ── */}
         <Section
           icon={Clock}
-          title="Service length & online visibility"
-          desc="Use the longest time any tech takes. Changes save straight away. Tap the tech count to choose who can do a service."
+          title="Services on the booking page"
+          desc="Use the arrows to set the order customers see: categories become the tabs (top = first tab), services are listed top to bottom. Use the longest time any tech takes. Changes save straight away. Tap the tech count to choose who can do a service."
         >
+          {orderError && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 mb-3">{orderError}</p>}
           {categories.length === 0 && <p className="text-sm text-gray-400">No active services.</p>}
           <div className="flex flex-col gap-4">
-            {categories.map(cat => (
+            {categories.map((cat, ci) => (
               <div key={cat} className="border border-gray-100 rounded-lg overflow-hidden">
-                <div className="px-3 py-1.5 bg-gray-50 text-xs font-semibold text-gray-600">{cat}</div>
-                {activeServices.filter(s => s.category === cat).map(svc => {
+                <div className="flex items-center gap-2 px-2 py-1.5 bg-gray-50">
+                  <OrderArrows
+                    label={cat}
+                    onUp={ci > 0 ? () => moveCategory(cat, -1) : null}
+                    onDown={ci < categories.length - 1 ? () => moveCategory(cat, 1) : null}
+                  />
+                  <span className="text-xs font-semibold text-gray-700 flex-1">{cat}</span>
+                  <span className="text-[11px] text-gray-400">{ci === 0 ? 'First tab' : `Tab ${ci + 1}`}</span>
+                </div>
+                {servicesIn(cat).map((svc, si, arr) => {
                   const count = techsFor(svc.id).length
                   return (
-                    <div key={svc.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 border-t border-gray-100 first:border-t-0">
+                    <div key={svc.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2 border-t border-gray-100">
+                      <OrderArrows
+                        label={svc.name}
+                        onUp={si > 0 ? () => moveService(cat, svc.id, -1) : null}
+                        onDown={si < arr.length - 1 ? () => moveService(cat, svc.id, 1) : null}
+                      />
                       <div className="flex-1 min-w-[140px]">
                         <p className="text-sm font-medium text-gray-900">{svc.name}</p>
                         <p className="text-xs text-gray-500">{svc.price > 0 ? fmt(svc.price) : 'Custom price'}</p>
@@ -398,6 +451,16 @@ export default function AppointmentSettings() {
         />
       )}
     </div>
+  )
+}
+
+function OrderArrows({ label, onUp, onDown }) {
+  const cls = 'p-0.5 rounded text-gray-400 hover:text-pink-600 hover:bg-white disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-gray-400'
+  return (
+    <span className="flex flex-col shrink-0">
+      <button type="button" disabled={!onUp} onClick={onUp ?? undefined} className={cls} aria-label={`Move ${label} up`}><ChevronUp size={15} /></button>
+      <button type="button" disabled={!onDown} onClick={onDown ?? undefined} className={cls} aria-label={`Move ${label} down`}><ChevronDown size={15} /></button>
+    </span>
   )
 }
 
