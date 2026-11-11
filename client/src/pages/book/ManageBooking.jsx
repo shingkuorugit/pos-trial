@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Loader2, Search, CalendarX, History } from 'lucide-react'
 import { formatPhone } from '../../utils/calculations.js'
 import { formatDateLabel } from '../../utils/schedule.mjs'
-import { bookingApi } from './bookingApi.js'
+import { bookingApi, loadSavedContact } from './bookingApi.js'
 import BookShell from './BookShell.jsx'
 import DateTimePicker from './DateTimePicker.jsx'
 import { BookingSummary } from './BookingPage.jsx'
@@ -12,7 +12,10 @@ const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm
 
 export default function ManageBooking() {
   const [salon, setSalon] = useState(null)
-  const [form, setForm] = useState({ phone: '', lastName: '' })
+  const [form, setForm] = useState(() => {
+    const saved = loadSavedContact()
+    return { phone: saved?.phone ?? '', lastName: saved?.lastName ?? '' }
+  })
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')
   const [data, setData] = useState(null) // { upcoming, past, cutoffHours }

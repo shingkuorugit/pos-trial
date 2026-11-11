@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, Clock, Sparkles } from 'lucide-react'
 import { fmt, formatPhone } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
-import { bookingApi } from './bookingApi.js'
+import { bookingApi, loadSavedContact, saveContact, forgetContact } from './bookingApi.js'
 import BookShell from './BookShell.jsx'
 import DateTimePicker from './DateTimePicker.jsx'
 
@@ -27,7 +27,8 @@ export default function BookingPage() {
   const [slot, setSlot] = useState(null)
   const [slotRefresh, setSlotRefresh] = useState(0)
   const [timeError, setTimeError] = useState('')
-  const [customer, setCustomer] = useState({ firstName: '', lastName: '', phone: '', email: '', notes: '', website: '' })
+  const [customer, setCustomer] = useState(() => ({ firstName: '', lastName: '', phone: '', email: '', ...loadSavedContact(), notes: '', website: '' }))
+  const [remembered, setRemembered] = useState(() => Boolean(loadSavedContact()))
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [result, setResult] = useState(null)
@@ -101,6 +102,8 @@ export default function BookingPage() {
         guests: payloadGuests, date: slot.date, start: slot.start,
         customer: { ...customer, phone: customer.phone }, website: customer.website,
       })
+      saveContact(customer)
+      setRemembered(true)
       setResult(res.summary)
       setStep('done')
     } catch (err) {
@@ -225,19 +228,20 @@ export default function BookingPage() {
             ))}
           </div>
 
-          <div className="flex flex-col gap-2">
+          <div className="bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100 overflow-hidden">
             {services.filter(s => s.category === currentCategory).map(s => {
               const on = guests[activeGuest].serviceIds.includes(s.id)
               return (
-                <button key={s.id} type="button" onClick={() => toggleService(s.id)}
-                  className={`w-full text-left bg-white rounded-2xl border p-4 flex items-center gap-3 transition-colors ${on ? 'border-pink-500 ring-1 ring-pink-500' : 'border-gray-200 hover:border-gray-300'}`}>
+                <button key={s.id} type="button" onClick={() => toggleService(s.id)} aria-pressed={on}
+                  className={`w-full text-left px-3.5 py-2.5 flex items-center gap-3 transition-colors ${on ? 'bg-pink-50' : 'hover:bg-gray-50'}`}>
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-gray-900">{s.name}</p>
-                    <p className="text-sm text-gray-500 mt-0.5">{formatDuration(s.duration)}</p>
-                    <p className="text-sm font-medium text-gray-900 mt-1">{priceText(s.price)}</p>
+                    <p className="text-[15px] font-medium text-gray-900 leading-snug">{s.name}</p>
+                    <p className="text-[13px] text-gray-500 leading-snug">
+                      {formatDuration(s.duration)} · <span className="font-medium text-gray-800">{priceText(s.price)}</span>
+                    </p>
                   </div>
-                  <span className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-pink-600 text-white' : 'border border-gray-300 text-gray-500'}`}>
-                    {on ? <Check size={16} /> : <Plus size={16} />}
+                  <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-pink-600 text-white' : 'border border-gray-300 text-gray-500'}`}>
+                    {on ? <Check size={15} /> : <Plus size={15} />}
                   </span>
                 </button>
               )
@@ -322,7 +326,19 @@ export default function BookingPage() {
           </div>
 
           <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3">
-            <p className="font-semibold text-gray-900">Your details</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold text-gray-900">Your details</p>
+              {remembered && customer.firstName && (
+                <button type="button" className="text-xs text-gray-500 hover:text-pink-600 hover:underline"
+                  onClick={() => {
+                    forgetContact()
+                    setRemembered(false)
+                    setCustomer(c => ({ ...c, firstName: '', lastName: '', phone: '', email: '' }))
+                  }}>
+                  Not {customer.firstName}? Clear
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <input required autoComplete="given-name" placeholder="First name" value={customer.firstName}
                 onChange={e => setCustomer(c => ({ ...c, firstName: e.target.value }))} className={INPUT} />

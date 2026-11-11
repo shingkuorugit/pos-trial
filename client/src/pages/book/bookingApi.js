@@ -17,3 +17,27 @@ export async function bookingApi(action, payload = {}) {
   }
   return data
 }
+
+// ── Remember the customer's details on this device only (never sent anywhere) ──
+const CONTACT_KEY = 'book_contact_v1'
+
+export function loadSavedContact() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CONTACT_KEY) || 'null')
+    if (!c || typeof c !== 'object') return null
+    return {
+      firstName: String(c.firstName ?? ''), lastName: String(c.lastName ?? ''),
+      phone: String(c.phone ?? ''), email: String(c.email ?? ''),
+    }
+  } catch {
+    return null
+  }
+}
+
+export function saveContact({ firstName, lastName, phone, email }) {
+  try { localStorage.setItem(CONTACT_KEY, JSON.stringify({ firstName, lastName, phone, email })) } catch { /* private mode etc. */ }
+}
+
+export function forgetContact() {
+  try { localStorage.removeItem(CONTACT_KEY) } catch { /* ignore */ }
+}
