@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
 import { formatMinutes, formatDateLabel, formatDuration, utcToSalon, techColor } from '../../utils/schedule.mjs'
-import { STATUS_STYLE, apptTotal } from '../../utils/calendar.js'
+import { STATUS_STYLE, priceLabel, totalLabel } from '../../utils/calendar.js'
 
 // Statuses staff can pick by hand (completed happens through Checkout)
 const MANUAL_STATUSES = ['booked', 'arrived', 'started', 'no_show']
@@ -122,7 +122,7 @@ export default function AppointmentDetails({
                         {it.tech_requested && <Heart size={11} className="text-pink-500 fill-pink-500" />}
                       </p>
                     </div>
-                    <span className="text-sm font-semibold text-gray-800">{fmt(it.price)}</span>
+                    <span className="text-sm font-semibold text-gray-800">{priceLabel(it.price, fmt)}</span>
                   </div>
                 )
               })}
@@ -132,7 +132,7 @@ export default function AppointmentDetails({
 
         <div className="flex items-center justify-between border-t border-gray-100 pt-3">
           <span className="text-sm text-gray-600">{t.cal_total}</span>
-          <span className="text-lg font-bold text-gray-900">{fmt(apptTotal(appt.items))}</span>
+          <span className="text-lg font-bold text-gray-900">{totalLabel(appt.items, fmt)}</span>
         </div>
 
         {appt.customer_notes && (

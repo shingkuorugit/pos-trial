@@ -4,10 +4,11 @@ import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { BarChart2 } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
+import BookingReport from './reports/BookingReport.jsx'
 
 const TODAY = torontoToday()
 
-export default function Reports() {
+function SalesReport() {
   const { t } = useLanguage()
   const [dateFrom, setDateFrom] = useState(TODAY)
   const [dateTo,   setDateTo]   = useState(TODAY)
@@ -82,8 +83,6 @@ export default function Reports() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">{t.reports_title}</h1>
-
       <div className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
         <div className="flex flex-wrap gap-3 items-end">
           <div>
@@ -192,6 +191,33 @@ export default function Reports() {
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+export default function Reports() {
+  const { t } = useLanguage()
+  const [tab, setTab] = useState(() => {
+    try { return localStorage.getItem('reports_tab') || 'sales' } catch { return 'sales' }
+  })
+  function pick(next) {
+    setTab(next)
+    try { localStorage.setItem('reports_tab', next) } catch { /* ignore */ }
+  }
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <h1 className="text-2xl font-bold text-gray-900">{t.reports_title}</h1>
+        <div className="flex rounded-lg overflow-hidden border border-gray-300 bg-white">
+          {[['sales', 'Sales'], ['bookings', 'Bookings']].map(([key, label]) => (
+            <button key={key} type="button" onClick={() => pick(key)}
+              className={`px-4 py-1.5 text-sm font-medium ${tab === key ? 'bg-pink-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {tab === 'bookings' ? <BookingReport /> : <SalesReport />}
     </div>
   )
 }

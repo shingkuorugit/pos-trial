@@ -9,7 +9,7 @@ import {
   addDays, mondayOf, weekDates, formatDateLabel, shiftsForDate, toMinutes, formatShifts,
   salonToUtc, utcToSalon, salonNowMinutes, techColor, formatMinutes,
 } from '../utils/schedule.mjs'
-import { STATUS_STYLE, guestLabel, apptTotal, notifyBookingAlertsChanged } from '../utils/calendar.js'
+import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged } from '../utils/calendar.js'
 import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
 import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
@@ -509,7 +509,7 @@ function AlertsDropdown({ t, alerts, techs, onPick, onClose }) {
                 <span className="min-w-0 flex-1">
                   <span className="flex justify-between gap-2">
                     <span className="font-medium text-gray-900 truncate">{a.customer_name}</span>
-                    <span className="text-xs text-gray-500 shrink-0">{fmt(apptTotal(a.items))}</span>
+                    <span className="text-xs text-gray-500 shrink-0">{totalLabel(a.items, fmt)}</span>
                   </span>
                   {s && <span className="block text-xs text-gray-600">{formatDateLabel(s.date)} · {formatMinutes(s.minutes)}</span>}
                   <span className="block text-xs text-gray-400 truncate">{a.items.map(it => it.service_name).join(', ')}{techNames ? ` · ${techNames}` : ''}</span>

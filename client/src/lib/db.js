@@ -505,6 +505,27 @@ export const db = {
     return { appointments, blocks: blocksRes.data ?? [] }
   },
 
+  /** Every appointment (any status) with a service starting in [fromIso, toIso). For reports. */
+  async getAppointmentsForReport(fromIso, toIso) {
+    const ids = new Set()
+    const PAGE = 1000
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await supabase.from('appointment_items').select('appointment_id')
+        .gte('start_at', fromIso).lt('start_at', toIso).range(from, from + PAGE - 1)
+      if (error) throw new Error(error.message)
+      data.forEach(r => ids.add(r.appointment_id))
+      if (data.length < PAGE) break
+    }
+    const all = [...ids]
+    const out = []
+    for (let i = 0; i < all.length; i += 150) {
+      const { data, error } = await supabase.from('appointments').select(APPT_SELECT).in('id', all.slice(i, i + 150))
+      if (error) throw new Error(error.message)
+      out.push(...(data ?? []))
+    }
+    return out
+  },
+
   async getAppointment(id) {
     const { data, error } = await supabase.from('appointments').select(APPT_SELECT).eq('id', id).maybeSingle()
     if (error) throw new Error(error.message)

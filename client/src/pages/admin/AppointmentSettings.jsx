@@ -5,7 +5,7 @@ import { fmt, torontoToday } from '../../utils/calculations.js'
 import { formatDuration, formatDateLabel } from '../../utils/schedule.mjs'
 import {
   CalendarClock, Check, Clock, Users, Mail, CalendarX, Plus, Trash2,
-  ToggleLeft, ToggleRight, ChevronLeft, X, AlertTriangle,
+  ToggleLeft, ToggleRight, ChevronLeft, X, AlertTriangle, Link2, Copy, ExternalLink,
 } from 'lucide-react'
 
 const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -182,6 +182,23 @@ export default function AppointmentSettings() {
       </p>
 
       <div className="flex flex-col gap-5">
+        {/* ── Public links ── */}
+        <Section
+          icon={Link2}
+          title="Booking link"
+          desc="Put this link on your website, Instagram or Google profile. Customers book here without a login."
+        >
+          <div className="flex flex-col gap-3">
+            <PublicLink label="Book an appointment" path="/book" />
+            <PublicLink label="Manage a booking (cancel / reschedule)" path="/book/manage" />
+          </div>
+          {!rules.booking_enabled && (
+            <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2 mt-3">
+              Online booking is switched off below. The page will tell customers to call the salon until you turn it on and save.
+            </p>
+          )}
+        </Section>
+
         {/* ── Online booking + rules ── */}
         <form onSubmit={saveRules} className="flex flex-col gap-5">
           <Section icon={CalendarClock} title="Online booking">
@@ -380,6 +397,62 @@ export default function AppointmentSettings() {
           onSave={ids => saveServiceTechs(editingService.id, ids)}
         />
       )}
+    </div>
+  )
+}
+
+function PublicLink({ label, path }) {
+  const url = `${window.location.origin}${path}`
+  const [copied, setCopied] = useState(false)
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url)
+    } catch {
+      // Older browsers / non-HTTPS: fall back to a hidden textarea
+      const ta = document.createElement('textarea')
+      ta.value = url
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      ta.remove()
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  return (
+    <div>
+      <p className="text-xs font-medium text-gray-600 mb-1">{label}</p>
+      <div className="flex items-center gap-2">
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex-1 min-w-0 truncate border border-gray-200 bg-gray-50 rounded-lg px-3 py-2 text-sm text-pink-700 hover:underline"
+          title={url}
+        >
+          {url}
+        </a>
+        <button
+          type="button"
+          onClick={copy}
+          className={`flex items-center gap-1 shrink-0 rounded-lg px-3 py-2 text-sm font-medium border ${
+            copied ? 'border-green-300 bg-green-50 text-green-700' : 'border-gray-300 text-gray-700 hover:bg-gray-50'
+          }`}
+        >
+          {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
+        </button>
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1 shrink-0 rounded-lg px-3 py-2 text-sm font-medium border border-gray-300 text-gray-700 hover:bg-gray-50"
+          title="Open in a new tab"
+        >
+          <ExternalLink size={14} /> <span className="hidden sm:inline">Open</span>
+        </a>
+      </div>
     </div>
   )
 }

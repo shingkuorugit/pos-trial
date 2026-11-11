@@ -62,3 +62,15 @@ export function guestLabel(appt, item) {
 export function notifyBookingAlertsChanged() {
   window.dispatchEvent(new Event('booking-alerts-changed'))
 }
+
+// $0 in the catalog = custom amount, priced by staff at checkout → show "TBD".
+export function priceLabel(price, fmt) {
+  return parseFloat(price) > 0 ? fmt(price) : 'TBD'
+}
+
+export function totalLabel(items, fmt) {
+  const total = apptTotal(items)
+  const tbd = items.some(it => !(parseFloat(it.price) > 0))
+  if (!tbd) return fmt(total)
+  return total > 0 ? `${fmt(total)} + TBD` : 'TBD'
+}
