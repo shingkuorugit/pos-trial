@@ -19,6 +19,9 @@ import StaffSettings from './pages/StaffSettings'
 import DailyCloseHistory from './pages/DailyCloseHistory'
 import Referrals from './pages/Referrals'
 import AdminGuard from './components/AdminGuard'
+import AppointmentSettings from './pages/admin/AppointmentSettings'
+import TechProfile from './pages/admin/TechProfile'
+import Shifts from './pages/admin/Shifts'
 
 function AppRoutes() {
   return (
@@ -70,6 +73,18 @@ function AppRoutes() {
                 <Route
                   path="/admin/techs"
                   element={<ProtectedRoute requiredRole="owner"><AdminGuard><Techs /></AdminGuard></ProtectedRoute>}
+                />
+                <Route
+                  path="/admin/techs/:id"
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><TechProfile /></AdminGuard></ProtectedRoute>}
+                />
+                <Route
+                  path="/admin/shifts"
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><Shifts /></AdminGuard></ProtectedRoute>}
+                />
+                <Route
+                  path="/admin/appointments"
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><AppointmentSettings /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/settings"

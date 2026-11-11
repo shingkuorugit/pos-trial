@@ -405,8 +405,21 @@ nail-salon-app/
 
 ## Key Constraints & Non-Goals
 
-- **No appointment booking** — scheduling handled separately
 - **No gift card issuance** — only redemption tracking
 - **No inventory management**
-- **No customer-facing interface** — internal staff tool only
+- **Customer-facing surface is limited to the public booking page** (`/book`) — it can only list free slots and create/cancel bookings, via server functions in `api/` using the service role. Never expose staff tables to the anon key.
+
+---
+
+## Booking System (replacing Fresha)
+
+Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff calendar + Checkout → slip · 3) public booking page · 4) emails (disabled until salon has an email domain).
+
+- Schema: `supabase/migrations/020_booking.sql`. Scheduling logic (pure, shared with API): `client/src/utils/schedule.js`.
+- Shifts work like Fresha: a regular pattern repeating every 1–4 weeks from a start date, plus single-day changes. Precedence for a date (highest first): salon closed (`time_off.tech_id is null`) → tech time off → single-day override → regular pattern.
+- Service duration = longest any tech takes (one value per service). `tech_services` = which techs may do which service.
+- Double-booking is prevented in the DB by an exclusion constraint on `appointment_items` (staff can override with `enforce_no_overlap = false`; online bookings never).
+- Booking rules live in `app_settings` keys `booking_*` (interval, min notice, max advance, 24h cancel cutoff, approval threshold $ pre-tax, max group size 4).
+- Online bookings above the approval threshold get status `pending` and hold the slot until owner/manager approves.
+- Customers must give name, phone and email. Matched to existing `clients` by phone.
 - **No payment processing** — app records how payment was made, does not process cards

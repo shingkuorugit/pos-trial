@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import { Plus, Edit2, ToggleLeft, ToggleRight, Check, X } from 'lucide-react'
@@ -82,7 +83,7 @@ export default function Techs() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{t.techs_title}</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Click a commission % to edit it directly</p>
+          <p className="text-sm text-gray-500 mt-0.5">Click a name to set services, shifts and time off · click a commission % to edit it</p>
         </div>
         <button
           onClick={startAdd}
@@ -147,7 +148,9 @@ export default function Techs() {
           >
             <div className="flex items-center gap-4 min-w-0">
               <div className="min-w-0">
-                <p className="font-medium text-gray-900">{tech.name}</p>
+                <Link to={`/admin/techs/${tech.id}`} className="font-medium text-gray-900 hover:text-pink-700 hover:underline">
+                  {tech.name}
+                </Link>
                 {!tech.is_active && <span className="text-xs text-red-500">{t.techs_inactive}</span>}
               </div>
 

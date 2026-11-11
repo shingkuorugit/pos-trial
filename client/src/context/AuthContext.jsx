@@ -9,33 +9,54 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true)
 
   async function loadProfile(userId) {
-    const { data } = await supabase
-      .from('user_profiles')
-      .select('*')
-      .eq('id', userId)
-      .maybeSingle()
-    setProfile(data ?? null)
-    setLoading(false)
+    try {
+      const { data, error } = await supabase
+        .from('user_profiles')
+        .select('*')
+        .eq('id', userId)
+        .maybeSingle()
+      if (error) console.error('Failed to load profile:', error)
+      setProfile(data ?? null)
+    } catch (err) {
+      console.error('Failed to load profile:', err)
+      setProfile(null)
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => {
-    // Get the current session on mount
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      const u = session?.user ?? null
-      setUser(u)
-      if (u) loadProfile(u.id)
-      else    setLoading(false)
-    })
+    let cancelled = false
 
-    // Keep in sync with auth state changes
+    // Get the current session on mount
+    supabase.auth.getSession()
+      .then(({ data: { session } }) => {
+        if (cancelled) return
+        const u = session?.user ?? null
+        setUser(u)
+        if (u) loadProfile(u.id)
+        else    setLoading(false)
+      })
+      .catch(err => {
+        console.error('Failed to get session:', err)
+        if (!cancelled) setLoading(false)
+      })
+
+    // Keep in sync with auth state changes.
+    // IMPORTANT: never await Supabase calls directly inside this callback —
+    // supabase-js holds its auth lock while the callback runs, so a query here
+    // deadlocks (sign-in / token refresh hang forever). Defer with setTimeout.
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       const u = session?.user ?? null
       setUser(u)
-      if (u) loadProfile(u.id)
+      if (u) setTimeout(() => { if (!cancelled) loadProfile(u.id) }, 0)
       else { setProfile(null); setLoading(false) }
     })
 
-    return () => subscription.unsubscribe()
+    return () => {
+      cancelled = true
+      subscription.unsubscribe()
+    }
   }, [])
 
   async function signIn(email, password) {

@@ -1,5 +1,6 @@
 import { supabase } from './supabase.js'
 import { torontoToday } from '../utils/calculations.js'
+import { addDays } from '../utils/schedule.js'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
 // Supabase returns snake_case. Pages use camelCase for nested objects.
@@ -277,6 +278,128 @@ export const db = {
 
   async deleteDiscountPreset(id) {
     await supabase.from('discount_presets').delete().eq('id', id)
+  },
+
+  // ── Booking: tech ↔ service qualifications ─────────────────────────────────
+  async getTechServices() {
+    const { data, error } = await supabase.from('tech_services').select('tech_id, service_id')
+    if (error) throw new Error(error.message)
+    return data ?? []
+  },
+
+  async setTechServices(techId, serviceIds) {
+    const { error: delErr } = await supabase.from('tech_services').delete().eq('tech_id', techId)
+    if (delErr) throw new Error(delErr.message)
+    if (serviceIds.length === 0) return
+    const { error } = await supabase
+      .from('tech_services')
+      .insert(serviceIds.map(service_id => ({ tech_id: techId, service_id })))
+    if (error) throw new Error(error.message)
+  },
+
+  async setServiceTechs(serviceId, techIds) {
+    const { error: delErr } = await supabase.from('tech_services').delete().eq('service_id', serviceId)
+    if (delErr) throw new Error(delErr.message)
+    if (techIds.length === 0) return
+    const { error } = await supabase
+      .from('tech_services')
+      .insert(techIds.map(tech_id => ({ tech_id, service_id: serviceId })))
+    if (error) throw new Error(error.message)
+  },
+
+  // ── Booking: shifts & time off ─────────────────────────────────────────────
+  /** Everything needed to resolve shifts for dates in [from, to]. */
+  async getShiftData(from, to) {
+    const [patterns, overrides, timeOff] = await Promise.all([
+      supabase.from('tech_shift_patterns').select('*').order('start_date'),
+      supabase.from('tech_shift_overrides').select('*').gte('date', from).lte('date', to),
+      supabase.from('time_off').select('*').lte('start_date', to).gte('end_date', from).order('start_date'),
+    ])
+    const err = patterns.error || overrides.error || timeOff.error
+    if (err) throw new Error(err.message)
+    return { patterns: patterns.data ?? [], overrides: overrides.data ?? [], timeOff: timeOff.data ?? [] }
+  },
+
+  async getShiftPatterns(techId) {
+    const { data, error } = await supabase
+      .from('tech_shift_patterns').select('*').eq('tech_id', techId).order('start_date')
+    if (error) throw new Error(error.message)
+    return data ?? []
+  },
+
+  /**
+   * Save a tech's regular shifts starting from `startDate` (Fresha behaviour):
+   * earlier patterns end the day before, later ones are replaced.
+   */
+  async saveShiftPattern(techId, { startDate, repeatWeeks, shifts, endDate = null }) {
+    const prevEnd = addDays(startDate, -1)
+
+    const { error: delErr } = await supabase
+      .from('tech_shift_patterns').delete().eq('tech_id', techId).gte('start_date', startDate)
+    if (delErr) throw new Error(delErr.message)
+
+    const { error: endErr } = await supabase
+      .from('tech_shift_patterns').update({ end_date: prevEnd })
+      .eq('tech_id', techId).lt('start_date', startDate)
+      .or(`end_date.is.null,end_date.gte.${startDate}`)
+    if (endErr) throw new Error(endErr.message)
+
+    const { error } = await supabase.from('tech_shift_patterns').insert({
+      tech_id: techId, start_date: startDate, end_date: endDate,
+      repeat_weeks: repeatWeeks, shifts,
+    })
+    if (error) throw new Error(error.message)
+  },
+
+  /** Stop regular shifts from `fromDate` onwards (tech leaves / schedule cleared). */
+  async endShiftPatterns(techId, fromDate) {
+    const { error: delErr } = await supabase
+      .from('tech_shift_patterns').delete().eq('tech_id', techId).gte('start_date', fromDate)
+    if (delErr) throw new Error(delErr.message)
+    const { error } = await supabase
+      .from('tech_shift_patterns').update({ end_date: addDays(fromDate, -1) })
+      .eq('tech_id', techId)
+      .or(`end_date.is.null,end_date.gte.${fromDate}`)
+    if (error) throw new Error(error.message)
+  },
+
+  async setShiftOverride(techId, date, shifts) {
+    const { error } = await supabase
+      .from('tech_shift_overrides')
+      .upsert({ tech_id: techId, date, shifts }, { onConflict: 'tech_id,date' })
+    if (error) throw new Error(error.message)
+  },
+
+  async clearShiftOverride(techId, date) {
+    const { error } = await supabase
+      .from('tech_shift_overrides').delete().eq('tech_id', techId).eq('date', date)
+    if (error) throw new Error(error.message)
+  },
+
+  /** techId: a tech's id, null for business-closed dates, undefined for all. */
+  async getTimeOff(techId, fromDate) {
+    let q = supabase.from('time_off').select('*').order('start_date')
+    if (techId === null) q = q.is('tech_id', null)
+    else if (techId) q = q.eq('tech_id', techId)
+    if (fromDate) q = q.gte('end_date', fromDate)
+    const { data, error } = await q
+    if (error) throw new Error(error.message)
+    return data ?? []
+  },
+
+  async addTimeOff({ techId = null, startDate, endDate, reason }) {
+    const { data: { user } } = await supabase.auth.getUser()
+    const { data, error } = await supabase.from('time_off').insert({
+      tech_id: techId, start_date: startDate, end_date: endDate,
+      reason: reason || null, created_by: user?.id ?? null,
+    }).select().single()
+    if (error) throw new Error(error.message)
+    return data
+  },
+
+  async deleteTimeOff(id) {
+    const { error } = await supabase.from('time_off').delete().eq('id', id)
+    if (error) throw new Error(error.message)
   },
 
   // ── Settings ───────────────────────────────────────────────────────────────

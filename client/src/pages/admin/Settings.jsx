@@ -72,7 +72,9 @@ export default function AdminSettings() {
 
   const adminLinks = [
     { to: '/admin/services', label: 'Services',    desc: 'Manage service catalog and pricing' },
-    { to: '/admin/techs',    label: 'Nail Techs',  desc: 'Manage staff and commission rates' },
+    { to: '/admin/techs',    label: 'Nail Techs',  desc: 'Staff, commission, services they do' },
+    { to: '/admin/shifts',   label: 'Shifts',      desc: 'Who works when, day changes' },
+    { to: '/admin/appointments', label: 'Appointment Settings', desc: 'Booking rules, service lengths, closed dates' },
   ]
 
   if (loading || !settings) {
