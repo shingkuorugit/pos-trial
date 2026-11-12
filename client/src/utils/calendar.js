@@ -74,3 +74,44 @@ export function totalLabel(items, fmt) {
   if (!tbd) return fmt(total)
   return total > 0 ? `${fmt(total)} + TBD` : 'TBD'
 }
+
+// ── Appointment colours (Fresha-style) ──────────────────────────────────────
+// Every appointment gets one pastel background shared by all its services and
+// guests. Status is shown by the left strip + icons, not the background.
+export const APPT_COLORS = ['#bfdbfe', '#fbcfe8', '#bbf7d0', '#fde68a', '#ddd6fe', '#99f6e4', '#fed7aa', '#d9f99d']
+
+function hashIndex(id) {
+  let h = 0
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0
+  return h % APPT_COLORS.length
+}
+
+/**
+ * Map appointmentId → colour. Stable per appointment (hash of its id), but if
+ * that colour is already used by another appointment overlapping in time, the
+ * next free colour is taken so neighbours never look like one booking.
+ */
+export function assignApptColors(appointments) {
+  const spans = appointments
+    .filter(a => a.items?.length)
+    .map(a => ({
+      id: a.id,
+      start: Math.min(...a.items.map(it => Date.parse(it.start_at))),
+      end: Math.max(...a.items.map(it => Date.parse(it.end_at))),
+    }))
+    .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id))
+  const out = new Map()
+  const placed = []
+  for (const s of spans) {
+    const taken = new Set(placed.filter(p => p.start < s.end && s.start < p.end).map(p => p.color))
+    const base = hashIndex(s.id)
+    let color = APPT_COLORS[base]
+    for (let k = 0; k < APPT_COLORS.length; k++) {
+      const c = APPT_COLORS[(base + k) % APPT_COLORS.length]
+      if (!taken.has(c)) { color = c; break }
+    }
+    out.set(s.id, color)
+    placed.push({ ...s, color })
+  }
+  return out
+}

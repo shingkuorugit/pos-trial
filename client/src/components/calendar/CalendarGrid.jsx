@@ -21,6 +21,7 @@ export default function CalendarGrid({
   const dragRef = useRef(null)
   const ghostRef = useRef(null)
   const [ghost, setGhost] = useState(null)
+  const [hoverAppt, setHoverAppt] = useState(null)
   const [nowMin, setNowMin] = useState(() => salonNowMinutes())
 
   const height = (endMin - startMin) * PX_PER_MIN
@@ -215,6 +216,8 @@ export default function CalendarGrid({
                     left={`calc(${(lane * 100) / n}% + 2px)`}
                     width={`calc(${100 / n}% - 4px)`}
                     faded={dragging}
+                    linked={!!hoverAppt && ev.kind === 'appt' && ev.appt.id === hoverAppt}
+                    onHover={on => ev.kind === 'appt' && setHoverAppt(on ? ev.appt.id : null)}
                     onPointerDown={e => onEventPointerDown(e, ev)}
                   />
                 )
@@ -236,24 +239,31 @@ export default function CalendarGrid({
   )
 }
 
-function EventBlock({ ev, top, height, left, width, faded, onPointerDown }) {
+function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPointerDown }) {
   const isBlock = ev.kind === 'block'
-  const style = isBlock ? BLOCK_STYLE : STATUS_STYLE[ev.appt.status] ?? STATUS_STYLE.booked
+  const status = isBlock ? null : ev.appt.status
+  const strip = isBlock ? BLOCK_STYLE.border : (STATUS_STYLE[status] ?? STATUS_STYLE.booked).border
+  const bg = isBlock ? BLOCK_STYLE.bg : (ev.color ?? STATUS_STYLE.booked.bg)
   const compact = height < 40
+  const dim = status === 'completed' || status === 'no_show'
   return (
     <div
       onPointerDown={onPointerDown}
       onClick={e => e.stopPropagation()}
-      className={`absolute z-10 rounded-md overflow-hidden text-[11px] leading-tight px-1.5 py-0.5 shadow-sm transition-opacity ${
+      onMouseEnter={() => onHover?.(true)}
+      onMouseLeave={() => onHover?.(false)}
+      className={`absolute z-10 rounded-md overflow-hidden text-[11px] leading-tight px-1.5 py-0.5 shadow-sm transition ${
         ev.draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-      } ${faded ? 'opacity-40' : ''}`}
+      } ${faded ? 'opacity-40' : dim ? 'opacity-60' : ''} ${linked ? 'ring-2 ring-gray-800/60 z-[11]' : ''} ${
+        status === 'pending' ? 'outline-2 outline-dashed outline-amber-500 -outline-offset-2' : ''
+      } ${status === 'no_show' ? 'line-through' : ''}`}
       style={{
         top, height, left, width,
         background: isBlock
-          ? `repeating-linear-gradient(45deg, ${style.bg}, ${style.bg} 6px, #f3f4f6 6px, #f3f4f6 12px)`
-          : style.bg,
-        borderLeft: `3px solid ${style.border}`,
-        color: style.text,
+          ? `repeating-linear-gradient(45deg, ${bg}, ${bg} 6px, #f3f4f6 6px, #f3f4f6 12px)`
+          : bg,
+        borderLeft: `4px solid ${strip}`,
+        color: '#1f2937',
         touchAction: 'manipulation',
       }}
       title={`${formatMinutes(ev.start)} – ${formatMinutes(ev.end)} ${ev.label}${ev.sublabel ? ' · ' + ev.sublabel : ''}`}

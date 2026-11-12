@@ -9,7 +9,7 @@ import {
   addDays, mondayOf, weekDates, formatDateLabel, shiftsForDate, toMinutes, formatShifts,
   salonToUtc, utcToSalon, salonNowMinutes, techColor, formatMinutes,
 } from '../utils/schedule.mjs'
-import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged } from '../utils/calendar.js'
+import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged, assignApptColors } from '../utils/calendar.js'
 import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
 import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
@@ -151,6 +151,8 @@ export default function Calendar() {
   }, [view, techs, weekTech, rangeDates, date, showAll, shiftData, dayEventsByTech, t])
 
   // ── Events ──
+  const apptColors = useMemo(() => assignApptColors(cal.appointments), [cal])
+
   const events = useMemo(() => {
     const out = []
     const colKeyFor = (techId, d) => {
@@ -168,6 +170,7 @@ export default function Calendar() {
           start: s.minutes, end: e.date === s.date ? e.minutes : 1440,
           label: guestLabel(appt, it), sublabel: it.service_name,
           draggable: canDragItem(appt, it),
+          color: apptColors.get(appt.id),
         })
       }
     }
@@ -184,7 +187,7 @@ export default function Calendar() {
       })
     }
     return out
-  }, [cal, view, weekTech, rangeDates, date, canDragItem, isManager, myTechId, t])
+  }, [cal, view, weekTech, rangeDates, date, canDragItem, isManager, myTechId, t, apptColors])
 
   // Visible hours: 9am–8pm, stretched to fit shifts and bookings
   const { startMin, endMin } = useMemo(() => {
@@ -361,6 +364,8 @@ export default function Calendar() {
         </button>
       </div>
 
+      <StatusLegend t={t} />
+
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-3 py-2 mb-3 flex justify-between">
           <span>{error}</span>
@@ -479,6 +484,20 @@ export default function Calendar() {
           onCancel={() => { confirmState.resolve(false); setConfirmState(null) }}
         />
       )}
+    </div>
+  )
+}
+
+/** Left-strip colours = status. Background colours just group one booking. */
+function StatusLegend({ t }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-3 text-xs text-gray-600">
+      {['pending', 'booked', 'arrived', 'started', 'completed', 'no_show'].map(s => (
+        <span key={s} className="flex items-center gap-1.5">
+          <span className="w-1 h-3.5 rounded-full" style={{ background: STATUS_STYLE[s].border }} />
+          {t[`cal_status_${s}`]}
+        </span>
+      ))}
     </div>
   )
 }
