@@ -169,21 +169,21 @@ function dayFor(catalog, range, date) {
   })
 }
 
-async function computeSlots(admin, catalog, settings, guests, from, to, w, excludeApptId) {
+async function computeSlots(admin, catalog, settings, guests, from, to, w, excludeApptId, maxStay = 0) {
   const range = await loadRange(admin, from, to, excludeApptId)
   const slots = {}
   for (const d of dateRange(from, to)) {
     const earliest = earliestMinFor(d, w)
-    slots[d] = earliest == null ? [] : findStartTimes(dayFor(catalog, range, d), guests, { interval: settings.interval, earliest })
+    slots[d] = earliest == null ? [] : findStartTimes(dayFor(catalog, range, d), guests, { interval: settings.interval, earliest, maxStay })
   }
   return slots
 }
 
-async function findNextAvailable(admin, catalog, settings, guests, after, w, excludeApptId) {
+async function findNextAvailable(admin, catalog, settings, guests, after, w, excludeApptId, maxStay = 0) {
   let from = addDays(after, 1)
   while (from <= w.lastDate) {
     const to = [addDays(from, MAX_RANGE_DAYS - 1), w.lastDate].sort()[0]
-    const slots = await computeSlots(admin, catalog, settings, guests, from, to, w, excludeApptId)
+    const slots = await computeSlots(admin, catalog, settings, guests, from, to, w, excludeApptId, maxStay)
     const hit = Object.keys(slots).sort().find(d => slots[d].length)
     if (hit) return hit
     from = addDays(to, 1)
@@ -212,6 +212,14 @@ function normalizeGuests(raw, catalog, settings) {
       }),
     }
   })
+}
+
+/** Group "take turns" option: total visit length in minutes, 0 = start together. */
+const MAX_STAY_LIMIT = 8 * 60
+function validMaxStay(raw, guests) {
+  const n = Math.round(Number(raw))
+  if (guests.length < 2 || !Number.isFinite(n) || n <= 0) return 0
+  return Math.min(MAX_STAY_LIMIT, Math.max(60, n))
 }
 
 function validDate(d) { return typeof d === 'string' && DATE_RE.test(d) ? d : null }
@@ -303,7 +311,9 @@ function guestsFromAppointment(appt, catalog) {
   const byGuest = new Map()
   const items = [...appt.items].sort((a, b) => a.guest_index - b.guest_index || a.start_at.localeCompare(b.start_at))
   for (const it of items) {
-    if (!byGuest.has(it.guest_index)) byGuest.set(it.guest_index, { name: it.guest_name ?? '', lines: [] })
+    if (!byGuest.has(it.guest_index)) {
+      byGuest.set(it.guest_index, { name: it.guest_name ?? '', offset: Math.round((Date.parse(it.start_at) - firstStartMs(appt)) / 60000), lines: [] })
+    }
     const known = it.service_id && catalog.serviceMap.has(it.service_id)
     byGuest.get(it.guest_index).lines.push({
       serviceId: it.service_id,
@@ -339,14 +349,14 @@ function itemRows(appointmentId, guests, assignment, date) {
   })
 }
 
-async function planAt(admin, catalog, settings, guests, date, start, excludeApptId) {
+async function planAt(admin, catalog, settings, guests, date, start, excludeApptId, maxStay = 0) {
   const w = bookingWindow(settings)
   const earliest = earliestMinFor(date, w)
   if (earliest == null || !Number.isInteger(start) || start < earliest || start < 0 || start >= 1440) {
     throw new PublicError(409, 'That time is no longer available. Please pick another time.', 'TAKEN')
   }
   const range = await loadRange(admin, date, date, excludeApptId)
-  const assignment = assignAt(dayFor(catalog, range, date), guests, start)
+  const assignment = assignAt(dayFor(catalog, range, date), guests, start, { maxStay, step: settings.interval })
   if (!assignment) throw new PublicError(409, 'Sorry, that time was just taken. Please pick another time.', 'TAKEN')
   return assignment
 }
@@ -381,7 +391,20 @@ const actions = {
     if (!settings.enabled) throw new PublicError(403, 'Online booking is not available right now.', 'CLOSED')
     const catalog = await loadCatalog(admin)
     const guests = normalizeGuests(body.guests, catalog, settings)
-    return slotsResponse(admin, catalog, settings, guests, body, null)
+    return slotsResponse(admin, catalog, settings, guests, body, null, validMaxStay(body.maxStay, guests))
+  },
+
+  /** Exact schedule for a chosen time, so the client can confirm it before booking. */
+  async plan(admin, body) {
+    const settings = await loadSettings(admin)
+    if (!settings.enabled) throw new PublicError(403, 'Online booking is not available right now.', 'CLOSED')
+    const catalog = await loadCatalog(admin)
+    const guests = normalizeGuests(body.guests, catalog, settings)
+    const date = validDate(body.date)
+    if (!date) throw new PublicError(400, 'Please pick a date.')
+    const assignment = await planAt(admin, catalog, settings, guests, date, body.start, null, validMaxStay(body.maxStay, guests))
+    const rows = itemRows(null, guests, assignment, date)
+    return { plan: summarize({ customer_name: 'You', status: 'booked', items: rows }, catalog.techMap, new Map()) }
   },
 
   async book(admin, body, req) {
@@ -398,7 +421,7 @@ const actions = {
     const date = validDate(body.date)
     if (!date) throw new PublicError(400, 'Please pick a date.')
 
-    const assignment = await planAt(admin, catalog, settings, guests, date, body.start, null)
+    const assignment = await planAt(admin, catalog, settings, guests, date, body.start, null, validMaxStay(body.maxStay, guests))
     const total = guests.reduce((s, g) => s + g.lines.reduce((x, l) => x + l.price, 0), 0)
     const status = settings.threshold > 0 && total > settings.threshold ? 'pending' : 'booked'
     const name = `${customer.firstName} ${customer.lastName}`
@@ -517,16 +540,16 @@ const actions = {
   },
 }
 
-async function slotsResponse(admin, catalog, settings, guests, body, excludeApptId) {
+async function slotsResponse(admin, catalog, settings, guests, body, excludeApptId, maxStay = 0) {
   const w = bookingWindow(settings)
   let from = validDate(body.from) ?? w.today
   if (from < w.today) from = w.today
   const days = Math.min(MAX_RANGE_DAYS, Math.max(1, num(body.days, 7)))
   const to = [addDays(from, days - 1), w.lastDate].sort()[0]
   if (from > w.lastDate) return { slots: {}, nextAvailable: null, lastDate: w.lastDate }
-  const slots = await computeSlots(admin, catalog, settings, guests, from, to, w, excludeApptId)
+  const slots = await computeSlots(admin, catalog, settings, guests, from, to, w, excludeApptId, maxStay)
   const any = Object.values(slots).some(s => s.length)
-  const nextAvailable = any ? null : await findNextAvailable(admin, catalog, settings, guests, to, w, excludeApptId)
+  const nextAvailable = any ? null : await findNextAvailable(admin, catalog, settings, guests, to, w, excludeApptId, maxStay)
   return { slots, nextAvailable, lastDate: w.lastDate }
 }
 

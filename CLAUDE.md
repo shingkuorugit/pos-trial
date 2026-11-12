@@ -422,6 +422,7 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - Double-booking is prevented in the DB by an exclusion constraint on `appointment_items` (staff can override with `enforce_no_overlap = false`; online bookings never).
 - Booking rules live in `app_settings` keys `booking_*` (interval, min notice, max advance, 24h cancel cutoff, approval threshold $ pre-tax, max group size 4).
 - Online bookings above the approval threshold get status `pending` and hold the slot until owner/manager approves.
+- Groups either start together (default) or "take turns" (`maxStay` minutes sent by `/book`): guests may start later, back to back, as long as the whole visit fits in `maxStay`. The client sees the exact per-guest schedule (`plan` action) and confirms it before booking. Rescheduling keeps each guest's start offset.
 - Customers must give name, phone and email. Matched to existing `clients` by phone.
 - Public pages: `/book` (booking flow) and `/book/manage` in `client/src/pages/book/`. They call only `POST /api/booking` (`api/booking.mjs` on Vercel; the same handler `api/_lib/booking.mjs` is mounted in `server/index.js` for local dev). Free times come from `client/src/utils/availability.mjs` (shared with the server; keep it pure).
 - "Manage booking" lookup is **phone + last name** for now (owner's choice) with a failed-attempt limit (`booking_rate_hits`, migration 021). The owner plans to switch to email-based verification once Resend is set up. Lookup returns each booking's `manage_token`, which authorises cancel/reschedule.

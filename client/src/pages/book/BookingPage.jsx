@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, Clock, Sparkles } from 'lucide-react'
+import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, Clock, Sparkles, Users, ArrowDownUp, AlertTriangle } from 'lucide-react'
 import { fmt, formatPhone } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
 import { bookingApi, loadSavedContact, saveContact, forgetContact } from './bookingApi.js'
@@ -12,6 +12,10 @@ const TITLES = { services: 'Select services', techs: 'Select professional', time
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
 const newGuest = () => ({ name: '', serviceIds: [], techs: {} })
+
+// "Take turns" — how long a group is willing to stay, in minutes.
+const STAY_OPTIONS = [120, 180, 240, 300, 360]
+const DEFAULT_STAY = 180
 
 // Services priced $0 in the catalog are "custom price" — set by staff at checkout.
 const priceText = p => (p > 0 ? fmt(p) : 'TBD')
@@ -27,6 +31,10 @@ export default function BookingPage() {
   const [slot, setSlot] = useState(null)
   const [slotRefresh, setSlotRefresh] = useState(0)
   const [timeError, setTimeError] = useState('')
+  const [maxStay, setMaxStay] = useState(0) // 0 = group starts together
+  const [plan, setPlan] = useState(null) // { date, start, data } exact schedule for the chosen slot
+  const [planError, setPlanError] = useState('')
+  const planReq = useRef(0)
   const [customer, setCustomer] = useState(() => ({ firstName: '', lastName: '', phone: '', email: '', ...loadSavedContact(), notes: '', website: '' }))
   const [remembered, setRemembered] = useState(() => Boolean(loadSavedContact()))
   const [submitting, setSubmitting] = useState(false)
@@ -57,6 +65,56 @@ export default function BookingPage() {
     name: g.name,
     lines: g.serviceIds.map(id => ({ serviceId: id, techId: g.techs[id] ?? null })),
   }))
+  const stay = guests.length > 1 ? maxStay : 0
+
+  // Same professional requested for more than one person → they can't all start together.
+  const sharedTech = useMemo(() => {
+    const seen = new Map()
+    for (const [gi, g] of guests.entries()) {
+      for (const id of new Set(Object.values(g.techs).filter(Boolean))) {
+        if (seen.has(id) && seen.get(id) !== gi) return id
+        seen.set(id, gi)
+      }
+    }
+    return null
+  }, [guests])
+
+  const planReady = Boolean(slot && plan && plan.date === slot.date && plan.start === slot.start)
+  const planData = planReady ? plan.data : null
+  const staggered = Boolean(planData && planData.guests.some(g => g.services[0]?.start !== planData.start))
+
+  async function selectSlot(s) {
+    setSlot(s)
+    setTimeError('')
+    setPlanError('')
+    const req = ++planReq.current
+    try {
+      const res = await bookingApi('plan', { guests: payloadGuests, date: s.date, start: s.start, maxStay: stay })
+      if (req === planReq.current) setPlan({ date: s.date, start: s.start, data: res.plan })
+    } catch (err) {
+      if (req !== planReq.current) return
+      if (err.code === 'TAKEN') {
+        setTimeError(err.message)
+        setSlot(null)
+        setSlotRefresh(k => k + 1)
+      } else {
+        setPlanError(err.message)
+      }
+    }
+  }
+
+  function changeStay(m) {
+    setMaxStay(m)
+    setSlot(null)
+    setTimeError('')
+    setSlotRefresh(k => k + 1)
+  }
+
+  function goToTime() {
+    setTimeError('')
+    if (guests.length > 1 && sharedTech && maxStay === 0) setMaxStay(DEFAULT_STAY)
+    setStep('time')
+  }
 
   // ── Guest / service editing ──
   function toggleService(id) {
@@ -99,7 +157,7 @@ export default function BookingPage() {
     setSubmitting(true)
     try {
       const res = await bookingApi('book', {
-        guests: payloadGuests, date: slot.date, start: slot.start,
+        guests: payloadGuests, date: slot.date, start: slot.start, maxStay: stay,
         customer: { ...customer, phone: customer.phone }, website: customer.website,
       })
       saveContact(customer)
@@ -124,7 +182,7 @@ export default function BookingPage() {
   }
 
   function startOver() {
-    setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null)
+    setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0)
     setCustomer(c => ({ ...c, notes: '' }))
     setStep('services')
     loadConfig()
@@ -160,11 +218,6 @@ export default function BookingPage() {
     )
   }
 
-  const summaryLines = guests.map((g, gi) => ({
-    label: gi === 0 ? 'You' : (g.name || `Guest ${gi + 1}`),
-    items: g.serviceIds.map(id => ({ svc: serviceMap.get(id), tech: techMap.get(g.techs[id]) })),
-  }))
-
   // ── Footer per step ──
   let footer = null
   if (step === 'services') {
@@ -177,14 +230,14 @@ export default function BookingPage() {
       />
     )
   } else if (step === 'techs') {
-    footer = <FooterBar left={<span className="font-bold text-gray-900">{totalText(total, priceVaries)}</span>} onClick={() => { setTimeError(''); setStep('time') }} label="Continue" />
+    footer = <FooterBar left={<span className="font-bold text-gray-900">{totalText(total, priceVaries)}</span>} onClick={goToTime} label="Continue" />
   } else if (step === 'time') {
     footer = (
       <FooterBar
         left={slot ? <><span className="font-bold text-gray-900">{formatMinutes(slot.start)}</span><span className="text-xs text-gray-500 block">{formatDateLabel(slot.date, { weekday: 'short', month: 'short', day: 'numeric' })}</span></> : <span className="text-sm text-gray-500">Choose a time</span>}
-        disabled={!slot}
+        disabled={!planReady}
         onClick={() => setStep('details')}
-        label="Continue"
+        label={staggered ? 'Yes, this works' : 'Continue'}
       />
     )
   }
@@ -216,7 +269,7 @@ export default function BookingPage() {
             </div>
           )}
           {guests.length > 1 && (
-            <p className="text-xs text-gray-500 mb-3">Choosing for <strong>{activeGuest === 0 ? 'you' : `guest ${activeGuest + 1}`}</strong>. Everyone in the group starts at the same time.</p>
+            <p className="text-xs text-gray-500 mb-3">Choosing for <strong>{activeGuest === 0 ? 'you' : `guest ${activeGuest + 1}`}</strong>. You can choose to start together or take turns when you pick a time.</p>
           )}
 
           <div className="flex gap-2 overflow-x-auto pb-3 -mx-4 px-4 sticky top-14 bg-gray-50 z-10 pt-1">
@@ -287,48 +340,42 @@ export default function BookingPage() {
 
       {/* ── 3. Time ── */}
       {step === 'time' && (
-        <div className="bg-white rounded-2xl border border-gray-200 p-4">
-          {timeError && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mb-3">{timeError}</p>}
-          <DateTimePicker
-            today={config.today}
-            lastDate={config.lastDate}
-            refreshKey={slotRefresh}
-            selected={slot}
-            onSelect={s => { setSlot(s); setTimeError('') }}
-            fetchSlots={(from, days) => bookingApi('availability', { guests: payloadGuests, from, days })}
-          />
+        <div className="flex flex-col gap-4">
+          {guests.length > 1 && (
+            <GroupTiming count={guests.length} maxStay={maxStay} onChange={changeStay}
+              sharedTechName={sharedTech ? techMap.get(sharedTech)?.name : null} />
+          )}
+          <div className="bg-white rounded-2xl border border-gray-200 p-4">
+            {timeError && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mb-3">{timeError}</p>}
+            {stay > 0 && <p className="text-xs text-gray-500 mb-3">Times shown are when your group arrives.</p>}
+            <DateTimePicker
+              today={config.today}
+              lastDate={config.lastDate}
+              refreshKey={slotRefresh}
+              selected={slot}
+              onSelect={selectSlot}
+              fetchSlots={(from, days) => bookingApi('availability', { guests: payloadGuests, from, days, maxStay: stay })}
+            />
+          </div>
+          {slot && (
+            planData ? <ScheduleBreakdown plan={planData} staggered={staggered} />
+              : planError ? <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{planError}</p>
+                : <div className="flex items-center justify-center gap-2 py-4 text-sm text-gray-400"><Loader2 size={16} className="animate-spin" /> Checking schedule…</div>
+          )}
         </div>
       )}
 
       {/* ── 4. Details ── */}
-      {step === 'details' && slot && (
+      {step === 'details' && slot && planData && (
         <form onSubmit={submit} className="flex flex-col gap-4">
-          <div className="bg-white rounded-2xl border border-gray-200 p-4">
-            <div className="flex items-start gap-3 pb-3 border-b border-gray-100">
-              <Clock size={18} className="text-pink-600 mt-0.5" />
-              <div>
-                <p className="font-semibold text-gray-900">{formatDateLabel(slot.date, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-                <p className="text-sm text-gray-600">{formatMinutes(slot.start)}</p>
-              </div>
-            </div>
-            {summaryLines.map((g, gi) => (
-              <div key={gi} className="pt-3">
-                {guests.length > 1 && <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{g.label}</p>}
-                {g.items.map(({ svc, tech }) => (
-                  <div key={svc.id} className="flex justify-between gap-3 py-1 text-sm">
-                    <span className="text-gray-800">{svc.name}<span className="text-gray-400"> · {tech ? tech.name : 'Any professional'}</span></span>
-                    <span className="text-gray-900 font-medium whitespace-nowrap">{priceText(svc.price)}</span>
-                  </div>
-                ))}
-              </div>
-            ))}
-            <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 font-bold text-gray-900">
-              <span>Total</span><span>{totalText(total, priceVaries)}</span>
-            </div>
+          <BookingSummary summary={{
+            ...planData,
+            guests: planData.guests.map(g => ({ ...g, name: g.index === 0 ? 'You' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
+          }}>
             <p className="text-xs text-gray-400 mt-1">
               Plus tax. Pay at the salon.{priceVaries && ' TBD prices are set at the salon.'}
             </p>
-          </div>
+          </BookingSummary>
 
           <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
@@ -429,6 +476,83 @@ function FooterBar({ left, onClick, disabled, label }) {
         className="bg-pink-600 text-white rounded-xl px-8 py-3 text-sm font-semibold hover:bg-pink-700 disabled:opacity-40">
         {label}
       </button>
+    </div>
+  )
+}
+
+function GroupTiming({ count, maxStay, onChange, sharedTechName }) {
+  const turns = maxStay > 0
+  const option = (active, onClick, Icon, title, sub) => (
+    <button type="button" onClick={onClick} aria-pressed={active}
+      className={`flex-1 text-left rounded-xl border p-3 transition-colors ${active ? 'border-pink-500 ring-1 ring-pink-500 bg-pink-50' : 'border-gray-200 hover:border-gray-300 bg-white'}`}>
+      <span className="flex items-center gap-1.5 text-sm font-semibold text-gray-900"><Icon size={15} className="text-pink-600" /> {title}</span>
+      <span className="block text-xs text-gray-500 mt-0.5 leading-snug">{sub}</span>
+    </button>
+  )
+  return (
+    <div className="bg-white rounded-2xl border border-gray-200 p-4">
+      <p className="font-semibold text-gray-900 mb-0.5">How should your group of {count} be scheduled?</p>
+      <p className="text-xs text-gray-500 mb-3">Taking turns finds more times, especially if you want the same professional.</p>
+      <div className="flex gap-2">
+        {option(!turns, () => onChange(0), Users, 'Start together', 'Everyone starts at the same time, with different professionals.')}
+        {option(turns, () => onChange(turns ? maxStay : DEFAULT_STAY), ArrowDownUp, 'Take turns', 'Back to back if needed. You may wait for each other.')}
+      </div>
+      {turns && (
+        <label className="flex items-center justify-between gap-3 mt-3 text-sm text-gray-700">
+          <span>We can stay up to</span>
+          <select value={maxStay} onChange={e => onChange(Number(e.target.value))}
+            className="border border-gray-300 rounded-xl px-3 py-2 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500">
+            {STAY_OPTIONS.map(m => <option key={m} value={m}>{m / 60} hours in total</option>)}
+          </select>
+        </label>
+      )}
+      {!turns && sharedTechName && (
+        <p className="flex gap-2 text-xs text-amber-800 bg-amber-50 rounded-xl px-3 py-2 mt-3">
+          <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+          More than one person chose {sharedTechName}, so you can't all start together. Choose "Take turns" to see times.
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** Exact times for every person, shown before the client confirms. */
+function ScheduleBreakdown({ plan, staggered }) {
+  return (
+    <div className="bg-white rounded-2xl border border-gray-200 p-4">
+      <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-100">
+        <div>
+          <p className="font-semibold text-gray-900">Your schedule</p>
+          <p className="text-sm text-gray-600">
+            {formatDateLabel(plan.date, { weekday: 'short', month: 'short', day: 'numeric' })} · {formatMinutes(plan.start)} – {formatMinutes(plan.end)}
+          </p>
+        </div>
+        <span className="text-xs font-medium text-gray-600 bg-gray-100 rounded-full px-2.5 py-1 whitespace-nowrap">
+          {formatDuration(plan.end - plan.start)} visit
+        </span>
+      </div>
+      {plan.guests.map(g => (
+        <div key={g.index} className="pt-3">
+          {plan.guests.length > 1 && (
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">
+              {g.index === 0 ? 'You' : `Guest ${g.index + 1}`}
+              {staggered && <span className="normal-case font-normal"> · starts {formatMinutes(g.services[0].start)}</span>}
+            </p>
+          )}
+          {g.services.map((s, i) => (
+            <div key={i} className="flex gap-3 py-1 text-sm">
+              <span className="w-[8.5rem] shrink-0 text-gray-900 font-medium tabular-nums">{formatMinutes(s.start)} – {formatMinutes(s.end)}</span>
+              <span className="text-gray-800 min-w-0">{s.name}<span className="text-gray-400"> · {s.tech}</span></span>
+            </div>
+          ))}
+        </div>
+      ))}
+      {staggered && (
+        <p className="flex gap-2 text-xs text-amber-800 bg-amber-50 rounded-xl px-3 py-2 mt-3">
+          <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+          Not everyone starts at the same time. Please check this schedule works for your group before continuing.
+        </p>
+      )}
     </div>
   )
 }
