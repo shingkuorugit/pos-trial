@@ -6,7 +6,7 @@ import { formatDuration, formatDateLabel } from '../../utils/schedule.mjs'
 import { orderCategories, parseCategoryOrder } from '../../utils/serviceOrder.mjs'
 import {
   CalendarClock, Check, Clock, Users, Mail, CalendarX, Plus, Trash2,
-  ToggleLeft, ToggleRight, ChevronLeft, X, AlertTriangle, Link2, Copy, ExternalLink, ChevronUp, ChevronDown,
+  ToggleLeft, ToggleRight, ChevronLeft, X, AlertTriangle, Link2, Copy, ExternalLink, ChevronUp, ChevronDown, FileText,
 } from 'lucide-react'
 
 const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -77,6 +77,7 @@ export default function AppointmentSettings() {
   const [services,     setServices]     = useState([])
   const [categoryOrder, setCategoryOrder] = useState([])
   const [orderError,   setOrderError]   = useState('')
+  const [editingDesc,  setEditingDesc]  = useState(null)
   const [techs,        setTechs]        = useState([])
   const [techServices, setTechServices] = useState([])
   const [editingTechsFor, setEditingTechsFor] = useState(null)
@@ -385,6 +386,29 @@ export default function AppointmentSettings() {
                         />
                         Online
                       </label>
+                      <button
+                        type="button"
+                        onClick={() => setEditingDesc(d => (d === svc.id ? null : svc.id))}
+                        className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-lg border ${
+                          svc.description ? 'border-pink-200 bg-pink-50 text-pink-700' : 'border-gray-200 text-gray-500 hover:bg-gray-50'
+                        }`}
+                        title={svc.description || 'Add a description for the booking page'}
+                      >
+                        <FileText size={12} /> {svc.description ? 'Description' : 'Add description'}
+                      </button>
+                      {editingDesc === svc.id && (
+                        <DescriptionEditor
+                          initial={svc.description ?? ''}
+                          onSave={async text => {
+                            const value = text.trim() || null
+                            const err = await db.updateServiceStrict(svc.id, { description: value })
+                            if (err) return /description/.test(err) ? 'Run migration 023_service_description.sql in Supabase first.' : err
+                            setServices(list => list.map(s => (s.id === svc.id ? { ...s, description: value } : s)))
+                            return null
+                          }}
+                          onClose={() => setEditingDesc(null)}
+                        />
+                      )}
                     </div>
                   )
                 })}
@@ -450,6 +474,44 @@ export default function AppointmentSettings() {
           onSave={ids => saveServiceTechs(editingService.id, ids)}
         />
       )}
+    </div>
+  )
+}
+
+const DESC_MAX = 300
+
+/** Inline editor for a service's booking-page description. onSave returns an error message or null. */
+function DescriptionEditor({ initial, onSave, onClose }) {
+  const [text, setText] = useState(initial)
+  const [state, setState] = useState({ saving: false, error: '' })
+
+  async function save() {
+    setState({ saving: true, error: '' })
+    const error = await onSave(text)
+    if (error) setState({ saving: false, error })
+    else onClose()
+  }
+
+  return (
+    <div className="w-full pl-7 pr-1 pb-1">
+      <textarea
+        autoFocus
+        rows={3}
+        maxLength={DESC_MAX}
+        value={text}
+        onChange={e => setText(e.target.value)}
+        placeholder="e.g. Long-lasting gel polish with cuticle care and a relaxing hand massage. Lasts 2–3 weeks."
+        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500"
+      />
+      <div className="flex items-center gap-2 mt-1">
+        <span className="text-[11px] text-gray-400 flex-1">Shown to clients on the booking page only · {text.length}/{DESC_MAX}</span>
+        <button type="button" onClick={onClose} className="text-xs text-gray-500 hover:text-gray-800 px-2 py-1">Cancel</button>
+        <button type="button" onClick={save} disabled={state.saving}
+          className="text-xs font-medium bg-pink-600 text-white rounded-lg px-3 py-1 hover:bg-pink-700 disabled:opacity-50">
+          {state.saving ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+      {state.error && <p className="text-xs text-red-600 mt-1">{state.error}</p>}
     </div>
   )
 }

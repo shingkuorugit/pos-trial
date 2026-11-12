@@ -239,6 +239,11 @@ export default function BookingPage() {
                     <p className="text-[13px] text-gray-500 leading-snug">
                       {formatDuration(s.duration)} · <span className="font-medium text-gray-800">{priceText(s.price)}</span>
                     </p>
+                    {s.description && (
+                      <p className={`text-[12px] text-gray-500 leading-snug mt-0.5 whitespace-pre-line ${on ? '' : 'line-clamp-2'}`}>
+                        {s.description}
+                      </p>
+                    )}
                   </div>
                   <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-pink-600 text-white' : 'border border-gray-300 text-gray-500'}`}>
                     {on ? <Check size={15} /> : <Plus size={15} />}

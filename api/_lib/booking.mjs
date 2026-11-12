@@ -367,6 +367,7 @@ const actions = {
       lastDate: w.lastDate,
       services: sortServices(catalog.services, settings.categoryOrder).map(s => ({
         id: s.id, name: s.name, category: s.category, price: Number(s.price) || 0, duration: s.duration_min ?? 30,
+        description: typeof s.description === 'string' ? s.description.slice(0, 300) : '',
       })),
       techs: catalog.techs.map(t => ({
         id: t.id, name: t.name, bio: t.bio ?? '', color: techColor(t),
