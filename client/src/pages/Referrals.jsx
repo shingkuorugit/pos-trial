@@ -3,12 +3,16 @@ import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt } from '../utils/calculations.js'
 import { Gift } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { isLoyaltyOn } from '../hooks/useLoyalty.js'
+import { useAuth } from '../context/AuthContext'
 
 export default function Loyalty() {
   const [data,     setData]     = useState(null)
   const [settings, setSettings] = useState({})
   const [loading,  setLoading]  = useState(true)
   const { t } = useLanguage()
+  const { role } = useAuth()
 
   useEffect(() => {
     Promise.all([db.getReferralData(), db.getSettings()]).then(([d, s]) => {
@@ -19,6 +23,20 @@ export default function Loyalty() {
   }, [])
 
   if (loading) return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
+
+  if (!isLoyaltyOn(settings)) {
+    return (
+      <div className="max-w-md mx-auto text-center py-16">
+        <Gift size={32} className="mx-auto text-gray-300 mb-3" />
+        <p className="font-semibold text-gray-800">The loyalty program is off</p>
+        <p className="text-sm text-gray-500 mt-1">
+          {role === 'owner'
+            ? <>Turn it on in <Link to="/admin/settings" className="text-pink-600 underline">Admin settings</Link>.</>
+            : 'Ask the owner to turn it on.'}
+        </p>
+      </div>
+    )
+  }
 
   const { creditClients, activity, totalCredits, totalEarned, totalDiscounts } = data
   const creditValue = parseFloat(settings.loyalty_credit_value) || 0

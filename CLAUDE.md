@@ -408,6 +408,7 @@ nail-salon-app/
 
 ## Key Constraints & Non-Goals
 
+- **Loyalty program is seasonal**: runs only when `app_settings.loyalty_enabled = 'true'` (Admin → Settings switch, saves instantly; `hooks/useLoyalty.js`). Off = no earning/redeeming, Loyalty tab + client credit badges hidden; balances kept. "Reset all credits" (owner password re-entry + typing RESET) zeroes `clients.referral_credits`.
 - **No gift card issuance** — only redemption tracking
 - **No inventory management**
 - **Customer-facing surface is limited to the public booking page** (`/book`) — it can only list free slots and create/cancel bookings, via server functions in `api/` using the service role. Never expose staff tables to the anon key.

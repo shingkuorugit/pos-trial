@@ -14,6 +14,7 @@ import SearchableSelect from '../components/SearchableSelect.jsx'
 import { utcToSalon, salonNowMinutes } from '../utils/schedule.mjs'
 import { quickPricesOf } from '../utils/fairDay.js'
 import RebookPrompt from '../components/RebookPrompt.jsx'
+import { isLoyaltyOn } from '../hooks/useLoyalty.js'
 
 function uid() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -296,6 +297,7 @@ export default function SlipForm() {
   const discountAmt    = discount.mode === 'percent'
     ? parseFloat((subtotal * (parseFloat(discount.amount) || 0) / 100).toFixed(2))
     : calcDiscount(discount.amount)
+  const loyaltyOn = isLoyaltyOn(settings)
   const loyaltyCreditValue = parseFloat(settings.loyalty_credit_value) || 0
   const referralDiscountAmt = referralCreditsToUse > 0
     ? parseFloat((referralCreditsToUse * loyaltyCreditValue).toFixed(2))
@@ -404,6 +406,9 @@ export default function SlipForm() {
       }
     }).filter(t => t.cash_tip > 0 || t.card_tip > 0)
 
+    const loyaltyThreshold = loyaltyOn ? parseFloat(settings.loyalty_spend_threshold) || 0 : 0
+    const creditsEarned = loyaltyThreshold > 0 && clientId ? Math.floor(subtotal / loyaltyThreshold) : 0
+
     const slipData = {
       date:              slipDate,
       clientId,
@@ -426,6 +431,7 @@ export default function SlipForm() {
       total,
       notes:                    notes || null,
       referral_credits_used:    referralCreditsToUse,
+      ...(!isEdit ? { loyalty_credits_earned: creditsEarned } : {}),
       referral_discount_amount: referralDiscountAmt,
       gift_card_sales_total:    giftCardSalesTotal,
       line_items:               builtLines,
@@ -452,8 +458,6 @@ export default function SlipForm() {
           await db.redeemGiftCard(giftCardNumber, parseFloat(payment.gift_card))
         }
         if (clientId) await db.incrementVisit(clientId)
-        const loyaltyThreshold = parseFloat(settings.loyalty_spend_threshold) || 0
-        const creditsEarned = loyaltyThreshold > 0 && clientId ? Math.floor(subtotal / loyaltyThreshold) : 0
         if (creditsEarned > 0) await db.awardLoyaltyCredits(clientId, creditsEarned)
         if (referralCreditsToUse > 0 && clientId) await db.redeemReferralCredits(clientId, referralCreditsToUse)
         if (fromAppointment) {
@@ -523,13 +527,13 @@ export default function SlipForm() {
               <div className="flex items-center justify-between p-3 bg-pink-50 rounded-lg">
                 <div>
                   <p className="font-medium text-gray-900">{selectedClient.name}</p>
-                  {(selectedClient.credits || 0) > 0 && (
+                  {loyaltyOn && (selectedClient.credits || 0) > 0 && (
                     <p className="text-xs text-green-700 mt-0.5">{selectedClient.credits} {selectedClient.credits !== 1 ? t.form_creditsAvailP : t.form_creditsAvail}</p>
                   )}
                 </div>
                 <button type="button" onClick={() => { setSelectedClient(null); setReferralCreditsToUse(0) }} className="text-xs text-pink-600 hover:underline">{t.form_change}</button>
               </div>
-              {!isEdit && (selectedClient.credits || 0) > 0 && (
+              {loyaltyOn && !isEdit && (selectedClient.credits || 0) > 0 && (
                 <div className="flex items-center gap-3 p-3 bg-green-50 rounded-lg border border-green-200">
                   <span className="text-sm text-green-800 font-medium">{t.form_redeemCredits}</span>
                   <div className="flex items-center gap-2 ml-auto">

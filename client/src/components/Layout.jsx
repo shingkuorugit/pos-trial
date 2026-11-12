@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { isFrontDesk } from '../utils/roles.js'
+import { useLoyaltyOn } from '../hooks/useLoyalty.js'
 
 const INACTIVITY_MS = 60 * 60 * 1000 // 1 hour
 
@@ -21,6 +22,7 @@ export default function Layout({ children }) {
 
   const isOwner = role === 'owner'
   const isManager = role === 'manager' || isOwner
+  const loyaltyOn = useLoyaltyOn()
 
   // ── Inactivity lock ────────────────────────────────────────────────────────
   const [locked,       setLocked]       = useState(false)
@@ -139,7 +141,7 @@ export default function Layout({ children }) {
     ...(isOwner   ? [{ to: '/raw-report', label: t.nav_slipReport, icon: FileSpreadsheet }] : []),
     ...(isOwner   ? [{ to: '/clients', label: t.nav_clients, icon: Users }] : []),
     ...(isOwner   ? [{ to: '/staff-settings', label: t.nav_staff, icon: UserCog }] : []),
-    { to: '/referrals', label: t.nav_loyalty, icon: Gift },
+    ...(loyaltyOn ? [{ to: '/referrals', label: t.nav_loyalty, icon: Gift }] : []),
     ...(isOwner   ? [{ to: '/admin/settings', label: t.nav_admin, icon: Settings }] : []),
   ]
 

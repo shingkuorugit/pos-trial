@@ -4,6 +4,7 @@ import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday, formatPhone, phoneDigits } from '../utils/calculations.js'
 import { Search, UserPlus, X, ChevronDown, ChevronUp, Download, Upload, AlertCircle } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
+import { useLoyaltyOn } from '../hooks/useLoyalty.js'
 import * as XLSX from 'xlsx'
 
 function formatClientId(num) {
@@ -64,6 +65,7 @@ function VisitDetail({ clientId, date }) {
 }
 
 function ClientDetail({ client, onClose }) {
+  const loyaltyOn = useLoyaltyOn()
   const [expandedDate, setExpandedDate] = useState(null)
   const { t } = useLanguage()
 
@@ -85,7 +87,7 @@ function ClientDetail({ client, onClose }) {
             <p className="text-sm text-gray-500 mt-0.5">
               ID {formatClientId(client.client_id_number)} · {client.visit_count || 0} visits
             </p>
-            {(client.referral_credits || 0) > 0 && (
+            {loyaltyOn && (client.referral_credits || 0) > 0 && (
               <p className="text-sm text-green-700 font-medium mt-0.5">{client.referral_credits} {client.referral_credits !== 1 ? t.clients_loyaltyP : t.clients_loyalty}</p>
             )}
           </div>
@@ -302,6 +304,7 @@ function MergeModal({ clientA, clientB, onClose, onMerged }) {
 
 export default function Clients() {
   const { t } = useLanguage()
+  const loyaltyOn = useLoyaltyOn()
   const [clients,       setClients]       = useState([])
   const [loading,       setLoading]       = useState(true)
   const [search,        setSearch]        = useState('')
@@ -625,7 +628,7 @@ export default function Clients() {
           <option value="recentlyAdded">{t.clients_recentlyAdded}</option>
         </select>
         {[
-          ['hasCredits',   t.clients_hasCredits],
+          ...(loyaltyOn ? [['hasCredits',   t.clients_hasCredits]] : []),
           ['neverVisited', t.clients_neverVisited],
           ['inactive',     t.clients_inactive90],
         ].map(([key, label]) => (
@@ -754,7 +757,7 @@ export default function Clients() {
                     {recentDates[0] && (
                       <p className="text-xs text-gray-400">{t.clients_lastLabel} {formatDate(recentDates[0])}</p>
                     )}
-                    {(client.referral_credits || 0) > 0 && (
+                    {loyaltyOn && (client.referral_credits || 0) > 0 && (
                       <p className="text-xs text-green-700 font-medium">{client.referral_credits} {client.referral_credits !== 1 ? t.clients_loyaltyP : t.clients_loyalty}</p>
                     )}
                   </div>

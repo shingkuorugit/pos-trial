@@ -327,6 +327,17 @@ export const db = {
     await supabase.from('clients').update({ referral_credits: Math.max(0, (data.referral_credits || 0) - count) }).eq('id', clientId)
   },
 
+  /** Set every client's loyalty credits back to 0. Returns { clients } = how many had credits. */
+  async resetAllLoyaltyCredits() {
+    const { data, error } = await supabase
+      .from('clients')
+      .update({ referral_credits: 0 })
+      .gt('referral_credits', 0)
+      .select('id')
+    if (error) throw new Error(error.message)
+    return { clients: data?.length ?? 0 }
+  },
+
   async incrementVisit(clientId) {
     const today = torontoToday()
     const { data: client } = await supabase

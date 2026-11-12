@@ -2,7 +2,10 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
-import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2, Gift } from 'lucide-react'
+import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock } from 'lucide-react'
+import { supabase } from '../../lib/supabase.js'
+import { useAuth } from '../../context/AuthContext'
+import { isLoyaltyOn, notifyLoyaltyChanged } from '../../hooks/useLoyalty.js'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -58,11 +61,33 @@ export default function AdminSettings() {
 
   function set(key, value) { setSettings(s => ({ ...s, [key]: value })) }
 
+  // Loyalty on/off saves right away (not with the Save button).
+  const loyaltyOn = isLoyaltyOn(settings)
+  const [switching, setSwitching]     = useState(false)
+  const [switchError, setSwitchError] = useState('')
+  const [resetOpen, setResetOpen]     = useState(false)
+
+  async function toggleLoyalty() {
+    const next = loyaltyOn ? 'false' : 'true'
+    setSwitching(true)
+    setSwitchError('')
+    try {
+      await db.updateSettings({ loyalty_enabled: next })
+      set('loyalty_enabled', next)
+      notifyLoyaltyChanged()
+    } catch (err) {
+      setSwitchError(err.message || 'Could not change the setting — try again.')
+    } finally {
+      setSwitching(false)
+    }
+  }
+
   async function handleSave(e) {
     e.preventDefault()
     setSaveError('')
     try {
       await db.updateSettings(settings)
+      notifyLoyaltyChanged()
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (err) {
@@ -232,13 +257,19 @@ export default function AdminSettings() {
 
         {/* ── Loyalty Program ── */}
         <div className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
-            <Gift size={16} /> {t.settings_loyalty}
-          </h2>
+          <div className="flex items-start justify-between gap-3 mb-1">
+            <h2 className="font-semibold text-gray-800 flex items-center gap-2">
+              <Gift size={16} /> {t.settings_loyalty}
+            </h2>
+            <LoyaltySwitch on={loyaltyOn} busy={switching} onChange={toggleLoyalty} />
+          </div>
           <p className="text-xs text-gray-500 mb-4">
-            Clients automatically earn credits based on pre-tax service spending. Each credit can be redeemed for a dollar discount. Set spend threshold to 0 to disable.
+            {loyaltyOn
+              ? 'On — clients earn credits on pre-tax service spending and can redeem them for a dollar discount.'
+              : 'Off — no credits are earned or redeemed, and the Loyalty tab is hidden. Turn it on for slow periods (e.g. winter). Credits clients already have are kept until you reset them.'}
           </p>
-          <div className="flex flex-col gap-4">
+          {switchError && <p className="text-xs text-red-600 mb-3">{switchError}</p>}
+          <div className={`flex flex-col gap-4 ${loyaltyOn ? '' : 'opacity-60'}`}>
             <SettingRow label={t.settings_spendThreshold} hint={t.settings_spendHint}>
               <input
                 type="number" step="1" min="0"
@@ -262,6 +293,16 @@ export default function AdminSettings() {
                 Every ${parseFloat(settings.loyalty_spend_threshold).toFixed(0)} spent earns 1 credit worth ${parseFloat(settings.loyalty_credit_value).toFixed(2)} off.
               </p>
             )}
+          </div>
+          <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between gap-3">
+            <p className="text-xs text-gray-500">Start fresh: set every client's credits back to 0.</p>
+            <button
+              type="button"
+              onClick={() => setResetOpen(true)}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 text-red-700 text-sm font-medium hover:bg-red-50"
+            >
+              <RotateCcw size={14} /> Reset all credits
+            </button>
           </div>
         </div>
 
@@ -349,6 +390,108 @@ export default function AdminSettings() {
           </div>
           {presetError && <p className="text-xs text-red-600">{presetError}</p>}
         </form>
+      </div>
+
+      {resetOpen && <ResetCreditsModal onClose={() => setResetOpen(false)} />}
+    </div>
+  )
+}
+
+function LoyaltySwitch({ on, busy, onChange }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      disabled={busy}
+      onClick={onChange}
+      className="shrink-0 inline-flex items-center gap-2 text-sm font-medium disabled:opacity-50"
+    >
+      <span className={on ? 'text-green-700' : 'text-gray-500'}>{on ? 'On' : 'Off'}</span>
+      <span className={`relative w-11 h-6 rounded-full transition-colors ${on ? 'bg-green-500' : 'bg-gray-300'}`}>
+        <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+      </span>
+    </button>
+  )
+}
+
+// Asks for the owner's password again (even inside the admin area) before
+// wiping every client's credits.
+function ResetCreditsModal({ onClose }) {
+  const { user } = useAuth()
+  const [password, setPassword] = useState('')
+  const [confirmText, setConfirmText] = useState('')
+  const [busy, setBusy]   = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone]   = useState(null)
+
+  async function handleReset(e) {
+    e.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      const { error: authErr } = await supabase.auth.signInWithPassword({ email: user.email, password })
+      if (authErr) { setError('Incorrect password.'); return }
+      setDone(await db.resetAllLoyaltyCredits())
+    } catch (err) {
+      setError(err.message || 'Reset failed — try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6" onClick={e => e.stopPropagation()}>
+        {done ? (
+          <>
+            <h2 className="text-lg font-bold text-gray-900 mb-2">Credits reset</h2>
+            <p className="text-sm text-gray-600 mb-5">
+              {done.clients > 0
+                ? `Cleared credits for ${done.clients} client${done.clients !== 1 ? 's' : ''}. Everyone is at 0.`
+                : 'No client had credits — nothing to clear.'}
+            </p>
+            <button onClick={onClose} className="w-full bg-pink-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-pink-700">Done</button>
+          </>
+        ) : (
+          <form onSubmit={handleReset} className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 rounded-full bg-red-100 flex items-center justify-center"><Lock size={16} className="text-red-600" /></div>
+              <h2 className="text-lg font-bold text-gray-900">Reset all credits?</h2>
+            </div>
+            <p className="text-sm text-gray-600">
+              Every client's loyalty credits go back to 0. This can't be undone. Past slips and their discounts are not changed.
+            </p>
+            <label className="text-sm text-gray-700">
+              Type <span className="font-semibold">RESET</span> to confirm
+              <input
+                value={confirmText}
+                onChange={e => setConfirmText(e.target.value)}
+                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
+              />
+            </label>
+            <label className="text-sm text-gray-700">
+              Admin password
+              <input
+                type="password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
+              />
+            </label>
+            {error && <p className="text-xs text-red-600">{error}</p>}
+            <div className="flex gap-2 mt-1">
+              <button type="button" onClick={onClose} className="flex-1 border border-gray-300 rounded-lg py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
+              <button
+                type="submit"
+                disabled={busy || !password || confirmText.trim().toUpperCase() !== 'RESET'}
+                className="flex-1 bg-red-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-red-700 disabled:opacity-50"
+              >
+                {busy ? 'Resetting…' : 'Reset credits'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   )
