@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase.js'
 import { db } from '../lib/db.js'
 import {
   ClipboardList, Plus, BarChart2, Users, Settings,
-  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift, Lock, CalendarDays
+  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift, Lock, CalendarDays, ShieldCheck
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 
@@ -131,6 +131,7 @@ export default function Layout({ children }) {
     { to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen },
     ...(isManager ? [{ to: '/close-history', label: t.nav_closeHistory, icon: History }] : []),
     ...(isOwner   ? [{ to: '/payroll', label: t.nav_payroll, icon: DollarSign }] : []),
+    ...(isOwner   ? [{ to: '/activity', label: t.nav_activity, icon: ShieldCheck }] : []),
     ...(isManager ? [{ to: '/reports', label: t.nav_reports, icon: BarChart2 }] : []),
     ...(isOwner   ? [{ to: '/raw-report', label: t.nav_slipReport, icon: FileSpreadsheet }] : []),
     ...(isOwner   ? [{ to: '/clients', label: t.nav_clients, icon: Users }] : []),

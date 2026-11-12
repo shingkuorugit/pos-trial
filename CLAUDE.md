@@ -429,4 +429,16 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - Public pages: `/book` (booking flow) and `/book/manage` in `client/src/pages/book/`. They call only `POST /api/booking` (`api/booking.mjs` on Vercel; the same handler `api/_lib/booking.mjs` is mounted in `server/index.js` for local dev). Free times come from `client/src/utils/availability.mjs` (shared with the server; keep it pure).
 - "Manage booking" lookup is **phone + last name** for now (owner's choice) with a failed-attempt limit (`booking_rate_hits`, migration 021). The owner plans to switch to email-based verification once Resend is set up. Lookup returns each booking's `manage_token`, which authorises cancel/reschedule.
 - Customer cancellations/reschedules set `seen_by_staff = false` so they show in the staff bell/badge.
+- Walk-in board (Calendar → Walk-in, `components/calendar/WalkInModal.jsx`): `techsForWalkIn` in `availability.mjs` ranks techs for "start now" (fair share) or their next free time.
+- After checkout of a known client, `components/RebookPrompt.jsx` offers "book next visit" → opens Calendar with the new-appointment form pre-filled (router state `rebook`). Calendar also opens one appointment from `?appt=<id>`.
+- Daily Close shows `components/EndOfDayCheck.jsx`: today's appointments not checked out + (owner) flagged staff actions.
+- Custom-price services can have `service_catalog.quick_prices` (one-tap amounts) — used in the TBD price box, appointment form and slip form.
+
+## Staff activity log (owner only)
+
+- `activity_log` (migration 024) is written **only by DB triggers** on `appointments`, `appointment_items` (statement-level, logs re-saves as "rescheduled") and `slips`. RLS: owner can read; no insert/update/delete policies, so nobody can alter it through the API.
+- Actor = `auth.uid()` → `user_profiles.name`; service-role calls (public booking API) show as "Client (online booking)".
+- Flags: staff cancel/no-show after start or after arrival, staff delete of an appointment, price lowered after start, slip voided/deleted, slip cash or total lowered after saving. Failed saves (appointment deleted with no services within 10 min) leave no trace.
+- Page: `/activity` (`pages/Activity.jsx`).
+
 - **No payment processing** — app records how payment was made, does not process cards

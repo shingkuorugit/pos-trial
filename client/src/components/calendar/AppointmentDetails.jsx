@@ -10,6 +10,7 @@ const MANUAL_STATUSES = ['booked', 'arrived', 'started', 'no_show']
 
 export default function AppointmentDetails({
   t, appt, techs, canEdit, isManager, onClose, onEdit, onStatus, onApprove, onDecline, onCancelAppt, onCheckout, onSetPrice,
+  quickPricesFor = () => [],
 }) {
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [reason, setReason] = useState('')
@@ -123,7 +124,7 @@ export default function AppointmentDetails({
                       </p>
                     </div>
                     {needsPrice(appt, it) && canEdit && onSetPrice
-                      ? <PriceInput t={t} onSave={p => onSetPrice(it.id, p)} />
+                      ? <PriceInput t={t} quick={quickPricesFor(it.service_id)} onSave={p => onSetPrice(it.id, p)} />
                       : (
                         <span className={`text-sm font-semibold flex items-center gap-1 ${needsPrice(appt, it) ? 'text-red-600' : 'text-gray-800'}`}>
                           {needsPrice(appt, it) && <AlertCircle size={14} />}
@@ -204,16 +205,19 @@ export default function AppointmentDetails({
 }
 
 /** Inline price entry for a TBD service — so reception can fill it in before checkout. */
-function PriceInput({ t, onSave }) {
+function PriceInput({ t, quick = [], onSave }) {
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const amount = parseFloat(value)
-  async function save(e) {
-    e.preventDefault()
-    if (!(amount > 0)) return
+  async function commit(n) {
+    if (!(n > 0)) return
     setBusy(true); setErr('')
-    try { await onSave(Math.round(amount * 100) / 100) } catch (ex) { setErr(ex.message); setBusy(false) }
+    try { await onSave(Math.round(n * 100) / 100) } catch (ex) { setErr(ex.message); setBusy(false) }
+  }
+  function save(e) {
+    e.preventDefault()
+    commit(amount)
   }
   return (
     <form onSubmit={save} className="flex flex-col items-end gap-1 shrink-0">
@@ -230,6 +234,16 @@ function PriceInput({ t, onSave }) {
           {t.cal_save}
         </button>
       </div>
+      {quick.length > 0 && (
+        <div className="flex flex-wrap justify-end gap-1 max-w-[11rem]">
+          {quick.map(p => (
+            <button key={p} type="button" disabled={busy} onClick={() => commit(p)}
+              className="rounded-full border border-gray-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-gray-700 hover:border-pink-400 hover:text-pink-700 disabled:opacity-40">
+              ${p % 1 ? p.toFixed(2) : p}
+            </button>
+          ))}
+        </div>
+      )}
       {err && <span className="text-[11px] text-red-600">{err}</span>}
     </form>
   )

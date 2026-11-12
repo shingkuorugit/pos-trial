@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle } from 'lucide-react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, Footprints } from 'lucide-react'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
@@ -14,6 +14,8 @@ import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
 import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
 import { BlockTimeModal, ConfirmDialog } from '../components/calendar/Dialogs.jsx'
+import WalkInModal from '../components/calendar/WalkInModal.jsx'
+import { quickPricesOf } from '../utils/fairDay.js'
 
 const POLL_MS = 60000
 
@@ -28,6 +30,7 @@ export default function Calendar() {
   const { role, techId: myTechId } = useAuth()
   const { t } = useLanguage()
   const navigate = useNavigate()
+  const location = useLocation()
   const [params, setParams] = useSearchParams()
   const today = torontoToday()
   const isManager = role === 'manager' || role === 'owner'
@@ -51,7 +54,14 @@ export default function Calendar() {
   const [reloadKey, setReloadKey] = useState(0)
 
   // UI
-  const [panel, setPanel] = useState(null)        // { mode: 'view'|'edit'|'new', apptId?, appt?, defaults? }
+  // { mode: 'view'|'edit'|'new', apptId?, appt?, defaults? } — can start open from
+  // "book next visit" (router state) or a link to one appointment (?appt=)
+  const [panel, setPanel] = useState(() => {
+    if (location.state?.rebook) return { mode: 'new', defaults: location.state.rebook }
+    const a = params.get('appt')
+    return a ? { mode: 'view', apptId: a } : null
+  })
+  const [walkIn, setWalkIn] = useState(false)
   const [blockModal, setBlockModal] = useState(null)
   const [slotMenu, setSlotMenu] = useState(null)  // { x, y, col, minutes }
   const [alerts, setAlerts] = useState([])
@@ -68,6 +78,16 @@ export default function Calendar() {
     }
     setParams(next, { replace: true })
   }
+
+  // One-shot inputs (rebook / ?appt=) are used once — clear them so refresh/back doesn't reopen
+  useEffect(() => {
+    if (!location.state?.rebook && !params.get('appt')) return
+    const next = new URLSearchParams(params)
+    next.delete('appt')
+    const qs = next.toString()
+    navigate({ pathname: location.pathname, search: qs ? `?${qs}` : '' }, { replace: true, state: null })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // ── Load reference data once ──
   useEffect(() => {
@@ -368,6 +388,13 @@ export default function Calendar() {
           </select>
         )}
 
+        {isManager && (
+          <button onClick={() => setWalkIn(true)}
+            className="flex items-center gap-1.5 border border-pink-300 bg-white text-pink-700 rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-pink-50">
+            <Footprints size={16} /> <span className="hidden sm:inline">{t.wi_button}</span>
+          </button>
+        )}
+
         <button
           onClick={() => setPanel({ mode: 'new', defaults: { date: view === 'week' ? date : date, startMin: defaultStart(today, date), techId: view === 'week' ? weekTech?.id : (isManager ? '' : myTechId) } })}
           className="flex items-center gap-1.5 bg-pink-600 text-white rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-pink-700">
@@ -446,6 +473,7 @@ export default function Calendar() {
                 onCancelAppt={reason => changeStatus(panelAppt, 'cancelled', { cancel_reason: reason || null }).then(() => setPanel(null))}
                 onCheckout={() => navigate(`/slips/new?appointment=${panelAppt.id}`)}
                 onSetPrice={async (itemId, price) => { await db.setAppointmentItemPrice(panelAppt.id, itemId, price); reload() }}
+                quickPricesFor={serviceId => quickPricesOf(services.find(s => s.id === serviceId))}
               />
             )}
             {panel.mode === 'view' && !panelAppt && (
@@ -473,6 +501,24 @@ export default function Calendar() {
             )}
           </div>
         </div>
+      )}
+
+      {walkIn && (
+        <WalkInModal
+          t={t}
+          today={today}
+          techs={techs}
+          services={services}
+          techServices={techServices}
+          cleanup={cleanup}
+          onClose={() => setWalkIn(false)}
+          onBooked={id => {
+            setWalkIn(false)
+            setNav({ date: today, view: 'day' })
+            reload()
+            setPanel({ mode: 'view', apptId: id })
+          }}
+        />
       )}
 
       {blockModal && (

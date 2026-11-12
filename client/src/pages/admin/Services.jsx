@@ -3,9 +3,15 @@ import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import { fmt } from '../../utils/calculations.js'
 import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2 } from 'lucide-react'
+import { quickPricesOf } from '../../utils/fairDay.js'
 import * as XLSX from 'xlsx'
 
 const EMPTY = { name: '', category: '', price: '', is_active: true }
+
+/** "5, 10, 15" → [5, 10, 15] (positive, unique, sorted) */
+function parseQuick(text) {
+  return [...new Set(String(text).split(/[\s,;$]+/).map(Number).filter(n => n > 0).map(n => Math.round(n * 100) / 100))].sort((a, b) => a - b)
+}
 
 export default function Services() {
   const { t } = useLanguage()
@@ -16,6 +22,8 @@ export default function Services() {
   const [showForm, setShowForm] = useState(false)
   const [importStatus, setImportStatus] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [quickText, setQuickText] = useState('')
+  const [quickError, setQuickError] = useState('')
   const fileInputRef = useRef(null)
 
   useEffect(() => {
@@ -34,6 +42,8 @@ export default function Services() {
   function startEdit(svc) {
     setEditing(svc.id)
     setForm({ name: svc.name, category: svc.category, price: String(svc.price), is_active: svc.is_active })
+    setQuickText(quickPricesOf(svc).join(', '))
+    setQuickError('')
     setShowForm(false) // edit is inline, not the top form
   }
   function cancel() { setShowForm(false); setEditing(null); setForm(EMPTY) }
@@ -43,6 +53,12 @@ export default function Services() {
     const payload = { ...form, price: parseFloat(form.price) }
     if (editing) {
       await db.updateService(editing, payload)
+      const svc = services.find(x => x.id === editing)
+      const next = payload.price > 0 ? [] : parseQuick(quickText)
+      if (next.join(',') !== quickPricesOf(svc).join(',')) {
+        const err = await db.setQuickPrices(editing, next)
+        if (err) { setQuickError(t.qp_saveError); await refresh(); return }
+      }
     } else {
       await db.addService(payload)
     }
@@ -275,7 +291,16 @@ export default function Services() {
                       placeholder="Price ($)"
                       className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                     />
+                    {!(parseFloat(form.price) > 0) && (
+                      <div className="col-span-2">
+                        <label className="block text-xs font-medium text-gray-600 mb-1">{t.qp_label}</label>
+                        <input value={quickText} onChange={e => setQuickText(e.target.value)} placeholder="5, 10, 15, 20" inputMode="decimal"
+                          className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+                        <p className="text-[11px] text-gray-400 mt-0.5">{t.qp_hint}</p>
+                      </div>
+                    )}
                   </div>
+                  {quickError && <p className="text-xs text-red-600 mb-2">{quickError}</p>}
                   <div className="flex gap-2">
                     <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-1.5 text-sm hover:bg-gray-50">{t.services_cancel}</button>
                     <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-1.5 text-sm font-medium hover:bg-pink-700">{t.services_save}</button>
@@ -288,6 +313,9 @@ export default function Services() {
                 >
                   <div>
                     <p className="font-medium text-gray-900 text-sm">{svc.name}</p>
+                    {!(svc.price > 0) && quickPricesOf(svc).length > 0 && (
+                      <p className="text-[11px] text-gray-400">{t.qp_label}: {quickPricesOf(svc).map(p => fmt(p)).join(' · ')}</p>
+                    )}
                     {!svc.is_active && <span className="text-xs text-red-500">{t.services_inactive}</span>}
                   </div>
                   <div className="flex items-center gap-3">

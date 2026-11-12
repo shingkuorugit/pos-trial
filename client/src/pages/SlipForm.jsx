@@ -11,7 +11,9 @@ import {
 } from '../utils/calculations.js'
 import { Plus, Trash2, Save, AlertCircle } from 'lucide-react'
 import SearchableSelect from '../components/SearchableSelect.jsx'
-import { utcToSalon } from '../utils/schedule.mjs'
+import { utcToSalon, salonNowMinutes } from '../utils/schedule.mjs'
+import { quickPricesOf } from '../utils/fairDay.js'
+import RebookPrompt from '../components/RebookPrompt.jsx'
 
 function uid() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -36,6 +38,7 @@ export default function SlipForm() {
   const { t } = useLanguage()
   const navigate = useNavigate()
   const TODAY = torontoToday()
+  const [rebook, setRebook] = useState(null) // "book next visit?" prompt after checkout
 
   // ── Data loading ──────────────────────────────────────────────────────────
   const [techs,    setTechs]    = useState([])
@@ -463,12 +466,29 @@ export default function SlipForm() {
       return
     }
 
+    let afterPath = isEdit ? `/slips/${savedId}` : '/slips'
     if (fromAppointment) {
       const d = fromAppointment.items[0] ? utcToSalon(fromAppointment.items[0].start_at).date : slipDate
-      navigate(d !== TODAY ? `/calendar?date=${d}` : '/calendar')
+      afterPath = d !== TODAY ? `/calendar?date=${d}` : '/calendar'
+    }
+
+    if (!isEdit && clientId && builtLines.length > 0) {
+      const c = await db.getClientById(clientId).catch(() => null)
+      const lines = builtLines.map(l => ({
+        serviceId: l.serviceId, serviceName: l.serviceName, techId: l.techId, price: l.price,
+        duration: services.find(x => x.id === l.serviceId)?.duration_min ?? 30,
+      }))
+      const visitLen = Math.max(...lines.map(l => l.duration))
+      const startMin = fromAppointment?.items[0]
+        ? utcToSalon(fromAppointment.items[0].start_at).minutes
+        : Math.max(9 * 60, Math.round((salonNowMinutes() - visitLen) / 15) * 15)
+      setRebook({
+        afterPath, baseDate: slipDate, startMin, lines,
+        client: { mode: 'existing', id: clientId, name: c?.name ?? clientName, phone: c?.phone ?? '', email: c?.email ?? '' },
+      })
       return
     }
-    navigate(isEdit ? `/slips/${savedId}` : '/slips')
+    navigate(afterPath)
   }
 
   if (loading) {
@@ -628,7 +648,22 @@ export default function SlipForm() {
                   </button>
                 )}
               </div>
-            ))}
+            )).flatMap((row, i) => {
+              const line = lineItems[i]
+              const svc = services.find(x => x.id === line.serviceId)
+              const quick = svc && !(svc.price > 0) ? quickPricesOf(svc) : []
+              if (!quick.length) return [row]
+              return [row, (
+                <div key={`qp-${line._id}`} className="flex flex-wrap gap-1.5 -mt-1.5 pl-1">
+                  {quick.map(p => (
+                    <button key={p} type="button" onClick={() => updateLine(line._id, 'price', String(p))}
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${Number(line.price) === p ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-300 text-gray-700 hover:border-pink-400'}`}>
+                      ${p % 1 ? p.toFixed(2) : p}
+                    </button>
+                  ))}
+                </div>
+              )]
+            })}
             <button type="button" onClick={addLine} className="flex items-center gap-1.5 text-sm text-pink-600 hover:text-pink-800 mt-1">
               <Plus size={15} /> {t.form_addServiceLine}
             </button>
@@ -991,6 +1026,17 @@ export default function SlipForm() {
             </div>
           </div>
         </div>
+      )}
+      {rebook && (
+        <RebookPrompt
+          t={t}
+          name={rebook.client.name}
+          baseDate={rebook.baseDate}
+          onSkip={() => navigate(rebook.afterPath)}
+          onPick={date => navigate(`/calendar?date=${date}`, {
+            state: { rebook: { date, startMin: rebook.startMin, client: rebook.client, lines: rebook.lines } },
+          })}
+        />
       )}
     </div>
   )

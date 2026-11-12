@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
+import EndOfDayCheck from '../components/EndOfDayCheck.jsx'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { Lock, ChevronDown, ChevronUp } from 'lucide-react'
@@ -492,6 +493,8 @@ export default function DailyClose() {
           {t.close_submitted}
         </div>
       )}
+
+      <EndOfDayCheck t={t} date={selectedDate} isOwner={role === 'owner'} />
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
         <div className="bg-white rounded-xl border border-gray-200 p-4">

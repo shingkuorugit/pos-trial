@@ -1,4 +1,5 @@
 import { calEn, calVi } from './calendarTranslations.js'
+import { opsEn, opsVi } from './opsTranslations.js'
 
 export const en = {
   // ── Nav ──────────────────────────────────────────────────────────────────
@@ -1200,3 +1201,5 @@ export const vi = {
 // Calendar / booking strings
 Object.assign(en, calEn)
 Object.assign(vi, calVi)
+Object.assign(en, opsEn)
+Object.assign(vi, opsVi)

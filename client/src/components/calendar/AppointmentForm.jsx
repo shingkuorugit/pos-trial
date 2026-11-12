@@ -3,8 +3,8 @@ import { Plus, Trash2, X, UserPlus, Scale, Check } from 'lucide-react'
 import { db } from '../../lib/db.js'
 import { fmt, formatPhone } from '../../utils/calculations.js'
 import { formatMinutes, formatDuration, salonToUtc, utcToSalon } from '../../utils/schedule.mjs'
-import { buildDay, suggestTech } from '../../utils/availability.mjs'
-import { summarizeDays } from '../../utils/dayLoad.mjs'
+import { suggestTech } from '../../utils/availability.mjs'
+import { buildFairDay, quickPricesOf } from '../../utils/fairDay.js'
 import SearchableSelect from '../SearchableSelect.jsx'
 
 const INPUT = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -18,6 +18,24 @@ const nextKey = () => `k${++keySeq}`
 
 function blankLine(startMin, techId = '') {
   return { key: nextKey(), serviceId: '', techId, startMin, duration: 30, price: '', techRequested: false }
+}
+
+/**
+ * Lines handed in from outside (e.g. "book next visit" after checkout):
+ * [{ serviceId, serviceName, techId, duration, price }]. Each tech's services run
+ * back to back from startMin; different techs start together (e.g. mani + pedi).
+ */
+function prefillLines(lines, startMin) {
+  const nextFor = new Map()
+  return lines.map(l => {
+    const s = nextFor.get(l.techId) ?? startMin
+    nextFor.set(l.techId, s + (l.duration || 30))
+    return {
+      ...blankLine(s, l.techId ?? ''),
+      serviceId: l.serviceId ?? '', serviceName: l.serviceName, duration: l.duration || 30,
+      price: l.price > 0 ? String(l.price) : '',
+    }
+  })
 }
 
 /** Build editable form state from an existing appointment. */
@@ -55,10 +73,12 @@ export default function AppointmentForm({
   const [date, setDate] = useState(initial?.date ?? defaults.date)
   const [guests, setGuests] = useState(() => initial?.guests ?? [{
     key: nextKey(), index: 0, name: '',
-    lines: [blankLine(defaults.startMin, defaults.techId ?? (isManager ? '' : myTechId ?? ''))],
+    lines: defaults.lines?.length
+      ? prefillLines(defaults.lines, defaults.startMin)
+      : [blankLine(defaults.startMin, defaults.techId ?? (isManager ? '' : myTechId ?? ''))],
   }])
   const [client, setClient] = useState(() => {
-    if (!appt) return null
+    if (!appt) return defaults.client ?? null
     if (appt.client_id) return { mode: 'existing', id: appt.client_id, name: appt.customer_name, phone: appt.customer_phone, email: appt.customer_email ?? '' }
     if (appt.source === 'walk_in' && !appt.customer_phone) return { mode: 'walkin' }
     return { mode: 'new', name: appt.customer_name, phone: appt.customer_phone ?? '', email: appt.customer_email ?? '' }
@@ -93,18 +113,10 @@ export default function AppointmentForm({
   const qualifiedSet = useMemo(() => new Set(techServices.map(r => `${r.tech_id}:${r.service_id}`)), [techServices])
   const qualified = useCallback((techId, serviceId) => !serviceId || qualifiedSet.has(`${techId}:${serviceId}`), [qualifiedSet])
 
-  const fairDay = useMemo(() => {
-    if (!dayLoad || dayLoad.date !== date) return null
-    const pct = new Map(techs.map(x => [x.id, x.commission_pct]))
-    const { busyByDate, commissionByDate } = summarizeDays({
-      items: dayLoad.items, blocks: dayLoad.blocks, slips: dayLoad.slips,
-      pctFor: id => pct.get(id), excludeApptId: appt?.id ?? null,
-    })
-    return buildDay({
-      techs, qualified: qualifiedSet, shiftData: dayLoad.shiftData, date, cleanup,
-      busy: busyByDate.get(date) ?? new Map(), commission: commissionByDate.get(date) ?? new Map(),
-    })
-  }, [dayLoad, date, techs, qualifiedSet, appt, cleanup])
+  const fairDay = useMemo(
+    () => buildFairDay({ dayLoad, date, techs, techServices, cleanup, excludeApptId: appt?.id ?? null }),
+    [dayLoad, date, techs, techServices, appt, cleanup],
+  )
 
   /** Lowest-commission qualified tech who is free for this line (null = nobody free). */
   function fairPickFor(gi, line) {
@@ -365,6 +377,8 @@ export default function AppointmentForm({
                           className={`${SMALL} w-full pl-5`} title={t.cal_price} />
                       </div>
                     </div>
+                    <QuickPriceChips prices={quickPricesOf(services.find(s => s.id === l.serviceId && !(s.price > 0)))}
+                      current={l.price} onPick={p => updateLine(g.key, l.key, { price: String(p) })} />
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-gray-500">{formatMinutes(l.startMin)} – {formatMinutes(l.startMin + l.duration)}</span>
                       <label className="flex items-center gap-1.5 text-gray-600 cursor-pointer">
@@ -424,5 +438,19 @@ function FairPick({ t, pick, current, techs, onUse }) {
       <strong className="text-gray-900">{techs.find(x => x.id === pick)?.name}</strong>
       <button type="button" onClick={() => onUse(pick)} className="text-pink-600 font-semibold hover:underline">{t.cal_useTech}</button>
     </p>
+  )
+}
+
+function QuickPriceChips({ prices, current, onPick }) {
+  if (!prices.length) return null
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {prices.map(p => (
+        <button key={p} type="button" onClick={() => onPick(p)}
+          className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${Number(current) === p ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-300 text-gray-700 hover:border-pink-400'}`}>
+          ${p % 1 ? p.toFixed(2) : p}
+        </button>
+      ))}
+    </div>
   )
 }

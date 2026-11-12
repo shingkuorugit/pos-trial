@@ -9,6 +9,7 @@ import SlipForm from './pages/SlipForm'
 import SlipDetail from './pages/SlipDetail'
 import DailyClose from './pages/DailyClose'
 import Payroll from './pages/Payroll'
+import Activity from './pages/Activity.jsx'
 import Clients from './pages/Clients'
 import Reports from './pages/Reports'
 import RawSlipReport from './pages/RawSlipReport'
@@ -56,6 +57,10 @@ function AppRoutes() {
                 <Route
                   path="/referrals"
                   element={<ProtectedRoute><Referrals /></ProtectedRoute>}
+                />
+                <Route
+                  path="/activity"
+                  element={<ProtectedRoute requiredRole="owner"><Activity /></ProtectedRoute>}
                 />
                 <Route
                   path="/payroll"

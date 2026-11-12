@@ -502,6 +502,28 @@ export const db = {
 
   // ── Booking: appointments ─────────────────────────────────────────────────
   /**
+   * Staff activity log (owner only — written by database triggers, migration 024).
+   * Returns { rows, missing } — missing = the table doesn't exist yet.
+   */
+  async getActivity(fromIso, toIso, { flaggedOnly = false, limit = 1000 } = {}) {
+    let q = supabase.from('activity_log').select('*').gte('at', fromIso).lt('at', toIso)
+      .order('at', { ascending: false }).limit(limit)
+    if (flaggedOnly) q = q.eq('flagged', true)
+    const { data, error } = await q
+    if (error) {
+      if (/activity_log/.test(error.message) || error.code === '42P01' || error.code === 'PGRST205') return { rows: [], missing: true }
+      throw new Error(error.message)
+    }
+    return { rows: data ?? [], missing: false }
+  },
+
+  /** Save a service's one-tap prices. Returns the error message (or null). */
+  async setQuickPrices(serviceId, prices) {
+    const { error } = await supabase.from('service_catalog').update({ quick_prices: prices }).eq('id', serviceId)
+    return error ? error.message : null
+  },
+
+  /**
    * Appointments (with all their items) that have any item in [fromIso, toIso),
    * plus blocked times in that range. Cancelled appointments are left out.
    */

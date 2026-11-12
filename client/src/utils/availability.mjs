@@ -96,6 +96,48 @@ export function suggestTech(day, { serviceId, price = 0, start, end, gi = 0 }, o
   return candidatesFor(day, { serviceId, techId: null }, null, tentative).find(id => techFree(day, id, iv, tentative)) ?? null
 }
 
+/**
+ * Walk-in board: every tech's situation for one service starting at `start`.
+ * Returns [{ techId, free, reason: null|'busy'|'short'|'untrained'|'off', freeUntil, nextFree }]
+ * — free techs first in fair-share order (least commission today), then busy
+ * techs by who frees up soonest. `nextFree` = the next start (within 3 hours)
+ * where the service fits for that tech.
+ */
+export function techsForWalkIn(day, { serviceId, start, end }) {
+  const len = end - start
+  const gap = b => (b.kind === 'appt' ? day.cleanup : 0)
+  const rank = new Map(candidatesFor(day, { serviceId, techId: null }, null, []).map((id, i) => [id, i]))
+  const fits = (id, s) => techFree(day, id, { start: s, end: s + len, gi: 0 }, [])
+  const rows = day.techs.map(t => {
+    const ctx = day.byTech.get(t.id)
+    const trained = day.qualified.has(`${t.id}:${serviceId}`)
+    const shift = ctx.shifts.find(s => start >= s.start && start < s.end)
+    const free = trained && fits(t.id, start)
+    let freeUntil = null
+    if (shift) {
+      const next = ctx.taken.filter(b => b.start >= start).map(b => b.start - gap(b))
+      freeUntil = Math.min(shift.end, ...next)
+    }
+    let nextFree = null
+    if (trained && !free) {
+      // Candidate starts: the end of each booking (+ cleanup) and each shift start, within 3 hours
+      const cands = [...ctx.taken.map(b => b.end + gap(b)), ...ctx.shifts.map(s => s.start)]
+        .filter(s => s > start && s <= start + 180).sort((a, b) => a - b)
+      nextFree = cands.find(s => fits(t.id, s)) ?? null
+    }
+    const busyNow = Boolean(shift) && ctx.taken.some(b => b.start <= start && b.end + gap(b) > start)
+    const reason = free ? null : !trained ? 'untrained' : !shift && nextFree == null ? 'off' : busyNow ? 'busy' : shift ? 'short' : 'off'
+    return { techId: t.id, free, reason, freeUntil, nextFree, rank: rank.get(t.id) ?? 999 }
+  })
+  const order = { busy: 0, short: 1, off: 2, untrained: 3 }
+  return rows.sort((a, b) =>
+    Number(b.free) - Number(a.free) ||
+    (a.free ? a.rank - b.rank : 0) ||
+    (a.nextFree ?? 9999) - (b.nextFree ?? 9999) ||
+    (order[a.reason] ?? 9) - (order[b.reason] ?? 9) ||
+    a.rank - b.rank)
+}
+
 const guestMinutes = g => g.lines.reduce((s, l) => s + l.duration, 0)
 
 /** Lay out every service for a given start time (guests start together, plus any fixed offset). */
