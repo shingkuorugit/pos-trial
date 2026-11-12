@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle } from 'lucide-react'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
@@ -9,7 +9,7 @@ import {
   addDays, mondayOf, weekDates, formatDateLabel, shiftsForDate, toMinutes, formatShifts,
   salonToUtc, utcToSalon, salonNowMinutes, techColor, formatMinutes,
 } from '../utils/schedule.mjs'
-import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged, assignApptColors, CLEANUP_HATCH } from '../utils/calendar.js'
+import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged, assignApptColors, CLEANUP_HATCH, needsPrice } from '../utils/calendar.js'
 import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
 import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
@@ -194,6 +194,12 @@ export default function Calendar() {
     return out
   }, [cal, view, weekTech, rangeDates, date, canDragItem, isManager, myTechId, t, apptColors, cleanup])
 
+  // Services on screen still waiting for a price (earliest first) — reception fills these in spare time
+  const tbdEvents = useMemo(
+    () => events.filter(ev => ev.kind === 'appt' && needsPrice(ev.appt, ev.item)).sort((a, b) => a.start - b.start),
+    [events],
+  )
+
   // Visible hours: 9am–8pm, stretched to fit shifts and bookings
   const { startMin, endMin } = useMemo(() => {
     let lo = 9 * 60, hi = 20 * 60
@@ -369,7 +375,7 @@ export default function Calendar() {
         </button>
       </div>
 
-      <StatusLegend t={t} cleanup={cleanup} />
+      <StatusLegend t={t} cleanup={cleanup} tbdEvents={tbdEvents} onOpen={openAppointment} />
 
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-3 py-2 mb-3 flex justify-between">
@@ -386,6 +392,7 @@ export default function Calendar() {
         <CalendarGrid
           columns={columns}
           events={events}
+          priceTbdLabel={t.cal_priceTbd}
           startMin={startMin}
           endMin={endMin}
           today={today}
@@ -438,6 +445,7 @@ export default function Calendar() {
                 onDecline={() => changeStatus(panelAppt, 'cancelled', { cancel_reason: 'Declined by salon' }).then(() => setPanel(null))}
                 onCancelAppt={reason => changeStatus(panelAppt, 'cancelled', { cancel_reason: reason || null }).then(() => setPanel(null))}
                 onCheckout={() => navigate(`/slips/new?appointment=${panelAppt.id}`)}
+                onSetPrice={async (itemId, price) => { await db.setAppointmentItemPrice(panelAppt.id, itemId, price); reload() }}
               />
             )}
             {panel.mode === 'view' && !panelAppt && (
@@ -495,7 +503,7 @@ export default function Calendar() {
 }
 
 /** Left-strip colours = status. Background colours just group one booking. */
-function StatusLegend({ t, cleanup }) {
+function StatusLegend({ t, cleanup, tbdEvents = [], onOpen }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-3 text-xs text-gray-600">
       {['pending', 'booked', 'arrived', 'started', 'completed', 'no_show'].map(s => (
@@ -504,6 +512,12 @@ function StatusLegend({ t, cleanup }) {
           {t[`cal_status_${s}`]}
         </span>
       ))}
+      {tbdEvents.length > 0 && (
+        <button type="button" onClick={() => onOpen(tbdEvents[0].appt.id)} title={t.cal_priceTbd}
+          className="ml-auto flex items-center gap-1 rounded-full bg-red-50 border border-red-200 text-red-700 font-semibold px-2.5 py-0.5 hover:bg-red-100">
+          <AlertCircle size={12} /> {t.cal_needPrice.replace('{n}', tbdEvents.length)}
+        </button>
+      )}
       {cleanup > 0 && (
         <span className="flex items-center gap-1.5">
           <span className="w-4 h-2.5 rounded-sm border border-gray-300" style={{ backgroundImage: CLEANUP_HATCH }} />

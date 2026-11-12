@@ -1,3 +1,4 @@
+import { formatMinutes } from './schedule.mjs'
 // Calendar-specific helpers (pure).
 
 export const STATUS_ORDER = ['pending', 'booked', 'arrived', 'started', 'completed', 'no_show', 'cancelled']
@@ -64,6 +65,24 @@ export function notifyBookingAlertsChanged() {
 }
 
 // $0 in the catalog = custom amount, priced by staff at checkout → show "TBD".
+/** Custom-price service with no price entered yet ("TBD"). */
+export function isPriceTbd(item) {
+  return !(parseFloat(item?.price) > 0)
+}
+
+/** Services still waiting for a price, on appointments not yet checked out. */
+export function needsPrice(appt, item) {
+  return !['completed', 'cancelled', 'no_show'].includes(appt.status) && isPriceTbd(item)
+}
+
+/** "10 – 10:30am", "11:30am – 12:15pm" — short time range for calendar blocks. */
+export function formatRange(startMin, endMin) {
+  const a = formatMinutes(startMin)
+  const b = formatMinutes(endMin)
+  const sa = a.slice(-2), sb = b.slice(-2)
+  return sa === sb ? `${a.slice(0, -2)} – ${b}` : `${a} – ${b}`
+}
+
 export function priceLabel(price, fmt) {
   return parseFloat(price) > 0 ? fmt(price) : 'TBD'
 }

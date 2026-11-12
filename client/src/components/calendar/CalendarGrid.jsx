@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Globe, Heart, Clock, Ban } from 'lucide-react'
+import { Globe, Heart, Clock, Ban, AlertCircle } from 'lucide-react'
 import { formatMinutes, salonNowMinutes } from '../../utils/schedule.mjs'
-import { STATUS_STYLE, BLOCK_STYLE, CLEANUP_HATCH, layoutLanes } from '../../utils/calendar.js'
+import { STATUS_STYLE, BLOCK_STYLE, CLEANUP_HATCH, layoutLanes, formatRange, needsPrice } from '../../utils/calendar.js'
 
 const HOUR_PX = 72
 const PX_PER_MIN = HOUR_PX / 60
@@ -13,7 +13,7 @@ const LONG_PRESS_MS = 350
  * events:  [{ key, colKey, start, end, kind: 'appt'|'block', appt?, item?, block?, draggable, label, sublabel }]
  */
 export default function CalendarGrid({
-  columns, events, startMin, endMin, today, scrollToMin,
+  columns, events, startMin, endMin, today, scrollToMin, priceTbdLabel = 'Price TBD',
   onSlotClick, onEventClick, onEventDrop, onHeaderClick,
 }) {
   const scrollRef = useRef(null)
@@ -234,6 +234,7 @@ export default function CalendarGrid({
                     linked={!!hoverAppt && ev.kind === 'appt' && ev.appt.id === hoverAppt}
                     onHover={on => ev.kind === 'appt' && setHoverAppt(on ? ev.appt.id : null)}
                     onPointerDown={e => onEventPointerDown(e, ev)}
+                    priceTbdLabel={priceTbdLabel}
                   />
                 )
               })}
@@ -254,20 +255,37 @@ export default function CalendarGrid({
   )
 }
 
-function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPointerDown }) {
+function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPointerDown, priceTbdLabel }) {
   const isBlock = ev.kind === 'block'
   const status = isBlock ? null : ev.appt.status
   const strip = isBlock ? BLOCK_STYLE.border : (STATUS_STYLE[status] ?? STATUS_STYLE.booked).border
   const bg = isBlock ? BLOCK_STYLE.bg : (ev.color ?? STATUS_STYLE.booked.bg)
-  const compact = height < 40
   const dim = status === 'completed' || status === 'no_show'
+  const tbd = !isBlock && needsPrice(ev.appt, ev.item)
+  const range = formatRange(ev.start, ev.end)
+  // How many text lines fit (13px each + 4px padding): 30-min bookings get 2 lines
+  const lines = height >= 44 ? 3 : height >= 28 ? 2 : 1
+
+  const icons = (
+    <>
+      {tbd && <AlertCircle size={12} className="shrink-0 text-white fill-red-600" aria-label={priceTbdLabel} />}
+      {!isBlock && ev.appt.source === 'online' && <Globe size={10} className="shrink-0" />}
+      {!isBlock && ev.item?.tech_requested && <Heart size={10} className="shrink-0 fill-current" />}
+      {!isBlock && status === 'pending' && <Clock size={10} className="shrink-0" />}
+      {isBlock && <Ban size={10} className="shrink-0" />}
+    </>
+  )
+  const time = <span className="opacity-80 whitespace-nowrap">{range}</span>
+  const name = <span className="font-semibold truncate">{ev.label}</span>
+  const service = ev.sublabel ? <span className="truncate opacity-90">{ev.sublabel}</span> : null
+
   return (
     <div
       onPointerDown={onPointerDown}
       onClick={e => e.stopPropagation()}
       onMouseEnter={() => onHover?.(true)}
       onMouseLeave={() => onHover?.(false)}
-      className={`absolute z-10 rounded-md overflow-hidden text-[11px] leading-tight px-1.5 py-0.5 shadow-sm transition ${
+      className={`absolute z-10 rounded-md overflow-hidden text-[11px] leading-[13px] px-1.5 py-0.5 shadow-sm transition ${
         ev.draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
       } ${faded ? 'opacity-40' : dim ? 'opacity-60' : ''} ${linked ? 'ring-2 ring-gray-800/60 z-[11]' : ''} ${
         status === 'pending' ? 'outline-2 outline-dashed outline-amber-500 -outline-offset-2' : ''
@@ -281,18 +299,24 @@ function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPo
         color: '#1f2937',
         touchAction: 'manipulation',
       }}
-      title={`${formatMinutes(ev.start)} – ${formatMinutes(ev.end)} ${ev.label}${ev.sublabel ? ' · ' + ev.sublabel : ''}`}
+      title={`${range} ${ev.label}${ev.sublabel ? ' · ' + ev.sublabel : ''}${tbd ? ` · ⚠ ${priceTbdLabel}` : ''}`}
     >
-      <div className={`flex items-center gap-1 ${compact ? '' : 'mb-0.5'}`}>
-        <span className="opacity-80 whitespace-nowrap">{formatMinutes(ev.start)}{!compact && ` – ${formatMinutes(ev.end)}`}</span>
-        {!isBlock && ev.appt.source === 'online' && <Globe size={10} className="shrink-0" />}
-        {!isBlock && ev.item?.tech_requested && <Heart size={10} className="shrink-0 fill-current" />}
-        {!isBlock && ev.appt.status === 'pending' && <Clock size={10} className="shrink-0" />}
-        {isBlock && <Ban size={10} className="shrink-0" />}
-        {compact && <span className="font-semibold truncate">{ev.label}</span>}
-      </div>
-      {!compact && <div className="font-semibold truncate">{ev.label}</div>}
-      {!compact && ev.sublabel && <div className="truncate opacity-90">{ev.sublabel}</div>}
+      {lines === 3 && (
+        <>
+          <div className="flex items-center gap-1">{icons}{time}</div>
+          <div className="flex">{name}</div>
+          {service && <div className="flex">{service}</div>}
+        </>
+      )}
+      {lines === 2 && (
+        <>
+          <div className="flex items-center gap-1 min-w-0">{icons}{time}{name}</div>
+          {service && <div className="flex">{service}</div>}
+        </>
+      )}
+      {lines === 1 && (
+        <div className="flex items-center gap-1 min-w-0">{icons}{time}{name}{service && <span className="opacity-60">·</span>}{service}</div>
+      )}
     </div>
   )
 }

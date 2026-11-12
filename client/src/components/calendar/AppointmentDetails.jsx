@@ -1,15 +1,15 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText } from 'lucide-react'
+import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
 import { formatMinutes, formatDateLabel, formatDuration, utcToSalon, techColor } from '../../utils/schedule.mjs'
-import { STATUS_STYLE, priceLabel, totalLabel } from '../../utils/calendar.js'
+import { STATUS_STYLE, priceLabel, totalLabel, needsPrice } from '../../utils/calendar.js'
 
 // Statuses staff can pick by hand (completed happens through Checkout)
 const MANUAL_STATUSES = ['booked', 'arrived', 'started', 'no_show']
 
 export default function AppointmentDetails({
-  t, appt, techs, canEdit, isManager, onClose, onEdit, onStatus, onApprove, onDecline, onCancelAppt, onCheckout,
+  t, appt, techs, canEdit, isManager, onClose, onEdit, onStatus, onApprove, onDecline, onCancelAppt, onCheckout, onSetPrice,
 }) {
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [reason, setReason] = useState('')
@@ -122,7 +122,14 @@ export default function AppointmentDetails({
                         {it.tech_requested && <Heart size={11} className="text-pink-500 fill-pink-500" />}
                       </p>
                     </div>
-                    <span className="text-sm font-semibold text-gray-800">{priceLabel(it.price, fmt)}</span>
+                    {needsPrice(appt, it) && canEdit && onSetPrice
+                      ? <PriceInput t={t} onSave={p => onSetPrice(it.id, p)} />
+                      : (
+                        <span className={`text-sm font-semibold flex items-center gap-1 ${needsPrice(appt, it) ? 'text-red-600' : 'text-gray-800'}`}>
+                          {needsPrice(appt, it) && <AlertCircle size={14} />}
+                          {priceLabel(it.price, fmt)}
+                        </span>
+                      )}
                   </div>
                 )
               })}
@@ -193,5 +200,37 @@ export default function AppointmentDetails({
         )}
       </div>
     </div>
+  )
+}
+
+/** Inline price entry for a TBD service — so reception can fill it in before checkout. */
+function PriceInput({ t, onSave }) {
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const amount = parseFloat(value)
+  async function save(e) {
+    e.preventDefault()
+    if (!(amount > 0)) return
+    setBusy(true); setErr('')
+    try { await onSave(Math.round(amount * 100) / 100) } catch (ex) { setErr(ex.message); setBusy(false) }
+  }
+  return (
+    <form onSubmit={save} className="flex flex-col items-end gap-1 shrink-0">
+      <span className="flex items-center gap-1 text-[11px] font-semibold text-red-600"><AlertCircle size={12} /> TBD</span>
+      <div className="flex items-center gap-1">
+        <div className="relative">
+          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-sm text-gray-400">$</span>
+          <input type="number" inputMode="decimal" step="0.01" min="0.01" value={value} onChange={e => setValue(e.target.value)}
+            placeholder="0.00" aria-label={t.cal_setPrice}
+            className="w-20 border border-red-300 rounded-lg pl-5 pr-1.5 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500" />
+        </div>
+        <button type="submit" disabled={busy || !(amount > 0)}
+          className="bg-pink-600 text-white rounded-lg px-2.5 py-1 text-xs font-semibold hover:bg-pink-700 disabled:opacity-40">
+          {t.cal_save}
+        </button>
+      </div>
+      {err && <span className="text-[11px] text-red-600">{err}</span>}
+    </form>
   )
 }

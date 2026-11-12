@@ -610,6 +610,17 @@ export const db = {
     await replaceApptItems(id, items, allowOverlap)
   },
 
+  /** Fill in a TBD price on one booked service and keep the appointment total in step. */
+  async setAppointmentItemPrice(apptId, itemId, price) {
+    const { error } = await supabase.from('appointment_items').update({ price }).eq('id', itemId)
+    if (error) throw new Error(error.message)
+    const { data, error: e2 } = await supabase.from('appointment_items').select('price').eq('appointment_id', apptId).eq('active', true)
+    if (e2) throw new Error(e2.message)
+    const total = (data ?? []).reduce((s, r) => s + (Number(r.price) || 0), 0)
+    const { error: e3 } = await supabase.from('appointments').update({ total_price: total }).eq('id', apptId)
+    if (e3) throw new Error(e3.message)
+  },
+
   async setAppointmentStatus(id, status, extra = {}) {
     const patch = { status, ...extra }
     if (status === 'cancelled') patch.cancelled_at = new Date().toISOString()
