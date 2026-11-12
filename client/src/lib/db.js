@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js'
 import { torontoToday } from '../utils/calculations.js'
-import { addDays } from '../utils/schedule.mjs'
+import { addDays, salonToUtc } from '../utils/schedule.mjs'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
 // Supabase returns snake_case. Pages use camelCase for nested objects.
@@ -392,6 +392,21 @@ export const db = {
 
   // ── Booking: shifts & time off ─────────────────────────────────────────────
   /** Everything needed to resolve shifts for dates in [from, to]. */
+  /** Everything the fair-share tech suggestion needs for one date (see utils/dayLoad.mjs). */
+  async getDayLoad(date) {
+    const fromIso = salonToUtc(date, 0).toISOString()
+    const toIso = salonToUtc(addDays(date, 1), 0).toISOString()
+    const [shiftData, items, blocks, slips] = await Promise.all([
+      db.getShiftData(date, date),
+      supabase.from('appointment_items').select('appointment_id, tech_id, start_at, end_at, price, appointment:appointments(status)')
+        .eq('active', true).lt('start_at', toIso).gt('end_at', fromIso),
+      supabase.from('blocked_times').select('tech_id, start_at, end_at').lt('start_at', toIso).gt('end_at', fromIso),
+      supabase.from('slips').select('date, is_voided, line_items:slip_line_items(tech_id, commission_amount)').eq('date', date),
+    ])
+    for (const r of [items, blocks, slips]) if (r.error) throw new Error(r.error.message)
+    return { shiftData, items: items.data ?? [], blocks: blocks.data ?? [], slips: slips.data ?? [] }
+  },
+
   async getShiftData(from, to) {
     const [patterns, overrides, timeOff] = await Promise.all([
       supabase.from('tech_shift_patterns').select('*').order('start_date'),

@@ -11,72 +11,105 @@
 //    when rescheduling so a staggered booking keeps its shape.
 //  • A service must fit entirely inside one of the tech's shifts that day,
 //    and not overlap any booking or blocked time.
-//  • "Any available" picks a qualified free tech — preferring the tech already
-//    doing that guest's previous service, then the least busy tech that day.
+//  • Cleanup: a tech gets `cleanup` minutes between two different clients
+//    (not between services for the same person, and not around blocked time).
+//  • "Any available" (fair share): keeps the tech already doing that guest's
+//    previous service, otherwise picks the qualified free tech with the LEAST
+//    COMMISSION that day (earned on slips + expected from bookings), then the
+//    least booked time.
+//  • Start times offered: the regular interval grid, plus the moment each
+//    tech becomes free after a booking + cleanup (e.g. 11:05), so the cleanup
+//    doesn't waste a whole interval.
 // ─────────────────────────────────────────────────────────────────────────────
 import { shiftsForDate, toMinutes } from './schedule.mjs'
 
-function overlaps(a, b) {
-  return a.start < b.end && b.start < a.end
-}
-
 /**
  * @param {object} day
- *   techs:      [{ id }] techs that can be booked online
+ *   techs:      [{ id, commission_pct }] techs that can be booked online
  *   qualified:  Set of `${techId}:${serviceId}`
  *   shiftData:  { patterns, overrides, timeOff }
- *   busy:       Map techId → [{ start, end }] minutes already taken that date
+ *   busy:       Map techId → [{ start, end, kind: 'appt'|'block' }] minutes already taken
+ *   commission: Map techId → $ commission already earned/booked that date
+ *   cleanup:    minutes between clients
  *   date:       'YYYY-MM-DD'
  * @returns per-tech context for that date
  */
-export function buildDay({ techs, qualified, shiftData, busy, date }) {
+export function buildDay({ techs, qualified, shiftData, busy, commission = new Map(), cleanup = 0, date }) {
   const byTech = new Map()
   for (const t of techs) {
     const shifts = shiftsForDate(shiftData, t.id, date).shifts
       .map(s => ({ start: toMinutes(s.start), end: toMinutes(s.end) }))
     const taken = busy.get(t.id) ?? []
     const load = taken.reduce((s, b) => s + (b.end - b.start), 0)
-    byTech.set(t.id, { shifts, taken, load })
+    byTech.set(t.id, { shifts, taken, load, commission: commission.get(t.id) ?? 0, pct: Number(t.commission_pct) || 0 })
   }
-  return { date, techs, qualified, byTech }
+  return { date, techs, qualified, byTech, cleanup: Math.max(0, cleanup) }
 }
 
+/** Two intervals clash if they overlap or sit closer together than `gap` minutes. */
+function clash(a, b, gap) {
+  return a.start < b.end + gap && b.start < a.end + gap
+}
+
+/** iv: { start, end, gi }. tentative: services already placed for this booking. */
 function techFree(day, techId, iv, tentative) {
   const ctx = day.byTech.get(techId)
   if (!ctx) return false
   if (!ctx.shifts.some(s => iv.start >= s.start && iv.end <= s.end)) return false
-  if (ctx.taken.some(b => overlaps(b, iv))) return false
-  if (tentative.some(x => x.techId === techId && overlaps(x, iv))) return false
+  if (ctx.taken.some(b => clash(b, iv, b.kind === 'appt' ? day.cleanup : 0))) return false
+  if (tentative.some(x => x.techId === techId && clash(x, iv, x.gi === iv.gi ? 0 : day.cleanup))) return false
   return true
 }
 
 /**
- * Lay out every service for a given start time.
- * guests: [{ lines: [{ serviceId, duration, techId|null }] }]
+ * Qualified techs for a line: the requested tech; or for "any" — the tech who did
+ * this guest's previous service first, then least commission today (counting what
+ * this booking already gives them), then least booked time.
  */
+function candidatesFor(day, line, prev, tentative) {
+  if (line.techId) return day.qualified.has(`${line.techId}:${line.serviceId}`) ? [line.techId] : []
+  const score = id => {
+    const ctx = day.byTech.get(id)
+    const extra = tentative.reduce((s, x) => s + (x.techId === id ? x.commission : 0), 0)
+    return (ctx?.commission ?? 0) + extra
+  }
+  return day.techs.map(t => t.id)
+    .filter(id => day.qualified.has(`${id}:${line.serviceId}`))
+    .sort((a, b) =>
+      (b === prev ? 1 : 0) - (a === prev ? 1 : 0) ||
+      score(a) - score(b) ||
+      (day.byTech.get(a)?.load ?? 0) - (day.byTech.get(b)?.load ?? 0))
+}
+
+function place(day, techId, l, iv) {
+  return { techId, start: iv.start, end: iv.end, gi: iv.gi, commission: (Number(l.price) || 0) * (day.byTech.get(techId)?.pct ?? 0) }
+}
+
+/**
+ * Staff fair-share suggestion for one service line: the qualified tech who is
+ * working, free for [start, end) (with cleanup) and has the least commission
+ * that day. `others`: lines already on the form [{ techId, start, end, gi, price }].
+ */
+export function suggestTech(day, { serviceId, price = 0, start, end, gi = 0 }, others = []) {
+  const tentative = others.filter(o => o.techId).map(o => place(day, o.techId, { price: o.price }, o))
+  const iv = { start, end, gi }
+  return candidatesFor(day, { serviceId, techId: null }, null, tentative).find(id => techFree(day, id, iv, tentative)) ?? null
+}
+
+const guestMinutes = g => g.lines.reduce((s, l) => s + l.duration, 0)
+
+/** Lay out every service for a given start time (guests start together, plus any fixed offset). */
 function layout(guests, start) {
   const slots = []
   guests.forEach((g, gi) => {
     let t = start + (g.offset ?? 0)
     g.lines.forEach((l, li) => {
-      slots.push({ gi, li, serviceId: l.serviceId, techId: l.techId ?? null, start: t, end: t + l.duration })
+      slots.push({ gi, li, line: l, start: t, end: t + l.duration })
       t += l.duration
     })
   })
   return slots
 }
-
-/** Qualified techs for a line, previous tech first, then the least busy. */
-function candidatesFor(day, line, prev) {
-  if (line.techId) return day.qualified.has(`${line.techId}:${line.serviceId}`) ? [line.techId] : []
-  return day.techs.map(t => t.id)
-    .filter(id => day.qualified.has(`${id}:${line.serviceId}`))
-    .sort((a, b) =>
-      (b === prev ? 1 : 0) - (a === prev ? 1 : 0) ||
-      (day.byTech.get(a)?.load ?? 0) - (day.byTech.get(b)?.load ?? 0))
-}
-
-const guestMinutes = g => g.lines.reduce((s, l) => s + l.duration, 0)
 
 /**
  * Try to assign a tech to every service starting at `start`.
@@ -88,8 +121,8 @@ const guestMinutes = g => g.lines.reduce((s, l) => s + l.duration, 0)
 export function assignAt(day, guests, start, opts = {}) {
   if (opts.maxStay && guests.length > 1) return assignTakingTurns(day, guests, start, opts)
   const slots = layout(guests, start)
-  // Specific techs first (no choice), then "any" ones.
-  const order = [...slots.keys()].sort((a, b) => (slots[a].techId ? 0 : 1) - (slots[b].techId ? 0 : 1))
+  // Specific techs first (no choice), then "any" ones in order.
+  const order = [...slots.keys()].sort((a, b) => (slots[a].line.techId ? 0 : 1) - (slots[b].line.techId ? 0 : 1))
   const chosen = new Array(slots.length)
   const tentative = []
 
@@ -97,22 +130,12 @@ export function assignAt(day, guests, start, opts = {}) {
     if (k === order.length) return true
     const idx = order[k]
     const s = slots[idx]
-    let candidates
-    if (s.techId) {
-      candidates = [s.techId]
-    } else {
-      const prev = s.li > 0 ? chosen[slots.findIndex(x => x.gi === s.gi && x.li === s.li - 1)] : null
-      candidates = day.techs.map(t => t.id)
-        .filter(id => day.qualified.has(`${id}:${s.serviceId}`))
-        .sort((a, b) =>
-          (b === prev ? 1 : 0) - (a === prev ? 1 : 0) ||
-          (day.byTech.get(a)?.load ?? 0) - (day.byTech.get(b)?.load ?? 0))
-    }
-    for (const techId of candidates) {
-      if (s.techId && !day.qualified.has(`${techId}:${s.serviceId}`)) continue
+    const prevIdx = s.li > 0 ? slots.findIndex(x => x.gi === s.gi && x.li === s.li - 1) : -1
+    const prev = prevIdx >= 0 ? chosen[prevIdx] : null
+    for (const techId of candidatesFor(day, s.line, prev, tentative)) {
       if (!techFree(day, techId, s, tentative)) continue
       chosen[idx] = techId
-      tentative.push({ techId, start: s.start, end: s.end })
+      tentative.push(place(day, techId, s.line, s))
       if (dfs(k + 1)) return true
       tentative.pop()
       chosen[idx] = undefined
@@ -121,7 +144,7 @@ export function assignAt(day, guests, start, opts = {}) {
   }
 
   if (!dfs(0)) return null
-  return slots.map((s, i) => ({ gi: s.gi, li: s.li, techId: chosen[i], start: s.start, end: s.end, requested: Boolean(s.techId) }))
+  return slots.map((s, i) => ({ gi: s.gi, li: s.li, techId: chosen[i], start: s.start, end: s.end, requested: Boolean(s.line.techId) }))
 }
 
 // Search budget per start time, so a busy day can't make the search slow.
@@ -138,7 +161,7 @@ function assignTakingTurns(day, guests, start, { maxStay, step = 15 }) {
   function guest(gi, someoneAtStart) {
     if (gi === guests.length) return true
     const last = gi === guests.length - 1
-    for (let off = 0; off + lengths[gi] <= limit; off += step) {
+    for (const off of offsets(gi)) {
       if (last && !someoneAtStart && off > 0) break
       if (line(gi, 0, start + off, null, someoneAtStart || off === 0)) return true
       if (budget <= 0) return false
@@ -146,15 +169,27 @@ function assignTakingTurns(day, guests, start, { maxStay, step = 15 }) {
     return false
   }
 
+  // Grid offsets, plus "right after an earlier guest finishes + cleanup" so
+  // turns line up tightly instead of waiting for the next grid step.
+  function offsets(gi) {
+    const set = new Set()
+    for (let off = 0; off + lengths[gi] <= limit; off += step) set.add(off)
+    for (const x of tentative) {
+      const off = x.end + day.cleanup - start
+      if (off > 0 && off + lengths[gi] <= limit) set.add(off)
+    }
+    return [...set].sort((a, b) => a - b)
+  }
+
   function line(gi, li, t, prev, someoneAtStart) {
     const g = guests[gi]
     if (li === g.lines.length) return guest(gi + 1, someoneAtStart)
     const l = g.lines[li]
-    const iv = { start: t, end: t + l.duration }
-    for (const techId of candidatesFor(day, l, prev)) {
+    const iv = { start: t, end: t + l.duration, gi }
+    for (const techId of candidatesFor(day, l, prev, tentative)) {
       if (--budget <= 0) return false
       if (!techFree(day, techId, iv, tentative)) continue
-      tentative.push({ techId, ...iv })
+      tentative.push(place(day, techId, l, iv))
       out.push({ gi, li, techId, start: iv.start, end: iv.end, requested: Boolean(l.techId) })
       if (line(gi, li + 1, iv.end, techId, someoneAtStart)) return true
       tentative.pop()
@@ -177,16 +212,20 @@ export function findStartTimes(day, guests, { interval = 15, earliest = 0, maxSt
     else day.techs.forEach(t => { if (day.qualified.has(`${t.id}:${l.serviceId}`)) relevant.add(t.id) })
   }
   let lo = Infinity, hi = -Infinity
+  const extra = new Set()
   for (const id of relevant) {
-    for (const s of day.byTech.get(id)?.shifts ?? []) { lo = Math.min(lo, s.start); hi = Math.max(hi, s.end) }
+    const ctx = day.byTech.get(id)
+    for (const s of ctx?.shifts ?? []) { lo = Math.min(lo, s.start); hi = Math.max(hi, s.end); extra.add(s.start) }
+    // The moment this tech is free again after each booking (plus cleanup) or block
+    for (const b of ctx?.taken ?? []) extra.add(b.end + (b.kind === 'appt' ? day.cleanup : 0))
   }
   if (lo === Infinity) return []
 
   const longest = Math.max(...guests.map(g => (g.offset ?? 0) + guestMinutes(g)))
-  const first = Math.ceil(Math.max(lo, earliest) / interval) * interval
-  const out = []
-  for (let start = first; start + longest <= hi; start += interval) {
-    if (assignAt(day, guests, start, { maxStay, step: interval })) out.push(start)
-  }
-  return out
+  const candidates = new Set()
+  for (let t = Math.ceil(Math.max(lo, earliest) / interval) * interval; t + longest <= hi; t += interval) candidates.add(t)
+  for (const t of extra) if (t >= earliest && t >= lo && t + longest <= hi) candidates.add(t)
+
+  return [...candidates].sort((a, b) => a - b)
+    .filter(start => assignAt(day, guests, start, { maxStay, step: interval }))
 }

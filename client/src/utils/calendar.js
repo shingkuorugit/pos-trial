@@ -115,3 +115,6 @@ export function assignApptColors(appointments) {
   }
   return out
 }
+
+/** Diagonal hatch used for the cleanup strip after appointments. */
+export const CLEANUP_HATCH = 'repeating-linear-gradient(135deg, rgba(100,116,139,0.35) 0 2px, transparent 2px 5px)'

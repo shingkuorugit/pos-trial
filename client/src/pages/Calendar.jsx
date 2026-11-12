@@ -9,7 +9,7 @@ import {
   addDays, mondayOf, weekDates, formatDateLabel, shiftsForDate, toMinutes, formatShifts,
   salonToUtc, utcToSalon, salonNowMinutes, techColor, formatMinutes,
 } from '../utils/schedule.mjs'
-import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged, assignApptColors } from '../utils/calendar.js'
+import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged, assignApptColors, CLEANUP_HATCH } from '../utils/calendar.js'
 import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
 import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
@@ -42,6 +42,7 @@ export default function Calendar() {
   const [services, setServices] = useState([])
   const [techServices, setTechServices] = useState([])
   const [maxGroupSize, setMaxGroupSize] = useState(4)
+  const [cleanup, setCleanup] = useState(5)
   // Range data
   const [shiftData, setShiftData] = useState({ patterns: [], overrides: [], timeOff: [] })
   const [cal, setCal] = useState({ appointments: [], blocks: [] })
@@ -76,6 +77,7 @@ export default function Calendar() {
         setServices(svcs.filter(s => s.is_active))
         setTechServices(tsv)
         setMaxGroupSize(Number(settings.booking_max_group_size) || 4)
+        setCleanup(settings.booking_cleanup_min != null && !isNaN(Number(settings.booking_cleanup_min)) ? Number(settings.booking_cleanup_min) : 5)
       })
       .catch(err => setError(err.message))
   }, [])
@@ -165,12 +167,15 @@ export default function Calendar() {
         const e = utcToSalon(it.end_at)
         const colKey = colKeyFor(it.tech_id, s.date)
         if (!colKey) continue
+        // Cleanup after this service — unless the same person carries straight on with the same tech
+        const continues = appt.items.some(o => o !== it && o.tech_id === it.tech_id && o.guest_index === it.guest_index && Date.parse(o.start_at) === Date.parse(it.end_at))
         out.push({
           key: `i:${it.id}`, kind: 'appt', colKey, appt, item: it,
           start: s.minutes, end: e.date === s.date ? e.minutes : 1440,
           label: guestLabel(appt, it), sublabel: it.service_name,
           draggable: canDragItem(appt, it),
           color: apptColors.get(appt.id),
+          cleanupAfter: continues || appt.status === 'no_show' ? 0 : cleanup,
         })
       }
     }
@@ -187,7 +192,7 @@ export default function Calendar() {
       })
     }
     return out
-  }, [cal, view, weekTech, rangeDates, date, canDragItem, isManager, myTechId, t, apptColors])
+  }, [cal, view, weekTech, rangeDates, date, canDragItem, isManager, myTechId, t, apptColors, cleanup])
 
   // Visible hours: 9am–8pm, stretched to fit shifts and bookings
   const { startMin, endMin } = useMemo(() => {
@@ -364,7 +369,7 @@ export default function Calendar() {
         </button>
       </div>
 
-      <StatusLegend t={t} />
+      <StatusLegend t={t} cleanup={cleanup} />
 
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-3 py-2 mb-3 flex justify-between">
@@ -449,6 +454,7 @@ export default function Calendar() {
                 isManager={isManager}
                 myTechId={myTechId}
                 maxGroupSize={maxGroupSize}
+                cleanup={cleanup}
                 withOverlapConfirm={withOverlapConfirm}
                 onCancel={() => setPanel(panel.mode === 'edit' ? { mode: 'view', apptId: panel.apptId } : null)}
                 onSaved={id => {
@@ -489,7 +495,7 @@ export default function Calendar() {
 }
 
 /** Left-strip colours = status. Background colours just group one booking. */
-function StatusLegend({ t }) {
+function StatusLegend({ t, cleanup }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-3 text-xs text-gray-600">
       {['pending', 'booked', 'arrived', 'started', 'completed', 'no_show'].map(s => (
@@ -498,6 +504,12 @@ function StatusLegend({ t }) {
           {t[`cal_status_${s}`]}
         </span>
       ))}
+      {cleanup > 0 && (
+        <span className="flex items-center gap-1.5">
+          <span className="w-4 h-2.5 rounded-sm border border-gray-300" style={{ backgroundImage: CLEANUP_HATCH }} />
+          {t.cal_cleanup.replace('{n}', cleanup)}
+        </span>
+      )}
     </div>
   )
 }

@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2, X, UserPlus } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Plus, Trash2, X, UserPlus, Scale, Check } from 'lucide-react'
 import { db } from '../../lib/db.js'
 import { fmt, formatPhone } from '../../utils/calculations.js'
 import { formatMinutes, formatDuration, salonToUtc, utcToSalon } from '../../utils/schedule.mjs'
+import { buildDay, suggestTech } from '../../utils/availability.mjs'
+import { summarizeDays } from '../../utils/dayLoad.mjs'
 import SearchableSelect from '../SearchableSelect.jsx'
 
 const INPUT = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -44,7 +46,7 @@ function fromAppointment(appt) {
 }
 
 export default function AppointmentForm({
-  t, appt, defaults, techs, services, techServices, isManager, myTechId, maxGroupSize,
+  t, appt, defaults, techs, services, techServices, isManager, myTechId, maxGroupSize, cleanup = 5,
   withOverlapConfirm, onSaved, onCancel,
 }) {
   const isEdit = Boolean(appt)
@@ -70,6 +72,15 @@ export default function AppointmentForm({
 
   useEffect(() => { db.getClients().then(setAllClients) }, [])
 
+  // Fair-share data for the chosen date (owner/manager only — techs pick themselves)
+  const [dayLoad, setDayLoad] = useState(null)
+  useEffect(() => {
+    if (!isManager || !date) return
+    let cancelled = false
+    db.getDayLoad(date).then(d => { if (!cancelled) setDayLoad({ date, ...d }) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [date, isManager])
+
   const clientResults = useMemo(() => {
     const q = clientSearch.trim().toLowerCase()
     if (!q) return []
@@ -79,10 +90,31 @@ export default function AppointmentForm({
     ).slice(0, 8)
   }, [clientSearch, allClients])
 
-  const qualified = useMemo(() => {
-    const set = new Set(techServices.map(r => `${r.tech_id}:${r.service_id}`))
-    return (techId, serviceId) => !serviceId || set.has(`${techId}:${serviceId}`)
-  }, [techServices])
+  const qualifiedSet = useMemo(() => new Set(techServices.map(r => `${r.tech_id}:${r.service_id}`)), [techServices])
+  const qualified = useCallback((techId, serviceId) => !serviceId || qualifiedSet.has(`${techId}:${serviceId}`), [qualifiedSet])
+
+  const fairDay = useMemo(() => {
+    if (!dayLoad || dayLoad.date !== date) return null
+    const pct = new Map(techs.map(x => [x.id, x.commission_pct]))
+    const { busyByDate, commissionByDate } = summarizeDays({
+      items: dayLoad.items, blocks: dayLoad.blocks, slips: dayLoad.slips,
+      pctFor: id => pct.get(id), excludeApptId: appt?.id ?? null,
+    })
+    return buildDay({
+      techs, qualified: qualifiedSet, shiftData: dayLoad.shiftData, date, cleanup,
+      busy: busyByDate.get(date) ?? new Map(), commission: commissionByDate.get(date) ?? new Map(),
+    })
+  }, [dayLoad, date, techs, qualifiedSet, appt, cleanup])
+
+  /** Lowest-commission qualified tech who is free for this line (null = nobody free). */
+  function fairPickFor(gi, line) {
+    const others = guests.flatMap((g, i) => g.lines
+      .filter(x => x.key !== line.key && x.techId)
+      .map(x => ({ techId: x.techId, start: x.startMin, end: x.startMin + x.duration, gi: i, price: Number(x.price) || 0 })))
+    return suggestTech(fairDay, {
+      serviceId: line.serviceId, price: Number(line.price) || 0, start: line.startMin, end: line.startMin + line.duration, gi,
+    }, others)
+  }
 
   const techOptionsFor = serviceId => {
     const list = isManager ? techs : techs.filter(x => x.id === myTechId)
@@ -341,6 +373,8 @@ export default function AppointmentForm({
                       </label>
                     </div>
                     {warn && <p className="text-xs text-amber-700">{techs.find(x => x.id === l.techId)?.name} {t.cal_notTrained}</p>}
+                    {fairDay && l.serviceId && <FairPick t={t} pick={fairPickFor(gi, l)} current={l.techId} techs={techs}
+                      onUse={id => updateLine(g.key, l.key, { techId: id })} />}
                   </div>
                 )
               })}
@@ -378,5 +412,17 @@ export default function AppointmentForm({
       </div>
       {error && <p className="text-sm text-red-600 px-5 pb-3 -mt-1">{error}</p>}
     </form>
+  )
+}
+
+function FairPick({ t, pick, current, techs, onUse }) {
+  if (!pick) return <p className="flex items-center gap-1.5 text-xs text-gray-400"><Scale size={12} /> {t.cal_noFreeTech}</p>
+  if (pick === current) return <p className="flex items-center gap-1.5 text-xs text-green-700"><Check size={12} /> {t.cal_fairPickOk}</p>
+  return (
+    <p className="flex items-center gap-1.5 text-xs text-gray-600 flex-wrap">
+      <Scale size={12} className="text-pink-600" /> {t.cal_fairPick}
+      <strong className="text-gray-900">{techs.find(x => x.id === pick)?.name}</strong>
+      <button type="button" onClick={() => onUse(pick)} className="text-pink-600 font-semibold hover:underline">{t.cal_useTech}</button>
+    </p>
   )
 }

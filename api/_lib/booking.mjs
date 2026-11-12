@@ -12,6 +12,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { addDays, salonToUtc, utcToSalon, techColor } from '../../client/src/utils/schedule.mjs'
 import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
+import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
 import { parseCategoryOrder, sortServices } from '../../client/src/utils/serviceOrder.mjs'
 
 const MAX_LINES_PER_GUEST = 8
@@ -88,6 +89,7 @@ async function loadSettings(admin) {
     cutoffHours: Math.max(0, num(s.booking_cancel_cutoff_hours, 24)),
     threshold: Math.max(0, num(s.booking_approval_threshold, 0)),
     maxGroup: Math.min(10, Math.max(1, num(s.booking_max_group_size, 4))),
+    cleanup: Math.min(60, Math.max(0, num(s.booking_cleanup_min, 5))),
     categoryOrder: parseCategoryOrder(s.booking_category_order),
   }
 }
@@ -95,7 +97,7 @@ async function loadSettings(admin) {
 async function loadCatalog(admin) {
   const [svc, techs, ts] = await Promise.all([
     admin.from('service_catalog').select('*'),
-    admin.from('nail_techs').select('id, name, bio, calendar_color, is_active, bookable_online, sort_order'),
+    admin.from('nail_techs').select('id, name, bio, calendar_color, is_active, bookable_online, sort_order, commission_pct'),
     admin.from('tech_services').select('tech_id, service_id'),
   ])
   const bookableTechs = check(techs, 'techs')
@@ -112,41 +114,34 @@ async function loadCatalog(admin) {
   return { services, serviceMap, techs: bookableTechs, techMap, qualified }
 }
 
-/** Shifts + busy minutes per date per tech, for [from, to]. */
-async function loadRange(admin, from, to, excludeApptId = null) {
+/**
+ * Shifts, busy minutes and commission per date per tech, for [from, to].
+ * Commission (for "any professional" fair share) = commission on that day's
+ * slips + expected commission (price × tech %) on bookings not checked out yet.
+ */
+async function loadRange(admin, catalog, from, to, excludeApptId = null) {
   const fromIso = salonToUtc(from, 0).toISOString()
   const toIso = salonToUtc(addDays(to, 1), 0).toISOString()
-  const [patterns, overrides, timeOff, items, blocks] = await Promise.all([
+  const [patterns, overrides, timeOff, items, blocks, slips] = await Promise.all([
     admin.from('tech_shift_patterns').select('*'),
     admin.from('tech_shift_overrides').select('*').gte('date', from).lte('date', to),
     admin.from('time_off').select('*').lte('start_date', to).gte('end_date', from),
-    admin.from('appointment_items').select('appointment_id, tech_id, start_at, end_at')
+    admin.from('appointment_items').select('appointment_id, tech_id, start_at, end_at, price, appointment:appointments(status)')
       .eq('active', true).lt('start_at', toIso).gt('end_at', fromIso),
     admin.from('blocked_times').select('tech_id, start_at, end_at').lt('start_at', toIso).gt('end_at', fromIso),
+    admin.from('slips').select('date, is_voided, line_items:slip_line_items(tech_id, commission_amount)')
+      .gte('date', from).lte('date', to),
   ])
   const shiftData = {
     patterns: check(patterns, 'patterns'),
     overrides: check(overrides, 'overrides'),
     timeOff: check(timeOff, 'time off'),
   }
-  const busyByDate = new Map()
-  const add = (techId, startAt, endAt) => {
-    const s = utcToSalon(startAt)
-    const e = utcToSalon(endAt)
-    // Split anything crossing midnight into per-day pieces
-    for (let d = s.date; d <= e.date; d = addDays(d, 1)) {
-      const start = d === s.date ? s.minutes : 0
-      const end = d === e.date ? e.minutes : 1440
-      if (end <= start) continue
-      if (!busyByDate.has(d)) busyByDate.set(d, new Map())
-      const m = busyByDate.get(d)
-      if (!m.has(techId)) m.set(techId, [])
-      m.get(techId).push({ start, end })
-    }
-  }
-  check(items, 'items').filter(i => i.appointment_id !== excludeApptId).forEach(i => add(i.tech_id, i.start_at, i.end_at))
-  check(blocks, 'blocks').forEach(b => add(b.tech_id, b.start_at, b.end_at))
-  return { shiftData, busyByDate }
+  const { busyByDate, commissionByDate } = summarizeDays({
+    items: check(items, 'items'), blocks: check(blocks, 'blocks'), slips: check(slips, 'slips'),
+    pctFor: id => catalog.techMap.get(id)?.commission_pct, excludeApptId,
+  })
+  return { shiftData, busyByDate, commissionByDate }
 }
 
 // ── Booking window (min notice / max advance) ───────────────────────────────
@@ -162,19 +157,21 @@ function earliestMinFor(date, w) {
   return date === w.earliestDate ? w.earliestMin : 0
 }
 
-function dayFor(catalog, range, date) {
+function dayFor(catalog, range, date, settings) {
   return buildDay({
     techs: catalog.techs, qualified: catalog.qualified, shiftData: range.shiftData,
-    busy: range.busyByDate.get(date) ?? new Map(), date,
+    busy: range.busyByDate.get(date) ?? new Map(),
+    commission: range.commissionByDate.get(date) ?? new Map(),
+    cleanup: settings.cleanup, date,
   })
 }
 
 async function computeSlots(admin, catalog, settings, guests, from, to, w, excludeApptId, maxStay = 0) {
-  const range = await loadRange(admin, from, to, excludeApptId)
+  const range = await loadRange(admin, catalog, from, to, excludeApptId)
   const slots = {}
   for (const d of dateRange(from, to)) {
     const earliest = earliestMinFor(d, w)
-    slots[d] = earliest == null ? [] : findStartTimes(dayFor(catalog, range, d), guests, { interval: settings.interval, earliest, maxStay })
+    slots[d] = earliest == null ? [] : findStartTimes(dayFor(catalog, range, d, settings), guests, { interval: settings.interval, earliest, maxStay })
   }
   return slots
 }
@@ -355,8 +352,8 @@ async function planAt(admin, catalog, settings, guests, date, start, excludeAppt
   if (earliest == null || !Number.isInteger(start) || start < earliest || start < 0 || start >= 1440) {
     throw new PublicError(409, 'That time is no longer available. Please pick another time.', 'TAKEN')
   }
-  const range = await loadRange(admin, date, date, excludeApptId)
-  const assignment = assignAt(dayFor(catalog, range, date), guests, start, { maxStay, step: settings.interval })
+  const range = await loadRange(admin, catalog, date, date, excludeApptId)
+  const assignment = assignAt(dayFor(catalog, range, date, settings), guests, start, { maxStay, step: settings.interval })
   if (!assignment) throw new PublicError(409, 'Sorry, that time was just taken. Please pick another time.', 'TAKEN')
   return assignment
 }

@@ -12,6 +12,7 @@ import {
 const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
 const INTERVALS   = [5, 10, 15, 20, 30, 60]
+const CLEANUPS    = [0, 5, 10, 15, 20, 30]
 const NOTICE      = [[0, 'No minimum'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [180, '3 hours'],
                      [360, '6 hours'], [720, '12 hours'], [1440, '1 day'], [2880, '2 days']]
 const ADVANCE     = [[7, '1 week'], [14, '2 weeks'], [30, '1 month'], [60, '2 months'], [90, '3 months'],
@@ -21,6 +22,7 @@ const DURATIONS   = Array.from({ length: 60 }, (_, i) => (i + 1) * 5) // 5min â€
 const DEFAULTS = {
   booking_enabled: false,
   booking_slot_interval_min: 15,
+  booking_cleanup_min: 5,
   booking_min_notice_min: 120,
   booking_max_advance_days: 60,
   booking_cancel_cutoff_hours: 24,
@@ -251,6 +253,11 @@ export default function AppointmentSettings() {
             <Row label="Time slot interval" hint="How far apart the start times offered to customers are">
               <select value={rules.booking_slot_interval_min} onChange={e => setRule('booking_slot_interval_min', +e.target.value)} className={INPUT}>
                 {INTERVALS.map(m => <option key={m} value={m}>Every {m} minutes</option>)}
+              </select>
+            </Row>
+            <Row label="Cleanup time between clients" hint="Gap kept free after each online booking before the same tech's next client. Not added between services for the same person.">
+              <select value={rules.booking_cleanup_min} onChange={e => setRule('booking_cleanup_min', +e.target.value)} className={INPUT}>
+                {CLEANUPS.map(m => <option key={m} value={m}>{m === 0 ? 'None' : `${m} minutes`}</option>)}
               </select>
             </Row>
             <Row label="Minimum notice" hint="Customers can't book closer to the start time than this">

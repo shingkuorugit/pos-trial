@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Globe, Heart, Clock, Ban } from 'lucide-react'
 import { formatMinutes, salonNowMinutes } from '../../utils/schedule.mjs'
-import { STATUS_STYLE, BLOCK_STYLE, layoutLanes } from '../../utils/calendar.js'
+import { STATUS_STYLE, BLOCK_STYLE, CLEANUP_HATCH, layoutLanes } from '../../utils/calendar.js'
 
 const HOUR_PX = 72
 const PX_PER_MIN = HOUR_PX / 60
@@ -203,6 +203,21 @@ export default function CalendarGrid({
                   {ci === 0 && <div className="absolute -left-1 -top-[3px] w-2 h-2 rounded-full bg-red-500" />}
                 </div>
               )}
+
+              {/* Cleanup strips (drawn under the appointments) */}
+              {colEvents.filter(ev => ev.cleanupAfter > 0 && ev.end < endMin).map(ev => {
+                const { lane, lanes: n } = lanes.get(ev.key) ?? { lane: 0, lanes: 1 }
+                return (
+                  <div key={`c:${ev.key}`} className="absolute rounded-b-md pointer-events-none"
+                    title={`Cleanup ${ev.cleanupAfter} min`}
+                    style={{
+                      top: (ev.end - startMin) * PX_PER_MIN - 2,
+                      height: Math.min(ev.cleanupAfter, endMin - ev.end) * PX_PER_MIN + 2,
+                      left: `calc(${(lane * 100) / n}% + 2px)`, width: `calc(${100 / n}% - 4px)`,
+                      backgroundImage: CLEANUP_HATCH, backgroundColor: 'rgba(241,245,249,0.9)',
+                    }} />
+                )
+              })}
 
               {colEvents.map(ev => {
                 const { lane, lanes: n } = lanes.get(ev.key) ?? { lane: 0, lanes: 1 }
