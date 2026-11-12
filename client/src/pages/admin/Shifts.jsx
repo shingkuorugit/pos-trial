@@ -9,9 +9,12 @@ import {
 import ShiftEditor from '../../components/booking/ShiftEditor.jsx'
 import EditDayModal from '../../components/booking/EditDayModal.jsx'
 import { bookingsByTechDay } from '../../utils/calendar.js'
+import { useAuth } from '../../context/AuthContext'
 import { ChevronLeft, ChevronRight, X, Repeat, Copy, AlertTriangle } from 'lucide-react'
 
 export default function Shifts() {
+  const { role } = useAuth()
+  const isOwner = role === 'owner'
   const today = torontoToday()
   const [monday, setMonday] = useState(() => mondayOf(today))
   const [techs, setTechs] = useState([])
@@ -47,9 +50,11 @@ export default function Shifts() {
 
   return (
     <div>
-      <Link to="/admin/settings" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 mb-3">
-        <ChevronLeft size={16} /> Admin
-      </Link>
+      {isOwner && (
+        <Link to="/admin/settings" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 mb-3">
+          <ChevronLeft size={16} /> Admin
+        </Link>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Scheduled shifts</h1>
@@ -115,7 +120,8 @@ export default function Shifts() {
                 return (
                   <tr key={tech.id} className="border-b border-gray-100 last:border-0">
                     <td className="px-3 py-2 align-top">
-                      <Link to={`/admin/techs/${tech.id}`} className="flex items-center gap-2 group">
+                      <Link to={isOwner ? `/admin/techs/${tech.id}` : '#'} onClick={e => { if (!isOwner) e.preventDefault() }}
+                        className={`flex items-center gap-2 group ${isOwner ? '' : 'cursor-default'}`}>
                         <span className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-gray-800 shrink-0"
                           style={{ background: techColor(tech) }}>
                           {tech.name.slice(0, 1).toUpperCase()}
@@ -176,6 +182,7 @@ export default function Shifts() {
           techs={techs}
           patterns={data.patterns}
           today={today}
+          isOwner={isOwner}
           onClose={() => setRegularFor(null)}
           onSaved={async () => { setRegularFor(null); await load() }}
         />
@@ -187,7 +194,7 @@ export default function Shifts() {
           date={editing.date}
           data={data}
           bookings={bookings.get(`${editing.tech.id}|${editing.date}`) ?? []}
-          isAdmin
+          isAdmin={isOwner}
           onClose={() => setEditing(null)}
           onSaved={async () => { setEditing(null); await load() }}
         />
@@ -208,7 +215,7 @@ function weekFromPattern(pattern) {
  * Regular weekly hours for one tech (e.g. Mon 8am–7pm, Wed off …). Repeats every
  * week from today; single-day changes made on the grid still win over it.
  */
-function RegularHoursModal({ tech, techs, patterns, today, onClose, onSaved }) {
+function RegularHoursModal({ tech, techs, patterns, today, isOwner, onClose, onSaved }) {
   const current = patternForDate(patterns, tech.id, today) ?? patterns.filter(p => p.tech_id === tech.id && p.start_date > today)[0] ?? null
   const rotating = (current?.repeat_weeks ?? 1) > 1
   const [week, setWeek] = useState(() => weekFromPattern(current))
@@ -261,7 +268,9 @@ function RegularHoursModal({ tech, techs, patterns, today, onClose, onSaved }) {
           {rotating && (
             <p className="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-3">
               {tech.name} has a schedule that rotates every {current.repeat_weeks} weeks. Saving here replaces it with the same hours every week.
-              To keep a rotating schedule, edit it on their <Link to={`/admin/techs/${tech.id}`} className="underline">profile</Link>.
+              To keep a rotating schedule, {isOwner
+                ? <>edit it on their <Link to={`/admin/techs/${tech.id}`} className="underline">profile</Link>.</>
+                : 'ask the owner to edit it on their profile.'}
             </p>
           )}
           {others.length > 0 && (

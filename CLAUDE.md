@@ -447,7 +447,7 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 
 ## Schedules
 
-- Owner: Admin → Shifts (`pages/admin/Shifts.jsx`) — "Regular hours" per tech (1-week pattern, repeats automatically; rotating patterns on the tech profile) + click a date for a one-day change. Shared day editor: `components/booking/EditDayModal.jsx` (warns about bookings outside the new hours).
+- Owner (Admin → Shifts, `/admin/shifts`) and front desk — receptionist/manager — ("Staff hours", `/staff-hours`, same page without the admin lock; tech-profile/time-off links owner-only): `pages/admin/Shifts.jsx` — "Regular hours" per tech (1-week pattern, repeats automatically; rotating patterns on the tech profile) + click a date for a one-day change. Shared day editor: `components/booking/EditDayModal.jsx` (warns about bookings outside the new hours).
 - Techs: "My schedule" (`/my-schedule`, `pages/MySchedule.jsx`) — see their week + regular hours, change their own upcoming days only (not regular hours, not time off).
 
 - **No payment processing** — app records how payment was made, does not process cards

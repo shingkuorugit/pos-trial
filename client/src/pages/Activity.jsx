@@ -96,7 +96,7 @@ export default function Activity() {
   }
 
   function openLink(r) {
-    if (r.entity === 'shift') return '/admin/shifts'
+    if (r.entity === 'shift') return '/staff-hours'
     if (r.entity === 'user') return '/staff-settings'
     if (r.entity === 'slip') return r.action === 'deleted' ? null : `/slips/${r.entity_id}`
     if (r.action === 'deleted') return null

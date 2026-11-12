@@ -5,9 +5,10 @@ import { supabase } from '../lib/supabase.js'
 import { db } from '../lib/db.js'
 import {
   ClipboardList, Plus, BarChart2, Users, Settings,
-  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift, Lock, CalendarDays, ShieldCheck, CalendarClock
+  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift, Lock, CalendarDays, ShieldCheck, CalendarClock, Clock3
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { isFrontDesk } from '../utils/roles.js'
 
 const INACTIVITY_MS = 60 * 60 * 1000 // 1 hour
 
@@ -127,6 +128,7 @@ export default function Layout({ children }) {
   const navItems = [
     { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: bookingAlerts },
     ...(techId && !isOwner ? [{ to: '/my-schedule', label: t.ms_nav, icon: CalendarClock }] : []),
+    ...(isFrontDesk(role) ? [{ to: '/staff-hours', label: t.nav_staffHours, icon: Clock3 }] : []),
     { to: '/slips/new', label: t.nav_newEntry, icon: Plus },
     { to: '/slips', label: t.nav_transactions, icon: ClipboardList },
     { to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen },

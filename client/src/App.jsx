@@ -61,6 +61,10 @@ function AppRoutes() {
                 />
                 <Route path="/my-schedule" element={<MySchedule />} />
                 <Route
+                  path="/staff-hours"
+                  element={<ProtectedRoute requiredRole="receptionist"><Shifts /></ProtectedRoute>}
+                />
+                <Route
                   path="/activity"
                   element={<ProtectedRoute requiredRole="owner"><Activity /></ProtectedRoute>}
                 />

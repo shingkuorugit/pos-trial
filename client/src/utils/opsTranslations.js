@@ -83,6 +83,7 @@ export const opsEn = {
 
   // My schedule (techs) + day editor
   ms_nav:         'My schedule',
+  nav_staffHours: 'Staff hours',
   ms_sub:         'The owner sets your regular hours. Tap a day to change just that day. The owner can see every change.',
   ms_regular:     'Regular hours',
   ms_notSet:      'Not set yet. Ask the owner.',
@@ -188,6 +189,7 @@ export const opsVi = {
   act_loginRemoved: 'xóa tài khoản của',
 
   ms_nav:         'Lịch làm của tôi',
+  nav_staffHours: 'Giờ làm nhân viên',
   ms_sub:         'Chủ tiệm đặt giờ làm cố định. Bấm vào một ngày để đổi riêng ngày đó. Chủ tiệm xem được mọi thay đổi.',
   ms_regular:     'Giờ làm cố định',
   ms_notSet:      'Chưa có. Hãy hỏi chủ tiệm.',
