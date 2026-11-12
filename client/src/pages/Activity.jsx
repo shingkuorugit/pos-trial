@@ -5,6 +5,7 @@ import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { addDays, salonToUtc, utcToSalon, formatMinutes, formatDateLabel } from '../utils/schedule.mjs'
+import { ROLES } from '../utils/roles.js'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const money = v => (v == null || v === '' ? '—' : Number(v) > 0 ? fmt(Number(v)) : 'TBD')
@@ -63,6 +64,7 @@ export default function Activity() {
 
   const flaggedCount = all.filter(r => r.flagged).length
   const statusName = s => t[`cal_status_${s}`] ?? s
+  const roleName = v => ROLES.find(x => x.value === v)?.label ?? v ?? '—'
 
   function describe(r) {
     switch (r.action) {
@@ -75,12 +77,18 @@ export default function Activity() {
       case 'voided': return { what: t.act_voided, note: r.detail }
       case 'payment': return { what: t.act_payment, change: `${money(r.from_value)} → ${money(r.to_value)}` }
       case 'total': return { what: t.act_total, change: `${money(r.from_value)} → ${money(r.to_value)}` }
+      case 'role': return { what: t.act_role, change: `${roleName(r.from_value)} → ${roleName(r.to_value)}` }
+      case 'tech_link': return { what: t.act_techLink }
+      case 'login_created': return { what: t.act_loginCreated, change: roleName(r.to_value), note: r.detail }
+      case 'login_removed': return { what: t.act_loginRemoved }
+      case 'shift_changed': return { what: t.act_shift, change: `${r.detail}: ${r.from_value} → ${r.to_value}` }
+      case 'shift_reset': return { what: t.act_shiftReset, change: `${r.detail}: ${r.from_value} → ${r.to_value}` }
       default: return { what: r.action }
     }
   }
 
   function refLabel(r) {
-    if (!r.ref_time) return null
+    if (!r.ref_time || r.entity === 'shift' || r.entity === 'user') return null
     const s = utcToSalon(r.ref_time)
     return r.entity === 'slip'
       ? t.act_slipOf.replace('{d}', formatDateLabel(s.date, { month: 'short', day: 'numeric' }))
@@ -88,6 +96,8 @@ export default function Activity() {
   }
 
   function openLink(r) {
+    if (r.entity === 'shift') return '/admin/shifts'
+    if (r.entity === 'user') return '/staff-settings'
     if (r.entity === 'slip') return r.action === 'deleted' ? null : `/slips/${r.entity_id}`
     if (r.action === 'deleted') return null
     const d = r.ref_time ? utcToSalon(r.ref_time).date : utcToSalon(r.at).date

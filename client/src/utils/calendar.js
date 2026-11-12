@@ -1,4 +1,4 @@
-import { formatMinutes } from './schedule.mjs'
+import { formatMinutes, utcToSalon } from './schedule.mjs'
 // Calendar-specific helpers (pure).
 
 export const STATUS_ORDER = ['pending', 'booked', 'arrived', 'started', 'completed', 'no_show', 'cancelled']
@@ -137,3 +137,19 @@ export function assignApptColors(appointments) {
 
 /** Diagonal hatch used for the cleanup strip after appointments. */
 export const CLEANUP_HATCH = 'repeating-linear-gradient(135deg, rgba(100,116,139,0.35) 0 2px, transparent 2px 5px)'
+
+/** Bookings per tech per date from getCalendarData → Map `${techId}|${date}` → [{ start, end, label }]. */
+export function bookingsByTechDay(appointments) {
+  const m = new Map()
+  for (const a of appointments) {
+    if (['cancelled', 'no_show'].includes(a.status)) continue
+    for (const it of a.items) {
+      const s = utcToSalon(it.start_at)
+      const e = utcToSalon(it.end_at)
+      const k = `${it.tech_id}|${s.date}`
+      if (!m.has(k)) m.set(k, [])
+      m.get(k).push({ start: s.minutes, end: e.date === s.date ? e.minutes : 1440, label: `${a.customer_name} · ${it.service_name}` })
+    }
+  }
+  return m
+}

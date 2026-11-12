@@ -1,4 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react'
+import { useLanguage } from '../../context/LanguageContext'
 import { fromMinutes, formatTime, toMinutes, DEFAULT_SHIFT } from '../../utils/schedule.mjs'
 
 // 5:00am → 11:45pm in 15-minute steps
@@ -22,6 +23,7 @@ export function TimeSelect({ value, onChange, min, className = '' }) {
  * An empty list means "not working".
  */
 export default function ShiftEditor({ shifts, onChange, compact = false }) {
+  const { t } = useLanguage()
   function update(i, patch) {
     onChange(shifts.map((s, idx) => (idx === i ? { ...s, ...patch } : s)))
   }
@@ -41,7 +43,7 @@ export default function ShiftEditor({ shifts, onChange, compact = false }) {
   return (
     <div className="flex flex-col gap-2">
       {shifts.length === 0 && (
-        <p className="text-sm text-gray-400 italic">Not working</p>
+        <p className="text-sm text-gray-400 italic">{t.se_notWorking}</p>
       )}
       {shifts.map((s, i) => (
         <div key={i} className="flex items-center gap-2 flex-wrap">
@@ -67,7 +69,7 @@ export default function ShiftEditor({ shifts, onChange, compact = false }) {
         onClick={addShift}
         className={`flex items-center gap-1 text-sm font-medium text-pink-600 hover:text-pink-700 w-fit ${compact ? '' : 'mt-1'}`}
       >
-        <Plus size={14} /> {shifts.length === 0 ? 'Add shift' : 'Add another shift'}
+        <Plus size={14} /> {shifts.length === 0 ? t.se_add : t.se_addAnother}
       </button>
     </div>
   )

@@ -35,8 +35,11 @@ The app handles:
 | Role | Capabilities |
 |---|---|
 | **Owner** | Full access: all slips, all reports, payroll, admin backend, daily close, export |
-| **Manager** | All slip entry, daily close, reports — cannot edit admin settings or view payroll $$ |
-| **Nail Tech** | Can only create/view their own slips for the current day |
+| **Manager** | Everything Receptionist can do + reports, close history, batch import — cannot edit admin settings or view payroll $$ |
+| **Receptionist** | Front desk: calendar for every tech, walk-ins, checkout, all slips (edit/void before close), daily close |
+| **Nail Tech** | Can only create/view their own slips for the current day; own appointments; My schedule |
+
+Roles live in `user_profiles.role` (rank: owner > manager > receptionist > tech, see `client/src/utils/roles.js`). Only `/api/users` (service role, owner-verified) can create logins or change roles/tech links — migration 026 removed client write access. Any role can also be linked to a tech profile (`user_profiles.tech_id`, mirrored in `nail_techs.user_id`). Role changes are written to the activity log.
 
 ---
 
@@ -440,5 +443,11 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - Actor = `auth.uid()` → `user_profiles.name`; service-role calls (public booking API) show as "Client (online booking)".
 - Flags: staff cancel/no-show after start or after arrival, staff delete of an appointment, price lowered after start, slip voided/deleted, slip cash or total lowered after saving. Failed saves (appointment deleted with no services within 10 min) leave no trace.
 - Page: `/activity` (`pages/Activity.jsx`).
+- Migration 025 also logs single-day shift changes (`tech_shift_overrides`) as entity `shift`.
+
+## Schedules
+
+- Owner: Admin → Shifts (`pages/admin/Shifts.jsx`) — "Regular hours" per tech (1-week pattern, repeats automatically; rotating patterns on the tech profile) + click a date for a one-day change. Shared day editor: `components/booking/EditDayModal.jsx` (warns about bookings outside the new hours).
+- Techs: "My schedule" (`/my-schedule`, `pages/MySchedule.jsx`) — see their week + regular hours, change their own upcoming days only (not regular hours, not time off).
 
 - **No payment processing** — app records how payment was made, does not process cards

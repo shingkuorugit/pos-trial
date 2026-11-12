@@ -2,19 +2,16 @@ import { useState, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { supabase } from '../lib/supabase.js'
 import { useLanguage } from '../context/LanguageContext'
-import { Plus, Edit2, ToggleLeft, ToggleRight, UserPlus, Eye, EyeOff, Trash2, KeyRound } from 'lucide-react'
+import { Plus, Edit2, ToggleLeft, ToggleRight, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck } from 'lucide-react'
+import { ROLES } from '../utils/roles.js'
 import SearchableSelect from '../components/SearchableSelect.jsx'
 import { useAuth } from '../context/AuthContext'
 
-const ROLES = [
-  { value: 'tech',    label: 'Nail Tech',  desc: 'Can enter their own slips only' },
-  { value: 'manager', label: 'Manager',    desc: 'Slips + daily close + reports' },
-  { value: 'owner',   label: 'Owner',      desc: 'Full access including payroll & admin' },
-]
 
 const ROLE_COLORS = {
   owner:   'bg-purple-50 text-purple-700',
   manager: 'bg-blue-50 text-blue-700',
+  receptionist: 'bg-amber-50 text-amber-700',
   tech:    'bg-green-50 text-green-700',
 }
 
@@ -158,6 +155,7 @@ export default function StaffSettings() {
   const [pwSaving,    setPwSaving]    = useState(false)
 
   function openPwForm(u) {
+    setAccessFor(null)
     setPwUserId(u.id)
     setPwEmail(u.email)
     setIsSelf(u.id === currentUser?.id)
@@ -195,6 +193,36 @@ export default function StaffSettings() {
     setPwSaving(false)
   }
 
+  // ── Access (role + linked tech) editor ─────────────────────────────────────
+  const [accessFor,    setAccessFor]    = useState(null) // userId
+  const [accessDraft,  setAccessDraft]  = useState({ role: 'tech', techId: '' })
+  const [accessError,  setAccessError]  = useState('')
+  const [accessSaving, setAccessSaving] = useState(false)
+
+  function openAccess(u) {
+    closePwForm()
+    setAccessFor(u.id)
+    setAccessDraft({ role: u.role, techId: u.tech_id ?? '' })
+    setAccessError('')
+  }
+
+  async function saveAccess(u) {
+    setAccessError('')
+    if (accessDraft.role === 'owner' && u.role !== 'owner' &&
+        !confirm(`Make ${u.name} an owner? Owners have full access, including payroll, staff logins and the activity log.`)) return
+    setAccessSaving(true)
+    const body = { userId: u.id }
+    if (accessDraft.role !== u.role) body.role = accessDraft.role
+    if ((accessDraft.techId || null) !== (u.tech_id || null)) body.techId = accessDraft.techId || null
+    if (Object.keys(body).length > 1) {
+      const { ok, data } = await apiRequest('PATCH', body)
+      if (!ok) { setAccessError(data.error ?? 'Could not save'); setAccessSaving(false); return }
+      await fetchUsers()
+    }
+    setAccessSaving(false)
+    setAccessFor(null)
+  }
+
   // ── Login handlers ─────────────────────────────────────────────────────────
   async function handleCreateLogin(e) {
     e.preventDefault()
@@ -205,7 +233,7 @@ export default function StaffSettings() {
       password: loginDraft.password,
       name:     loginDraft.name.trim(),
       role:     loginDraft.role,
-      techId:   loginDraft.role === 'tech' ? loginDraft.techId || null : null,
+      techId:   loginDraft.techId || null,
     })
     if (!ok) {
       setLoginError(data.error ?? t.staff_pwFailed)
@@ -349,7 +377,7 @@ export default function StaffSettings() {
                       <input
                         type="radio" name="role" value={r.value}
                         checked={loginDraft.role === r.value}
-                        onChange={() => setLoginDraft(d => ({ ...d, role: r.value, techId: '' }))}
+                        onChange={() => setLoginDraft(d => ({ ...d, role: r.value }))}
                         className="mt-0.5 accent-pink-600"
                       />
                       <div>
@@ -360,7 +388,7 @@ export default function StaffSettings() {
                   ))}
                 </div>
               </div>
-              {loginDraft.role === 'tech' && (
+              {(
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_linkTech}</label>
                   <SearchableSelect
@@ -401,6 +429,9 @@ export default function StaffSettings() {
                     <div className="min-w-0">
                       <p className="font-medium text-gray-900 truncate">{u.name}</p>
                       <p className="text-xs text-gray-400 truncate">{u.email}</p>
+                      {u.tech_id && (
+                        <p className="text-[11px] text-pink-700 truncate">Tech profile: {techs.find(x => x.id === u.tech_id)?.name ?? '—'}</p>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -408,7 +439,14 @@ export default function StaffSettings() {
                       {ROLES.find(r => r.value === u.role)?.label ?? u.role}
                     </span>
                     <button
-                      onClick={() => pwUserId === u.id ? closePwForm() : openPwForm(u)}
+                      onClick={() => accessFor === u.id ? setAccessFor(null) : openAccess(u)}
+                      className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-lg border transition-colors ${accessFor === u.id ? 'border-pink-300 text-pink-700 bg-pink-50' : 'border-gray-200 text-gray-600 hover:border-pink-300 hover:text-pink-700'}`}
+                      title="Change role / permissions"
+                    >
+                      <ShieldCheck size={13} /> Access
+                    </button>
+                    <button
+                      onClick={() => { setAccessFor(null); pwUserId === u.id ? closePwForm() : openPwForm(u) }}
                       className={`p-1.5 rounded-lg transition-colors ${pwUserId === u.id ? 'text-pink-600 bg-pink-50' : 'text-gray-300 hover:text-pink-500 hover:bg-pink-50'}`}
                       title="Change password"
                     >
@@ -423,6 +461,46 @@ export default function StaffSettings() {
                     </button>
                   </div>
                 </div>
+
+                {accessFor === u.id && (
+                  <div className="border-t border-pink-100 bg-pink-50 px-5 py-4">
+                    <p className="text-xs font-semibold text-pink-700 uppercase tracking-wide mb-3">Access — {u.name}</p>
+                    {u.id === currentUser?.id ? (
+                      <p className="text-sm text-gray-600 mb-3">You can't change your own role. Another owner can.</p>
+                    ) : (
+                      <div className="flex flex-col gap-2 mb-3">
+                        {ROLES.map(r => (
+                          <label key={r.value} className={`flex items-start gap-3 p-3 rounded-lg border bg-white cursor-pointer transition-colors ${accessDraft.role === r.value ? 'border-pink-400 ring-1 ring-pink-400' : 'border-gray-200 hover:bg-gray-50'}`}>
+                            <input type="radio" name={`role-${u.id}`} value={r.value} checked={accessDraft.role === r.value}
+                              onChange={() => setAccessDraft(d => ({ ...d, role: r.value }))} className="mt-0.5 accent-pink-600" />
+                            <div>
+                              <p className="text-sm font-medium text-gray-800">{r.label}</p>
+                              <p className="text-xs text-gray-500">{r.desc}</p>
+                            </div>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_linkTech}</label>
+                    <SearchableSelect
+                      value={accessDraft.techId}
+                      onChange={val => setAccessDraft(d => ({ ...d, techId: val }))}
+                      options={[{ id: '', label: '— None —' }, ...techs.filter(x => x.is_active).map(x => ({ id: x.id, label: x.name }))]}
+                      placeholder="— None —"
+                      className="w-full"
+                    />
+                    <p className="text-xs text-gray-400 mt-1">Link a tech profile if this person also does nails — they'll get My schedule and their own appointments.</p>
+                    {accessError && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 mt-3">{accessError}</p>}
+                    <div className="flex gap-2 mt-3">
+                      <button type="button" onClick={() => setAccessFor(null)} className="flex-1 border border-gray-300 bg-white text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.staff_cancel}</button>
+                      <button type="button" disabled={accessSaving} onClick={() => saveAccess(u)}
+                        className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-pink-700 disabled:opacity-50">
+                        {accessSaving ? t.loading : t.staff_saveChanges}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-gray-400 mt-2">They'll get the new access the next time they open or refresh the app.</p>
+                  </div>
+                )}
 
                 {pwUserId === u.id && (
                   <form onSubmit={handlePasswordReset} className="border-t border-pink-100 bg-pink-50 px-5 py-4">

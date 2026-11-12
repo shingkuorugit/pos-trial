@@ -5,14 +5,14 @@ import { supabase } from '../lib/supabase.js'
 import { db } from '../lib/db.js'
 import {
   ClipboardList, Plus, BarChart2, Users, Settings,
-  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift, Lock, CalendarDays, ShieldCheck
+  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift, Lock, CalendarDays, ShieldCheck, CalendarClock
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 
 const INACTIVITY_MS = 60 * 60 * 1000 // 1 hour
 
 export default function Layout({ children }) {
-  const { user, role, signOut } = useAuth()
+  const { user, role, signOut, techId } = useAuth()
   const { lang, toggle, t } = useLanguage()
   const location = useLocation()
   const navigate = useNavigate()
@@ -126,6 +126,7 @@ export default function Layout({ children }) {
 
   const navItems = [
     { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: bookingAlerts },
+    ...(techId && !isOwner ? [{ to: '/my-schedule', label: t.ms_nav, icon: CalendarClock }] : []),
     { to: '/slips/new', label: t.nav_newEntry, icon: Plus },
     { to: '/slips', label: t.nav_transactions, icon: ClipboardList },
     { to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen },

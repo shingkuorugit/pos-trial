@@ -4,6 +4,7 @@ import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt } from '../utils/calculations.js'
+import { isFrontDesk } from '../utils/roles.js'
 import { Edit2, AlertTriangle, ArrowLeft, X } from 'lucide-react'
 
 export default function SlipDetail() {
@@ -12,7 +13,7 @@ export default function SlipDetail() {
   const { role } = useAuth()
   const { t } = useLanguage()
   const isOwner   = role === 'owner'
-  const isManager = role === 'manager' || isOwner
+  const isManager = isFrontDesk(role)
 
   const [slip,       setSlip]       = useState(null)
   const [isClosed,   setIsClosed]   = useState(false)

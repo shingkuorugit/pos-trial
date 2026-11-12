@@ -15,6 +15,7 @@ import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
 import { BlockTimeModal, ConfirmDialog } from '../components/calendar/Dialogs.jsx'
 import WalkInModal from '../components/calendar/WalkInModal.jsx'
+import { isFrontDesk } from '../utils/roles.js'
 import { quickPricesOf } from '../utils/fairDay.js'
 
 const POLL_MS = 60000
@@ -33,7 +34,7 @@ export default function Calendar() {
   const location = useLocation()
   const [params, setParams] = useSearchParams()
   const today = torontoToday()
-  const isManager = role === 'manager' || role === 'owner'
+  const isManager = isFrontDesk(role) // front desk: book/edit any tech, walk-ins
 
   const date = params.get('date') || today
   const view = params.get('view') === 'week' ? 'week' : 'day'

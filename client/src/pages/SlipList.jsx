@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt, calcTax, calcTotal, calcCommission, torontoToday } from '../utils/calculations.js'
 import { Plus, Eye, AlertCircle, ChevronLeft, ChevronRight, Upload, Download, X, CheckCircle } from 'lucide-react'
+import { isFrontDesk } from '../utils/roles.js'
 import * as XLSX from 'xlsx'
 
 function addDays(dateStr, n) {
@@ -22,6 +23,7 @@ export default function SlipList() {
   const { t } = useLanguage()
   const isOwner   = role === 'owner'
   const isManager = role === 'manager' || isOwner
+  const seesAll   = isFrontDesk(role)
   const TODAY   = torontoToday()
   const minDate = isOwner ? null : addDays(TODAY, -14)
 
@@ -55,9 +57,9 @@ export default function SlipList() {
 
   const slips = useMemo(() => {
     let list = allSlips
-    if (!isManager) list = list.filter(s => s.created_by === user.id)
+    if (!seesAll) list = list.filter(s => s.created_by === user.id)
     return list.sort((a, b) => b.created_at.localeCompare(a.created_at))
-  }, [allSlips, isManager, user.id])
+  }, [allSlips, seesAll, user.id])
 
   const activeSlips    = slips.filter(s => !s.is_voided)
   const totalRevenue   = activeSlips.reduce((sum, s) => sum + (s.subtotal || 0), 0)
