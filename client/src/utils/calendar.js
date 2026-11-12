@@ -153,3 +153,7 @@ export function bookingsByTechDay(appointments) {
   }
   return m
 }
+
+/** Blocked times with this reason are lunch breaks (shown with a lunch icon). */
+export const LUNCH_REASON = 'Lunch'
+export const isLunchBlock = b => String(b?.reason ?? '').trim().toLowerCase() === LUNCH_REASON.toLowerCase()

@@ -434,6 +434,7 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - Customer cancellations/reschedules set `seen_by_staff = false` so they show in the staff bell/badge.
 - Walk-in board (Calendar → Walk-in, `components/calendar/WalkInModal.jsx`): `techsForWalkIn` in `availability.mjs` ranks techs for "start now" (fair share) or their next free time.
 - After checkout of a known client, `components/RebookPrompt.jsx` offers "book next visit" → opens Calendar with the new-appointment form pre-filled (router state `rebook`). Calendar also opens one appointment from `?appt=<id>`.
+- Lunch breaks = `blocked_times` with reason "Lunch" (`LUNCH_REASON` in `utils/calendar.js`); default length `app_settings.lunch_duration_min` (30). Block Time / Lunch dialog (`components/calendar/Dialogs.jsx`) can repeat a new block daily (working days) or weekly up to 26 weeks, skipping days off and already-blocked times. Blocked time is never offered online.
 - Daily Close shows `components/EndOfDayCheck.jsx`: today's appointments not checked out + (owner) flagged staff actions.
 - Custom-price services can have `service_catalog.quick_prices` (one-tap amounts) — used in the TBD price box, appointment form and slip form.
 

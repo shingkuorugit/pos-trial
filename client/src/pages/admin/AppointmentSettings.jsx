@@ -23,6 +23,7 @@ const DEFAULTS = {
   booking_enabled: false,
   booking_slot_interval_min: 15,
   booking_cleanup_min: 5,
+  lunch_duration_min: 30,
   booking_min_notice_min: 120,
   booking_max_advance_days: 60,
   booking_cancel_cutoff_hours: 24,
@@ -253,6 +254,11 @@ export default function AppointmentSettings() {
             <Row label="Time slot interval" hint="How far apart the start times offered to customers are">
               <select value={rules.booking_slot_interval_min} onChange={e => setRule('booking_slot_interval_min', +e.target.value)} className={INPUT}>
                 {INTERVALS.map(m => <option key={m} value={m}>Every {m} minutes</option>)}
+              </select>
+            </Row>
+            <Row label="Default lunch break" hint="Length used when staff add a lunch break on the calendar. They can make it longer or shorter each time.">
+              <select value={rules.lunch_duration_min} onChange={e => setRule('lunch_duration_min', +e.target.value)} className={INPUT}>
+                {[15, 20, 30, 45, 60, 90].map(m => <option key={m} value={m}>{m} minutes</option>)}
               </select>
             </Row>
             <Row label="Cleanup time between clients" hint="Gap kept free after each online booking before the same tech's next client. Not added between services for the same person.">

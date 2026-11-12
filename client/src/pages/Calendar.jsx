@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, Footprints } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, Footprints, Utensils } from 'lucide-react'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
@@ -9,7 +9,7 @@ import {
   addDays, mondayOf, weekDates, formatDateLabel, shiftsForDate, toMinutes, formatShifts,
   salonToUtc, utcToSalon, salonNowMinutes, techColor, formatMinutes,
 } from '../utils/schedule.mjs'
-import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged, assignApptColors, CLEANUP_HATCH, needsPrice } from '../utils/calendar.js'
+import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged, assignApptColors, CLEANUP_HATCH, needsPrice, isLunchBlock } from '../utils/calendar.js'
 import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
 import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
@@ -47,6 +47,7 @@ export default function Calendar() {
   const [techServices, setTechServices] = useState([])
   const [maxGroupSize, setMaxGroupSize] = useState(4)
   const [cleanup, setCleanup] = useState(5)
+  const [lunchMin, setLunchMin] = useState(30)
   // Range data
   const [shiftData, setShiftData] = useState({ patterns: [], overrides: [], timeOff: [] })
   const [cal, setCal] = useState({ appointments: [], blocks: [] })
@@ -98,6 +99,7 @@ export default function Calendar() {
         setServices(svcs.filter(s => s.is_active))
         setTechServices(tsv)
         setMaxGroupSize(Number(settings.booking_max_group_size) || 4)
+        setLunchMin(Number(settings.lunch_duration_min) > 0 ? Number(settings.lunch_duration_min) : 30)
         setCleanup(settings.booking_cleanup_min != null && !isNaN(Number(settings.booking_cleanup_min)) ? Number(settings.booking_cleanup_min) : 5)
       })
       .catch(err => setError(err.message))
@@ -208,7 +210,7 @@ export default function Calendar() {
       out.push({
         key: `b:${b.id}`, kind: 'block', colKey, block: b,
         start: s.minutes, end: e.date === s.date ? e.minutes : 1440,
-        label: b.reason || t.cal_blockTime, sublabel: null,
+        label: isLunchBlock(b) ? t.cal_lunch : (b.reason || t.cal_blockTime), sublabel: null, lunch: isLunchBlock(b),
         draggable: isManager || b.tech_id === myTechId,
       })
     }
@@ -437,7 +439,7 @@ export default function Calendar() {
         <div className="fixed inset-0 z-40" onClick={() => setSlotMenu(null)}>
           <div
             className="absolute bg-white rounded-xl shadow-xl border border-gray-200 py-1 w-56"
-            style={{ left: Math.min(slotMenu.x, window.innerWidth - 232), top: Math.min(slotMenu.y, window.innerHeight - 120) }}
+            style={{ left: Math.min(slotMenu.x, window.innerWidth - 232), top: Math.min(slotMenu.y, window.innerHeight - 160) }}
             onClick={e => e.stopPropagation()}
           >
             <p className="px-3 py-1.5 text-xs text-gray-500 border-b border-gray-100">
@@ -450,6 +452,10 @@ export default function Calendar() {
             <button className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50"
               onClick={() => { setBlockModal({ defaults: { date: slotMenu.col.date, startMin: slotMenu.minutes, techId: slotMenu.col.techId } }); setSlotMenu(null) }}>
               <Ban size={15} className="text-gray-500" /> {t.cal_blockTime}
+            </button>
+            <button className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50"
+              onClick={() => { setBlockModal({ lunch: true, defaults: { date: slotMenu.col.date, startMin: slotMenu.minutes, techId: slotMenu.col.techId } }); setSlotMenu(null) }}>
+              <Utensils size={15} className="text-amber-600" /> {t.cal_addLunch}
             </button>
           </div>
         </div>
@@ -526,6 +532,8 @@ export default function Calendar() {
         <BlockTimeModal
           t={t}
           block={blockModal.block ?? null}
+          lunch={Boolean(blockModal.lunch)}
+          lunchMin={lunchMin}
           defaults={blockModal.defaults ?? {}}
           techs={techs}
           isManager={isManager}

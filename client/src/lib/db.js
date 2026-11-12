@@ -691,6 +691,21 @@ export const db = {
     if (error) throw new Error(error.message)
   },
 
+  async addBlockedTimes(rows) {
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase.from('blocked_times').insert(rows.map(r => ({
+      tech_id: r.techId, start_at: r.startAt, end_at: r.endAt, reason: r.reason || null, created_by: user?.id ?? null,
+    })))
+    if (error) throw new Error(error.message)
+  },
+
+  async getBlockedTimes(techId, fromIso, toIso) {
+    const { data, error } = await supabase.from('blocked_times').select('*')
+      .eq('tech_id', techId).lt('start_at', toIso).gt('end_at', fromIso)
+    if (error) throw new Error(error.message)
+    return data ?? []
+  },
+
   async deleteBlockedTime(id) {
     const { error } = await supabase.from('blocked_times').delete().eq('id', id)
     if (error) throw new Error(error.message)

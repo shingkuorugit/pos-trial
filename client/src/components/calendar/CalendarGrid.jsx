@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Globe, Heart, Clock, Ban, AlertCircle } from 'lucide-react'
+import { Globe, Heart, Clock, Ban, AlertCircle, Utensils } from 'lucide-react'
 import { formatMinutes, salonNowMinutes } from '../../utils/schedule.mjs'
 import { STATUS_STYLE, BLOCK_STYLE, CLEANUP_HATCH, layoutLanes, formatRange, needsPrice } from '../../utils/calendar.js'
 
@@ -272,7 +272,7 @@ function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPo
       {!isBlock && ev.appt.source === 'online' && <Globe size={10} className="shrink-0" />}
       {!isBlock && ev.item?.tech_requested && <Heart size={10} className="shrink-0 fill-current" />}
       {!isBlock && status === 'pending' && <Clock size={10} className="shrink-0" />}
-      {isBlock && <Ban size={10} className="shrink-0" />}
+      {isBlock && (ev.lunch ? <Utensils size={10} className="shrink-0 text-amber-700" /> : <Ban size={10} className="shrink-0" />)}
     </>
   )
   const time = <span className="opacity-80 whitespace-nowrap">{range}</span>
