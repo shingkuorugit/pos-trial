@@ -1,0 +1,124 @@
+# Pulls the latest core into a salon repo as a pull request.
+#
+# Lives in the core repo but does nothing there: it only runs in repos that
+# have the repository variable CORE_REPO set (Settings → Secrets and variables
+# → Actions → Variables), e.g. CORE_REPO = shingkuorugit/nail-pos-core.
+# If core is private, also add a secret CORE_TOKEN (a GitHub token that can
+# read the core repo). See NEW_SALON.md.
+#
+# Nothing goes live until you merge the pull request.
+
+name: Core update
+
+on:
+  schedule:
+    - cron: '0 9 * * *'   # daily, ~4–5am Toronto
+  workflow_dispatch:       # "Run workflow" button on the Actions tab
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency: core-update
+
+jobs:
+  sync:
+    if: vars.CORE_REPO != ''
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch core
+        id: fetch
+        env:
+          CORE_TOKEN: ${{ secrets.CORE_TOKEN }}
+        run: |
+          git config user.name  "core-update"
+          git config user.email "core-update@users.noreply.github.com"
+          if [ -n "$CORE_TOKEN" ]; then
+            git remote add core "https://x-access-token:${CORE_TOKEN}@github.com/${{ vars.CORE_REPO }}.git"
+          else
+            git remote add core "https://github.com/${{ vars.CORE_REPO }}.git"
+          fi
+          git fetch core main
+          if git merge-base --is-ancestor core/main HEAD; then
+            echo "Already up to date with core."
+            echo "uptodate=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Merge core into a branch
+        id: merge
+        if: steps.fetch.outputs.uptodate != '1'
+        run: |
+          git checkout -B core-update
+          if git merge --no-edit core/main; then
+            echo "conflict=0" >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only --diff-filter=U > /tmp/conflicts.txt
+            git merge --abort
+            echo "conflict=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Conflict → open an issue instead of a PR
+        if: steps.merge.outputs.conflict == '1'
+        run: |
+          {
+            echo "Core has changes that touch the same lines as this salon's tweaks, so they can't be merged automatically."
+            echo
+            echo "**Files with conflicts:**"
+            sed 's/^/- `/; s/$/`/' /tmp/conflicts.txt
+            echo
+            echo "Merge by hand: \`git pull core main\`, fix the files above (keep this salon's tweaks — see CUSTOM.md), then push."
+          } > /tmp/issue.md
+          existing=$(gh issue list --state open --search "Core update needs a hand merge in:title" --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file /tmp/issue.md
+          else
+            gh issue create --title "Core update needs a hand merge" --body-file /tmp/issue.md
+          fi
+
+      - name: Build check
+        id: build
+        if: steps.merge.outputs.conflict == '0'
+        continue-on-error: true
+        run: cd client && npm ci && npm run build
+
+      - name: Open or update the pull request
+        if: steps.merge.outputs.conflict == '0'
+        run: |
+          git push -f origin core-update
+          new_migrations=$(git diff --name-only --diff-filter=A origin/main..core-update -- supabase/migrations || true)
+          {
+            echo "Latest changes from core (\`${{ vars.CORE_REPO }}\`). Nothing goes live until this is merged."
+            echo
+            if [ "${{ steps.build.outcome }}" = "success" ]; then
+              echo "✅ Build check passed."
+            else
+              echo "❌ **Build check failed — don't merge.** See the Actions log."
+            fi
+            echo
+            echo "**Changes:**"
+            git log --no-merges --format='- %s' origin/main..core-update | head -40
+            if [ -n "$new_migrations" ]; then
+              echo
+              echo "**⚠️ Run these in this salon's Supabase SQL editor before merging:**"
+              echo "$new_migrations" | sed 's/^/- `/; s/$/`/'
+            fi
+            if [ -f CUSTOM.md ]; then
+              echo
+              echo "**After merging, spot-check this salon's tweaks:**"
+              echo
+              cat CUSTOM.md
+            fi
+          } > /tmp/pr.md
+          existing=$(gh pr list --head core-update --state open --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --body-file /tmp/pr.md
+          else
+            gh pr create --head core-update --base main --title "Core update" --body-file /tmp/pr.md
+          fi
