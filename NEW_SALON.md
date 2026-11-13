@@ -16,7 +16,7 @@ but keeps its own tweaks.
 ## 1. How it works
 
 ```
-nail-pos-core      ← build features and fixes here
+Nail-Core-POS      ← build features and fixes here
    │                 (its own Vercel + Supabase = your test site)
    ├── salon-a     ← core + Salon A's tweaks   → Salon A's Vercel + Supabase
    ├── salon-b     ← core + Salon B's tweaks   → Salon B's Vercel + Supabase
@@ -47,11 +47,11 @@ nail-pos-core      ← build features and fixes here
    - `NEW_SALON.md` (this guide)
    - `CUSTOM.md` (the salon tweak list template)
 2. **Rename the repo on GitHub:** repo → Settings → General → Repository name →
-   `nail-pos-core`. GitHub redirects the old address, and the Vercel connection
+   `Nail-Core-POS`. GitHub redirects the old address, and the Vercel connection
    follows the rename.
 3. **Point your computer at the new name:**
    ```bash
-   git remote set-url origin https://github.com/shingkuorugit/nail-pos-core.git
+   git remote set-url origin https://github.com/shingkuorugit/Nail-Core-POS.git
    ```
 4. **Keep the repo private.**
 5. **Keep this repo's Vercel and Supabase as your test site.** Try every change
@@ -80,7 +80,7 @@ Example salon name: **salon-b**. Replace it with the real name each time.
 2. On your computer, open a terminal in the folder where you keep repos (**not**
    inside another repo) and run:
    ```bash
-   git clone https://github.com/shingkuorugit/nail-pos-core.git salon-b
+   git clone https://github.com/shingkuorugit/Nail-Core-POS.git salon-b
    cd salon-b
    git remote rename origin core
    git remote add origin https://github.com/shingkuorugit/salon-b.git
@@ -136,13 +136,13 @@ In the **salon repo** on GitHub:
 
 1. **Settings → Secrets and variables → Actions → Variables tab → New variable:**
    - Name: `CORE_REPO`
-   - Value: `shingkuorugit/nail-pos-core`
+   - Value: `shingkuorugit/Nail-Core-POS`
 2. **Same page → Secrets tab → New secret** (needed because core is private):
    - Name: `CORE_TOKEN`
    - Value: a **fine-grained personal access token**. Create it at GitHub →
      your profile → Settings → Developer settings → Personal access tokens →
      Fine-grained tokens:
-     - Repository access: **only `nail-pos-core`**
+     - Repository access: **only `Nail-Core-POS`**
      - Permissions: **Contents → Read-only**
      - Set an expiry date and note it; when it expires, make a new one and update
        the secret in each salon.
@@ -251,7 +251,7 @@ git push                # Vercel redeploys
 | Issue: **"Core update needs a hand merge"** | Core and the salon changed the same lines. On your computer: `cd salon-b`, then `git pull core main`. Open each file listed, keep the salon's tweak and core's change, remove the `<<<<<<<` `=======` `>>>>>>>` markers, then `git add .`, `git commit`, `git push`. |
 | PR shows **❌ build check failed** | Don't merge. Open the Actions log for the error. Usually a salon tweak uses something core renamed; fix it on the `core-update` branch or in the salon repo. |
 | Merged but forgot the migration | Run it in the salon's Supabase now. If the site errored meanwhile, it recovers once the migration is in. |
-| "Core update" fails with *Repository not found* | `CORE_TOKEN` is missing, expired or lacks access to `nail-pos-core`. Make a new token and update the secret. |
+| "Core update" fails with *Repository not found* | `CORE_TOKEN` is missing, expired or lacks access to `Nail-Core-POS`. Make a new token and update the secret. |
 | "Core update" fails creating the PR | Settings → Actions → General → tick "Allow GitHub Actions to create and approve pull requests". |
 | Nothing happens at all | Check the `CORE_REPO` variable is set in the salon repo (core itself never runs the job). |
 | Login hangs / site can't load data | The Supabase project may be **paused** (free plan, after a week idle). Supabase dashboard → Restore project. |

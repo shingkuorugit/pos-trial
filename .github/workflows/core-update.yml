@@ -2,7 +2,7 @@
 #
 # Lives in the core repo but does nothing there: it only runs in repos that
 # have the repository variable CORE_REPO set (Settings → Secrets and variables
-# → Actions → Variables), e.g. CORE_REPO = shingkuorugit/nail-pos-core.
+# → Actions → Variables), e.g. CORE_REPO = shingkuorugit/Nail-Core-POS.
 # If core is private, also add a secret CORE_TOKEN (a GitHub token that can
 # read the core repo). See NEW_SALON.md.
 #
