@@ -25,7 +25,10 @@ export default function Login() {
 
     const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password })
     if (signInErr) {
-      setError(t.login_invalidCreds)
+      // Wrong email/password → friendly message; anything else (bad API key,
+      // network, Supabase paused) → show the real reason so it can be fixed
+      const wrongCreds = signInErr.status === 400 || /invalid login credentials/i.test(signInErr.message ?? '')
+      setError(wrongCreds ? t.login_invalidCreds : `Can't sign in: ${signInErr.message || 'unknown error'}`)
       setBusy(false)
       return
     }
