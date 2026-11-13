@@ -14,7 +14,11 @@ function adminClient() {
 async function verifyOwner(req, admin) {
   const token = (req.headers.authorization ?? '').replace('Bearer ', '')
   if (!token) return null
-  const { data: { user } } = await admin.auth.getUser(token)
+  const { data: { user }, error } = await admin.auth.getUser(token)
+  // A bad server key looks like "not logged in" otherwise — surface it
+  if (error && /api ?key|legacy/i.test(error.message ?? '')) {
+    throw new Error(`Server key problem: ${error.message}. Check SUPABASE_SERVICE_ROLE_KEY in Vercel and redeploy.`)
+  }
   if (!user) return null
   const { data: profile } = await admin.from('user_profiles').select('role, name').eq('id', user.id).single()
   return profile?.role === 'owner' ? { id: user.id, name: profile.name || user.email } : null
@@ -40,19 +44,24 @@ async function logActivity(admin, owner, row) {
 }
 
 module.exports = async function handler(req, res) {
+  if (!process.env.VITE_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return res.status(500).json({ error: 'Server is missing VITE_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY (Vercel → Environment Variables), then redeploy.' })
+  }
   const admin = adminClient()
 
-  const owner = await verifyOwner(req, admin)
+  let owner
+  try { owner = await verifyOwner(req, admin) } catch (err) { return res.status(500).json({ error: err.message }) }
   if (!owner) return res.status(403).json({ error: 'Owner access required' })
 
   // ── GET — list all users with emails ──────────────────────────────────────
   if (req.method === 'GET') {
-    const [{ data: profiles }, { data: { users: authUsers } }] = await Promise.all([
+    const [{ data: profiles, error: pErr }, { data: listed, error: uErr }] = await Promise.all([
       admin.from('user_profiles').select('*').order('name'),
       admin.auth.admin.listUsers({ perPage: 1000 }),
     ])
+    if (pErr || uErr) return res.status(500).json({ error: `Could not load logins: ${(pErr || uErr).message}` })
     const emailMap = {}
-    authUsers.forEach(u => { emailMap[u.id] = u.email })
+    ;(listed?.users ?? []).forEach(u => { emailMap[u.id] = u.email })
     return res.status(200).json(
       (profiles ?? []).map(p => ({ ...p, email: emailMap[p.id] ?? '' }))
     )

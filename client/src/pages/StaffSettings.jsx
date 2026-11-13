@@ -96,6 +96,7 @@ export default function StaffSettings() {
   const [showPassword, setShowPassword] = useState(false)
   const [loginError,   setLoginError]   = useState('')
   const [loginSaving,  setLoginSaving]  = useState(false)
+  const [usersError,   setUsersError]   = useState('')
 
   useEffect(() => {
     Promise.all([db.getTechs(), fetchUsers()]).then(([techData]) => {
@@ -106,8 +107,10 @@ export default function StaffSettings() {
 
   async function fetchUsers() {
     setUsersLoading(true)
-    const { ok, data } = await apiRequest('GET')
-    if (ok) setUsers(data)
+    const { ok, data } = await apiRequest('GET').catch(err => ({ ok: false, data: { error: err.message } }))
+    if (ok) { setUsers(data); setUsersError('') }
+    // Don't show "No logins yet" when the list simply failed to load
+    else setUsersError(data?.error || 'Could not load logins.')
     setUsersLoading(false)
   }
 
@@ -415,6 +418,10 @@ export default function StaffSettings() {
         {/* User list */}
         {usersLoading ? (
           <div className="text-center py-6 text-sm text-gray-400">{t.staff_loadingLogins}</div>
+        ) : usersError ? (
+          <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+            {usersError} <button type="button" onClick={fetchUsers} className="underline font-medium ml-1">Retry</button>
+          </div>
         ) : users.length === 0 ? (
           <div className="text-center py-6 text-sm text-gray-400">{t.staff_noLogins}</div>
         ) : (
