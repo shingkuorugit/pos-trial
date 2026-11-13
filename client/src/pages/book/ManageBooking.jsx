@@ -14,8 +14,10 @@ export default function ManageBooking() {
   const [salon, setSalon] = useState(null)
   const [form, setForm] = useState(() => {
     const saved = loadSavedContact()
-    return { phone: saved?.phone ?? '', lastName: saved?.lastName ?? '' }
+    return { phone: saved?.phone ?? '', lastName: saved?.lastName ?? '', code: '' }
   })
+  // 'code' = booking ID, 'phone' = phone + last name. Default to phone when this device remembers the client.
+  const [method, setMethod] = useState(() => (loadSavedContact()?.phone ? 'phone' : 'code'))
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')
   const [data, setData] = useState(null) // { upcoming, past, cutoffHours }
@@ -29,7 +31,9 @@ export default function ManageBooking() {
     setError(''); setNotice('')
     setSearching(true)
     try {
-      setData(await bookingApi('lookup', form))
+      setData(await bookingApi('lookup', method === 'code'
+        ? { code: form.code }
+        : { phone: form.phone, lastName: form.lastName }))
     } catch (err) {
       setError(err.message)
       setData(null)
@@ -46,13 +50,35 @@ export default function ManageBooking() {
     <BookShell salonName={salon?.salonName} title="Manage booking">
       {!data && (
         <form onSubmit={search} className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col gap-3">
-          <p className="text-sm text-gray-600">Enter the phone number and last name you booked with.</p>
-          <input required type="tel" autoComplete="tel" placeholder="Mobile number" value={form.phone}
-            onChange={e => setForm(f => ({ ...f, phone: formatPhone(e.target.value) }))}
-            onBlur={e => { const d = e.target.value.replace(/\D/g, ''); if (d.length === 10) setForm(f => ({ ...f, phone: formatPhone('1' + d) })) }}
-            className={INPUT} />
-          <input required autoComplete="family-name" placeholder="Last name" value={form.lastName}
-            onChange={e => setForm(f => ({ ...f, lastName: e.target.value }))} className={INPUT} />
+          <div className="grid grid-cols-2 gap-1 bg-gray-100 rounded-xl p-1" role="tablist">
+            {[['code', 'Booking ID'], ['phone', 'Phone & last name']].map(([m, label]) => (
+              <button key={m} type="button" role="tab" aria-selected={method === m}
+                onClick={() => { setMethod(m); setError('') }}
+                className={`rounded-lg py-2 text-sm font-semibold ${method === m ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {method === 'code' ? (
+            <>
+              <p className="text-sm text-gray-600">Enter the 8-character booking ID shown when you booked.</p>
+              <input required autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={12}
+                placeholder="e.g. K7QM4XPA" value={form.code}
+                onChange={e => setForm(f => ({ ...f, code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) }))}
+                className={`${INPUT} font-mono tracking-[0.2em] uppercase`} />
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-gray-600">Enter the phone number and last name you booked with.</p>
+              <input required type="tel" autoComplete="tel" placeholder="Mobile number" value={form.phone}
+                onChange={e => setForm(f => ({ ...f, phone: formatPhone(e.target.value) }))}
+                onBlur={e => { const d = e.target.value.replace(/\D/g, ''); if (d.length === 10) setForm(f => ({ ...f, phone: formatPhone('1' + d) })) }}
+                className={INPUT} />
+              <input required autoComplete="family-name" placeholder="Last name" value={form.lastName}
+                onChange={e => setForm(f => ({ ...f, lastName: e.target.value }))} className={INPUT} />
+            </>
+          )}
           {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
           <button type="submit" disabled={searching}
             className="w-full bg-pink-600 text-white rounded-xl py-3 font-semibold hover:bg-pink-700 disabled:opacity-60 flex items-center justify-center gap-2">

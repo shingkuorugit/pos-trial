@@ -7,7 +7,7 @@
 //   config                      → salon name, rules, bookable services + techs
 //   availability                → free start times for a date range
 //   book                        → create an online booking
-//   lookup                      → find bookings by phone + last name
+//   lookup                      → find bookings by phone + last name, or by booking ID
 //   cancel / reschedule-availability / reschedule  (by manage token)
 // ─────────────────────────────────────────────────────────────────────────────
 import { addDays, salonToUtc, utcToSalon, techColor } from '../../client/src/utils/schedule.mjs'
@@ -22,6 +22,7 @@ const LOOKUP_LIMIT = { max: 5, windowMin: 15 }    // wrong lookups per device pe
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const TOKEN_RE = /^[a-f0-9]{64}$/
+const CODE_RE = /^[A-HJKMNP-Z2-9]{8}$/   // booking ID (migration 029)
 const ACTIVE_STATUSES = ['pending', 'booked', 'arrived', 'started']
 
 class PublicError extends Error {
@@ -273,6 +274,7 @@ function summarize(appt, techMap, allTechs) {
   const first = items[0] ? utcToSalon(items[0].start_at) : null
   const lastEnd = items.reduce((m, it) => (it.end_at > m ? it.end_at : m), items[0]?.end_at ?? '')
   return {
+    code: appt.booking_code ?? null,
     date: first?.date ?? null,
     start: first?.minutes ?? null,
     end: lastEnd ? utcToSalon(lastEnd).minutes : null,
@@ -454,20 +456,38 @@ const actions = {
     if (await overLimit(admin, ipKey, LOOKUP_LIMIT)) {
       throw new PublicError(429, 'Too many attempts. Please wait 15 minutes, or call the salon.')
     }
-    const digits = phoneDigits(body.phone)
-    const last = normName(body.lastName)
-    if (digits.length < 10 || !last) throw new PublicError(400, 'Enter your phone number and last name.')
+    let mine
+    if (body.code != null) {
+      // Booking ID: one appointment. Spaces, dashes and lower case are fine.
+      const code = String(body.code).toUpperCase().replace(/[^A-Z0-9]/g, '')
+      if (!CODE_RE.test(code)) {
+        await recordHit(admin, ipKey)
+        throw new PublicError(400, 'A booking ID has 8 letters and numbers, e.g. K7QM4XPA.')
+      }
+      const row = check(await admin.from('appointments').select('*, items:appointment_items(*)')
+        .eq('booking_code', code).maybeSingle(), 'lookup')
+      if (!row || (row.items ?? []).length === 0) {
+        await recordHit(admin, ipKey)
+        throw new PublicError(404, "We couldn't find a booking with that ID. Check the code, or search by phone number instead.")
+      }
+      if (row.status === 'cancelled') throw new PublicError(404, 'This booking was cancelled.')
+      mine = [row]
+    } else {
+      const digits = phoneDigits(body.phone)
+      const last = normName(body.lastName)
+      if (digits.length < 10 || !last) throw new PublicError(400, 'Enter your phone number and last name.')
 
-    const rows = check(await admin.from('appointments').select('*, items:appointment_items(*)')
-      .ilike('customer_phone', `%${digits.slice(-4)}`).order('created_at', { ascending: false }).limit(300), 'lookup')
-    const mine = rows.filter(a =>
-      phoneDigits(a.customer_phone) === digits &&
-      ` ${normName(a.customer_name)} `.includes(` ${last} `) &&
-      (a.items ?? []).length > 0)
+      const rows = check(await admin.from('appointments').select('*, items:appointment_items(*)')
+        .ilike('customer_phone', `%${digits.slice(-4)}`).order('created_at', { ascending: false }).limit(300), 'lookup')
+      mine = rows.filter(a =>
+        phoneDigits(a.customer_phone) === digits &&
+        ` ${normName(a.customer_name)} `.includes(` ${last} `) &&
+        (a.items ?? []).length > 0)
 
-    if (mine.length === 0) {
-      await recordHit(admin, ipKey)
-      throw new PublicError(404, "We couldn't find any bookings for that phone number and last name.")
+      if (mine.length === 0) {
+        await recordHit(admin, ipKey)
+        throw new PublicError(404, "We couldn't find any bookings for that phone number and last name.")
+      }
     }
 
     const techs = await allTechNames(admin)

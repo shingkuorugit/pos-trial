@@ -442,11 +442,18 @@ export default function BookingPage() {
                 ? 'The salon will review your booking and confirm it shortly.'
                 : 'We look forward to seeing you.'}
             </p>
+            {result.code && (
+              <div className="mt-4 inline-block bg-gray-50 border border-gray-200 rounded-xl px-5 py-2.5">
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Your booking ID</p>
+                <p className="text-2xl font-mono font-bold text-gray-900 tracking-[0.2em] select-all">{result.code}</p>
+              </div>
+            )}
           </div>
           <BookingSummary summary={result} />
           <div className="bg-pink-50 rounded-2xl p-4 text-sm text-pink-900">
             Need to change something? Go to <Link to="/book/manage" className="font-semibold underline">Manage booking</Link> and
-            enter your phone number and last name.
+            enter your booking ID{result.code ? <> (<span className="font-mono font-semibold">{result.code}</span>)</> : ''}, or
+            your phone number and last name. Take a screenshot to keep it handy.
           </div>
           <button onClick={startOver} className="w-full border border-gray-300 bg-white rounded-xl py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50">
             Book another appointment
@@ -577,10 +584,16 @@ export function BookingSummary({ summary, children }) {
     <div className="bg-white rounded-2xl border border-gray-200 p-4">
       <div className="flex items-start gap-3 pb-3 border-b border-gray-100">
         <CalendarCheck size={18} className="text-pink-600 mt-0.5" />
-        <div>
+        <div className="flex-1 min-w-0">
           <p className="font-semibold text-gray-900">{formatDateLabel(summary.date, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
           <p className="text-sm text-gray-600">{formatMinutes(summary.start)} – {formatMinutes(summary.end)}</p>
         </div>
+        {summary.code && (
+          <div className="text-right shrink-0">
+            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Booking ID</p>
+            <p className="font-mono font-bold text-gray-900 tracking-wider select-all">{summary.code}</p>
+          </div>
+        )}
       </div>
       {summary.guests.map(g => (
         <div key={g.index} className="pt-3">

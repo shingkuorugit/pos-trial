@@ -75,6 +75,11 @@ export default function AppointmentDetails({
           {appt.source === 'walk_in' && (
             <span className="text-xs font-medium text-gray-700 bg-white/70 rounded-full px-2 py-1">{t.cal_walkIn}</span>
           )}
+          {appt.booking_code && (
+            <span className="text-xs font-medium text-gray-700 bg-white/70 rounded-full px-2 py-1" title={t.cal_bookingId}>
+              {t.cal_bookingId}: <span className="font-mono font-semibold tracking-wider select-all">{appt.booking_code}</span>
+            </span>
+          )}
         </div>
       </div>
 
