@@ -4,6 +4,8 @@ import { db } from '../../lib/db.js'
 import { fmt, torontoToday } from '../../utils/calculations.js'
 import { formatDuration, formatDateLabel } from '../../utils/schedule.mjs'
 import { orderCategories, parseCategoryOrder } from '../../utils/serviceOrder.mjs'
+import { useLanguage } from '../../context/LanguageContext'
+import { fill } from '../../utils/adminTranslations.js'
 import {
   CalendarClock, Check, Clock, Users, Mail, CalendarX, Plus, Trash2,
   ToggleLeft, ToggleRight, ChevronLeft, X, AlertTriangle, Link2, Copy, ExternalLink, ChevronUp, ChevronDown, FileText,
@@ -13,10 +15,21 @@ const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focu
 
 const INTERVALS   = [5, 10, 15, 20, 30, 60]
 const CLEANUPS    = [0, 5, 10, 15, 20, 30]
-const NOTICE      = [[0, 'No minimum'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [180, '3 hours'],
-                     [360, '6 hours'], [720, '12 hours'], [1440, '1 day'], [2880, '2 days']]
-const ADVANCE     = [[7, '1 week'], [14, '2 weeks'], [30, '1 month'], [60, '2 months'], [90, '3 months'],
-                     [180, '6 months'], [365, '1 year']]
+const NOTICE      = [0, 30, 60, 120, 180, 360, 720, 1440, 2880] // minutes
+const ADVANCE     = [7, 14, 30, 60, 90, 180, 365] // days
+
+function noticeLabel(t, m) {
+  if (m === 0) return t.as_noMin
+  if (m < 60) return fill(t.ad_minutes, { n: m })
+  if (m < 1440) return m === 60 ? t.as_hour : fill(t.as_hours, { n: m / 60 })
+  return m === 1440 ? t.as_day : fill(t.as_days, { n: m / 1440 })
+}
+
+function advanceLabel(t, d) {
+  if (d === 365) return t.as_yearAhead
+  if (d < 30) return d === 7 ? t.as_weekAhead : fill(t.as_weeksAhead, { n: d / 7 })
+  return d === 30 ? t.as_monthAhead : fill(t.as_monthsAhead, { n: Math.round(d / 30) })
+}
 const DURATIONS   = Array.from({ length: 60 }, (_, i) => (i + 1) * 5) // 5min … 5h
 
 const DEFAULTS = {
@@ -72,6 +85,7 @@ function Toggle({ on, onClick, disabled }) {
 }
 
 export default function AppointmentSettings() {
+  const { t } = useLanguage()
   const [loading,  setLoading]  = useState(true)
   const [rules,    setRules]    = useState(DEFAULTS)
   const [saved,    setSaved]    = useState(false)
@@ -120,7 +134,7 @@ export default function AppointmentSettings() {
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (err) {
-      setError(err.message || 'Failed to save')
+      setError(err.message || t.ad_saveFailed)
     }
   }
 
@@ -193,8 +207,8 @@ export default function AppointmentSettings() {
     setClosureError('')
     const { startDate, reason } = newClosure
     const endDate = newClosure.endDate || startDate
-    if (!startDate) { setClosureError('Pick a start date'); return }
-    if (endDate < startDate) { setClosureError('End date is before start date'); return }
+    if (!startDate) { setClosureError(t.ad_pickStart); return }
+    if (endDate < startDate) { setClosureError(t.ad_endBefore); return }
     try {
       const row = await db.addTimeOff({ techId: null, startDate, endDate, reason })
       setClosures(c => [...c, row].sort((a, b) => a.start_date.localeCompare(b.start_date)))
@@ -209,74 +223,74 @@ export default function AppointmentSettings() {
     setClosures(c => c.filter(r => r.id !== id))
   }
 
-  if (loading) return <div className="text-center py-16 text-sm text-gray-400">Loading…</div>
+  if (loading) return <div className="text-center py-16 text-sm text-gray-400">{t.ad_loading}</div>
 
   const editingService = services.find(s => s.id === editingTechsFor)
 
   return (
     <div className="max-w-3xl mx-auto">
       <Link to="/admin/settings" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 mb-3">
-        <ChevronLeft size={16} /> Admin
+        <ChevronLeft size={16} /> {t.ad_admin}
       </Link>
-      <h1 className="text-2xl font-bold text-gray-900">Appointment Settings</h1>
+      <h1 className="text-2xl font-bold text-gray-900">{t.ad_linkAppt}</h1>
       <p className="text-sm text-gray-500 mt-0.5 mb-6">
-        Rules for online booking, how long each service takes, and days the salon is closed.
-        Tech shifts are set on the <Link to="/admin/shifts" className="text-pink-600 hover:underline">Shifts</Link> page.
+        {t.as_intro}{' '}
+        {t.as_introA} <Link to="/admin/shifts" className="text-pink-600 hover:underline">{t.ad_linkShifts}</Link> {t.as_introB}
       </p>
 
       <div className="flex flex-col gap-5">
         {/* ── Public links ── */}
         <Section
           icon={Link2}
-          title="Booking link"
-          desc="Put this link on your website, Instagram or Google profile. Customers book here without a login."
+          title={t.as_linkTitle}
+          desc={t.as_linkDesc}
         >
           <div className="flex flex-col gap-3">
-            <PublicLink label="Book an appointment" path="/book" />
-            <PublicLink label="Manage a booking (cancel / reschedule)" path="/book/manage" />
+            <PublicLink label={t.as_linkBook} path="/book" />
+            <PublicLink label={t.as_linkManage} path="/book/manage" />
           </div>
           {!rules.booking_enabled && (
             <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2 mt-3">
-              Online booking is switched off below. The page will tell customers to call the salon until you turn it on and save.
+              {t.as_offNote}
             </p>
           )}
         </Section>
 
         {/* ── Online booking + rules ── */}
         <form onSubmit={saveRules} className="flex flex-col gap-5">
-          <Section icon={CalendarClock} title="Online booking">
+          <Section icon={CalendarClock} title={t.as_online}>
             <Row
-              label="Accept online bookings"
-              hint="When off, the public booking page shows a 'not available' message. Leave off until you're ready to share the link."
+              label={t.as_accept}
+              hint={t.as_acceptH}
             >
               <Toggle on={rules.booking_enabled} onClick={() => setRule('booking_enabled', !rules.booking_enabled)} />
             </Row>
-            <Row label="Time slot interval" hint="How far apart the start times offered to customers are">
+            <Row label={t.as_interval} hint={t.as_intervalH}>
               <select value={rules.booking_slot_interval_min} onChange={e => setRule('booking_slot_interval_min', +e.target.value)} className={INPUT}>
-                {INTERVALS.map(m => <option key={m} value={m}>Every {m} minutes</option>)}
+                {INTERVALS.map(m => <option key={m} value={m}>{fill(t.as_every, { n: m })}</option>)}
               </select>
             </Row>
-            <Row label="Default lunch break" hint="Length used when staff add a lunch break on the calendar. They can make it longer or shorter each time.">
+            <Row label={t.as_lunch} hint={t.as_lunchH}>
               <select value={rules.lunch_duration_min} onChange={e => setRule('lunch_duration_min', +e.target.value)} className={INPUT}>
-                {[15, 20, 30, 45, 60, 90].map(m => <option key={m} value={m}>{m} minutes</option>)}
+                {[15, 20, 30, 45, 60, 90].map(m => <option key={m} value={m}>{fill(t.ad_minutes, { n: m })}</option>)}
               </select>
             </Row>
-            <Row label="Cleanup time between clients" hint="Gap kept free after each online booking before the same tech's next client. Not added between services for the same person.">
+            <Row label={t.as_cleanup} hint={t.as_cleanupH}>
               <select value={rules.booking_cleanup_min} onChange={e => setRule('booking_cleanup_min', +e.target.value)} className={INPUT}>
-                {CLEANUPS.map(m => <option key={m} value={m}>{m === 0 ? 'None' : `${m} minutes`}</option>)}
+                {CLEANUPS.map(m => <option key={m} value={m}>{m === 0 ? t.ad_none : fill(t.ad_minutes, { n: m })}</option>)}
               </select>
             </Row>
-            <Row label="Minimum notice" hint="Customers can't book closer to the start time than this">
+            <Row label={t.as_notice} hint={t.as_noticeH}>
               <select value={rules.booking_min_notice_min} onChange={e => setRule('booking_min_notice_min', +e.target.value)} className={INPUT}>
-                {NOTICE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                {NOTICE.map(v => <option key={v} value={v}>{noticeLabel(t, v)}</option>)}
               </select>
             </Row>
-            <Row label="Book up to" hint="How far ahead customers can book">
+            <Row label={t.as_advance} hint={t.as_advanceH}>
               <select value={rules.booking_max_advance_days} onChange={e => setRule('booking_max_advance_days', +e.target.value)} className={INPUT}>
-                {ADVANCE.map(([v, l]) => <option key={v} value={v}>{l} ahead</option>)}
+                {ADVANCE.map(v => <option key={v} value={v}>{advanceLabel(t, v)}</option>)}
               </select>
             </Row>
-            <Row label="Cancel / reschedule cutoff" hint="Customers can change their booking online until this many hours before">
+            <Row label={t.as_cutoff} hint={t.as_cutoffH}>
               <div className="flex items-center gap-2">
                 <input
                   type="number" min="0" max="168" step="1"
@@ -284,25 +298,25 @@ export default function AppointmentSettings() {
                   onChange={e => setRule('booking_cancel_cutoff_hours', Math.max(0, parseInt(e.target.value) || 0))}
                   className={`${INPUT} w-24`}
                 />
-                <span className="text-sm text-gray-500">hours</span>
+                <span className="text-sm text-gray-500">{t.as_hoursUnit}</span>
               </div>
             </Row>
           </Section>
 
           <Section
             icon={Users}
-            title="Groups & approval"
+            title={t.as_groups}
           >
-            <Row label="Maximum group size" hint="Most people one customer can book for at once (including themselves)">
+            <Row label={t.as_maxGroup} hint={t.as_maxGroupH}>
               <select value={rules.booking_max_group_size} onChange={e => setRule('booking_max_group_size', +e.target.value)} className={INPUT}>
                 {Array.from({ length: 10 }, (_, i) => i + 1).map(n => (
-                  <option key={n} value={n}>{n === 1 ? '1 (no groups)' : `${n} people`}</option>
+                  <option key={n} value={n}>{n === 1 ? t.as_noGroups : fill(t.as_people, { n })}</option>
                 ))}
               </select>
             </Row>
             <Row
-              label="Approval needed above"
-              hint="Online bookings worth more than this (before tax) wait for an owner or manager to approve. 0 = never."
+              label={t.as_approval}
+              hint={t.as_approvalH}
             >
               <div className="flex items-center gap-2">
                 <span className="text-sm text-gray-500">$</span>
@@ -316,14 +330,13 @@ export default function AppointmentSettings() {
             </Row>
             {rules.booking_approval_threshold > 0 && (
               <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2 mt-2">
-                Bookings over {fmt(rules.booking_approval_threshold)} will show as <strong>Pending approval</strong> on the calendar.
-                The time stays held until you approve or decline.
+                {fill(t.as_approvalA, { x: fmt(rules.booking_approval_threshold) })} <strong>{t.as_pending}</strong> {t.as_approvalB}
               </p>
             )}
           </Section>
 
-          <Section icon={Mail} title="Customer emails">
-            <Row label="Send confirmation emails" hint="Coming later — needs an email address on your salon's domain">
+          <Section icon={Mail} title={t.as_emails}>
+            <Row label={t.as_sendEmails} hint={t.as_sendEmailsH}>
               <Toggle on={false} disabled onClick={() => {}} />
             </Row>
           </Section>
@@ -333,7 +346,7 @@ export default function AppointmentSettings() {
               type="submit"
               className="w-full flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-pink-700"
             >
-              {saved ? <><Check size={16} /> Saved</> : 'Save booking rules'}
+              {saved ? <><Check size={16} /> {t.ad_saved}</> : t.as_saveRules}
             </button>
             {error && <p className="text-sm text-red-600 text-center mt-2">{error}</p>}
           </div>
@@ -342,11 +355,11 @@ export default function AppointmentSettings() {
         {/* ── Services ── */}
         <Section
           icon={Clock}
-          title="Services on the booking page"
-          desc="Use the arrows to set the order customers see: categories become the tabs (top = first tab), services are listed top to bottom. Use the longest time any tech takes. Changes save straight away. Tap the tech count to choose who can do a service."
+          title={t.as_svcTitle}
+          desc={t.as_svcDesc}
         >
           {orderError && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 mb-3">{orderError}</p>}
-          {categories.length === 0 && <p className="text-sm text-gray-400">No active services.</p>}
+          {categories.length === 0 && <p className="text-sm text-gray-400">{t.ad_noServices}</p>}
           <div className="flex flex-col gap-4">
             {categories.map((cat, ci) => (
               <div key={cat} className="border border-gray-100 rounded-lg overflow-hidden">
@@ -357,7 +370,7 @@ export default function AppointmentSettings() {
                     onDown={ci < categories.length - 1 ? () => moveCategory(cat, 1) : null}
                   />
                   <span className="text-xs font-semibold text-gray-700 flex-1">{cat}</span>
-                  <span className="text-[11px] text-gray-400">{ci === 0 ? 'First tab' : `Tab ${ci + 1}`}</span>
+                  <span className="text-[11px] text-gray-400">{ci === 0 ? t.as_firstTab : fill(t.as_tab, { n: ci + 1 })}</span>
                 </div>
                 {servicesIn(cat).map((svc, si, arr) => {
                   const count = techsFor(svc.id).length
@@ -370,13 +383,13 @@ export default function AppointmentSettings() {
                       />
                       <div className="flex-1 min-w-[140px]">
                         <p className="text-sm font-medium text-gray-900">{svc.name}</p>
-                        <p className="text-xs text-gray-500">{svc.price > 0 ? fmt(svc.price) : 'Custom price'}</p>
+                        <p className="text-xs text-gray-500">{svc.price > 0 ? fmt(svc.price) : t.as_customPrice}</p>
                       </div>
                       <select
                         value={svc.duration_min ?? 30}
                         onChange={e => updateService(svc.id, { duration_min: +e.target.value })}
                         className="border border-gray-300 rounded-lg px-2 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500"
-                        title="Duration"
+                        title={t.as_duration}
                       >
                         {DURATIONS.map(m => <option key={m} value={m}>{formatDuration(m)}</option>)}
                       </select>
@@ -387,8 +400,8 @@ export default function AppointmentSettings() {
                           count === 0 ? 'border-red-200 bg-red-50 text-red-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'
                         }`}
                       >
-                        {count === 0 ? <span className="flex items-center gap-1"><AlertTriangle size={12} /> No techs</span>
-                          : `${count} tech${count === 1 ? '' : 's'}`}
+                        {count === 0 ? <span className="flex items-center gap-1"><AlertTriangle size={12} /> {t.as_noTechs}</span>
+                          : fill(t.as_techCount, { n: count })}
                       </button>
                       <label className="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer">
                         <input
@@ -397,7 +410,7 @@ export default function AppointmentSettings() {
                           onChange={e => updateService(svc.id, { bookable_online: e.target.checked })}
                           className="rounded"
                         />
-                        Online
+                        {t.as_onlineChk}
                       </label>
                       <button
                         type="button"
@@ -405,9 +418,9 @@ export default function AppointmentSettings() {
                         className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-lg border ${
                           svc.description ? 'border-pink-200 bg-pink-50 text-pink-700' : 'border-gray-200 text-gray-500 hover:bg-gray-50'
                         }`}
-                        title={svc.description || 'Add a description for the booking page'}
+                        title={svc.description || t.as_addDescT}
                       >
-                        <FileText size={12} /> {svc.description ? 'Description' : 'Add description'}
+                        <FileText size={12} /> {svc.description ? t.as_desc : t.as_addDesc}
                       </button>
                       {editingDesc === svc.id && (
                         <DescriptionEditor
@@ -433,8 +446,8 @@ export default function AppointmentSettings() {
         {/* ── Closed dates ── */}
         <Section
           icon={CalendarX}
-          title="Salon closed dates"
-          desc="Holidays and other days the whole salon is closed. Nobody can be booked on these days."
+          title={t.as_closedTitle}
+          desc={t.as_closedDesc}
         >
           {closures.length > 0 && (
             <div className="flex flex-col gap-2 mb-4">
@@ -456,22 +469,22 @@ export default function AppointmentSettings() {
           )}
           <form onSubmit={addClosure} className="flex flex-wrap items-end gap-2">
             <div>
-              <label className="block text-xs text-gray-500 mb-1">From</label>
+              <label className="block text-xs text-gray-500 mb-1">{t.ad_from}</label>
               <input type="date" value={newClosure.startDate} min={torontoToday()}
                 onChange={e => setNewClosure(n => ({ ...n, startDate: e.target.value }))} className={INPUT} />
             </div>
             <div>
-              <label className="block text-xs text-gray-500 mb-1">To (optional)</label>
+              <label className="block text-xs text-gray-500 mb-1">{t.ad_toOpt}</label>
               <input type="date" value={newClosure.endDate} min={newClosure.startDate || torontoToday()}
                 onChange={e => setNewClosure(n => ({ ...n, endDate: e.target.value }))} className={INPUT} />
             </div>
             <div className="flex-1 min-w-[140px]">
-              <label className="block text-xs text-gray-500 mb-1">Reason</label>
-              <input value={newClosure.reason} placeholder="e.g. Christmas Day"
+              <label className="block text-xs text-gray-500 mb-1">{t.ad_reason}</label>
+              <input value={newClosure.reason} placeholder={t.as_closedPh}
                 onChange={e => setNewClosure(n => ({ ...n, reason: e.target.value }))} className={`${INPUT} w-full`} />
             </div>
             <button type="submit" className="flex items-center gap-1 bg-pink-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-pink-700">
-              <Plus size={15} /> Add
+              <Plus size={15} /> {t.ad_add}
             </button>
           </form>
           {closureError && <p className="text-xs text-red-600 mt-2">{closureError}</p>}
@@ -495,6 +508,7 @@ const DESC_MAX = 300
 
 /** Inline editor for a service's booking-page description. onSave returns an error message or null. */
 function DescriptionEditor({ initial, onSave, onClose }) {
+  const { t } = useLanguage()
   const [text, setText] = useState(initial)
   const [state, setState] = useState({ saving: false, error: '' })
 
@@ -513,15 +527,15 @@ function DescriptionEditor({ initial, onSave, onClose }) {
         maxLength={DESC_MAX}
         value={text}
         onChange={e => setText(e.target.value)}
-        placeholder="e.g. Long-lasting gel polish with cuticle care and a relaxing hand massage. Lasts 2–3 weeks."
+        placeholder={t.as_descPh}
         className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500"
       />
       <div className="flex items-center gap-2 mt-1">
-        <span className="text-[11px] text-gray-400 flex-1">Shown to clients on the booking page only · {text.length}/{DESC_MAX}</span>
-        <button type="button" onClick={onClose} className="text-xs text-gray-500 hover:text-gray-800 px-2 py-1">Cancel</button>
+        <span className="text-[11px] text-gray-400 flex-1">{fill(t.as_descNote, { n: text.length, max: DESC_MAX })}</span>
+        <button type="button" onClick={onClose} className="text-xs text-gray-500 hover:text-gray-800 px-2 py-1">{t.ad_cancel}</button>
         <button type="button" onClick={save} disabled={state.saving}
           className="text-xs font-medium bg-pink-600 text-white rounded-lg px-3 py-1 hover:bg-pink-700 disabled:opacity-50">
-          {state.saving ? 'Saving…' : 'Save'}
+          {state.saving ? t.ad_saving : t.ad_save}
         </button>
       </div>
       {state.error && <p className="text-xs text-red-600 mt-1">{state.error}</p>}
@@ -530,16 +544,18 @@ function DescriptionEditor({ initial, onSave, onClose }) {
 }
 
 function OrderArrows({ label, onUp, onDown }) {
+  const { t } = useLanguage()
   const cls = 'p-0.5 rounded text-gray-400 hover:text-pink-600 hover:bg-white disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-gray-400'
   return (
     <span className="flex flex-col shrink-0">
-      <button type="button" disabled={!onUp} onClick={onUp ?? undefined} className={cls} aria-label={`Move ${label} up`}><ChevronUp size={15} /></button>
-      <button type="button" disabled={!onDown} onClick={onDown ?? undefined} className={cls} aria-label={`Move ${label} down`}><ChevronDown size={15} /></button>
+      <button type="button" disabled={!onUp} onClick={onUp ?? undefined} className={cls} aria-label={fill(t.as_moveUp, { x: label })}><ChevronUp size={15} /></button>
+      <button type="button" disabled={!onDown} onClick={onDown ?? undefined} className={cls} aria-label={fill(t.as_moveDown, { x: label })}><ChevronDown size={15} /></button>
     </span>
   )
 }
 
 function PublicLink({ label, path }) {
+  const { t } = useLanguage()
   const url = `${window.location.origin}${path}`
   const [copied, setCopied] = useState(false)
 
@@ -579,16 +595,16 @@ function PublicLink({ label, path }) {
             copied ? 'border-green-300 bg-green-50 text-green-700' : 'border-gray-300 text-gray-700 hover:bg-gray-50'
           }`}
         >
-          {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
+          {copied ? <><Check size={14} /> {t.as_copied}</> : <><Copy size={14} /> {t.as_copy}</>}
         </button>
         <a
           href={url}
           target="_blank"
           rel="noopener noreferrer"
           className="flex items-center gap-1 shrink-0 rounded-lg px-3 py-2 text-sm font-medium border border-gray-300 text-gray-700 hover:bg-gray-50"
-          title="Open in a new tab"
+          title={t.as_openT}
         >
-          <ExternalLink size={14} /> <span className="hidden sm:inline">Open</span>
+          <ExternalLink size={14} /> <span className="hidden sm:inline">{t.as_open}</span>
         </a>
       </div>
     </div>
@@ -596,6 +612,7 @@ function PublicLink({ label, path }) {
 }
 
 function ServiceTechsModal({ service, techs, selected, onClose, onSave }) {
+  const { t } = useLanguage()
   const [ids, setIds] = useState(new Set(selected))
   const [saving, setSaving] = useState(false)
 
@@ -613,26 +630,26 @@ function ServiceTechsModal({ service, techs, selected, onClose, onSave }) {
     <div className="fixed inset-0 z-40 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white rounded-xl w-full max-w-sm p-5" onClick={e => e.stopPropagation()}>
         <div className="flex items-start justify-between mb-1">
-          <h3 className="font-semibold text-gray-900">Who can do {service.name}?</h3>
+          <h3 className="font-semibold text-gray-900">{fill(t.as_whoCan, { x: service.name })}</h3>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={18} /></button>
         </div>
-        <p className="text-xs text-gray-500 mb-4">Only ticked techs are offered for this service, including for "Any available".</p>
+        <p className="text-xs text-gray-500 mb-4">{t.as_whoCanH}</p>
         <div className="flex justify-end gap-3 text-xs mb-2">
-          <button className="text-pink-600 hover:underline" onClick={() => setIds(new Set(techs.map(t => t.id)))}>Select all</button>
-          <button className="text-gray-500 hover:underline" onClick={() => setIds(new Set())}>Clear</button>
+          <button className="text-pink-600 hover:underline" onClick={() => setIds(new Set(techs.map(x => x.id)))}>{t.ad_selectAll}</button>
+          <button className="text-gray-500 hover:underline" onClick={() => setIds(new Set())}>{t.ad_clear}</button>
         </div>
         <div className="flex flex-col gap-1 max-h-72 overflow-y-auto mb-4">
-          {techs.map(t => (
-            <label key={t.id} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-gray-50 cursor-pointer text-sm">
-              <input type="checkbox" checked={ids.has(t.id)} onChange={() => toggle(t.id)} className="rounded" />
-              {t.name}
+          {techs.map(x => (
+            <label key={x.id} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-gray-50 cursor-pointer text-sm">
+              <input type="checkbox" checked={ids.has(x.id)} onChange={() => toggle(x.id)} className="rounded" />
+              {x.name}
             </label>
           ))}
         </div>
         <div className="flex gap-2">
-          <button onClick={onClose} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">Cancel</button>
+          <button onClick={onClose} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.ad_cancel}</button>
           <button onClick={save} disabled={saving} className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700 disabled:opacity-50">
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? t.ad_saving : t.ad_save}
           </button>
         </div>
       </div>

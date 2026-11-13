@@ -83,7 +83,7 @@ export default function Techs() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{t.techs_title}</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Click a name to set services, shifts and time off · click a commission % to edit it</p>
+          <p className="text-sm text-gray-500 mt-0.5">{t.tc_intro}</p>
         </div>
         <button
           onClick={startAdd}
@@ -128,7 +128,7 @@ export default function Techs() {
                   onChange={e => setForm(f => ({ ...f, is_active: e.target.checked }))}
                   className="rounded"
                 />
-                Active
+                {t.tp_active}
               </label>
             </div>
           </div>
@@ -174,14 +174,14 @@ export default function Techs() {
                   <button
                     onClick={() => saveCommEdit(tech.id)}
                     className="p-1 rounded hover:bg-green-50 text-green-600"
-                    title="Save"
+                    title={t.ad_save}
                   >
                     <Check size={15} />
                   </button>
                   <button
                     onClick={cancelCommEdit}
                     className="p-1 rounded hover:bg-gray-100 text-gray-400"
-                    title="Cancel"
+                    title={t.ad_cancel}
                   >
                     <X size={15} />
                   </button>
@@ -190,7 +190,7 @@ export default function Techs() {
                 <button
                   onClick={() => startCommEdit(tech)}
                   className="group flex items-center gap-1 px-2.5 py-1 rounded-lg bg-pink-50 hover:bg-pink-100 transition-colors"
-                  title="Click to edit commission"
+                  title={t.tc_editComm}
                 >
                   <span className="text-sm font-semibold text-pink-700">
                     {(tech.commission_pct * 100).toFixed(1)}%
@@ -204,14 +204,14 @@ export default function Techs() {
               <button
                 onClick={() => startEdit(tech)}
                 className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700"
-                title="Edit name / settings"
+                title={t.tc_editName}
               >
                 <Edit2 size={14} />
               </button>
               <button
                 onClick={() => toggleActive(tech)}
                 className={`p-1.5 rounded-lg ${tech.is_active ? 'text-green-600 hover:bg-green-50' : 'text-gray-400 hover:bg-gray-100'}`}
-                title={tech.is_active ? 'Deactivate' : 'Activate'}
+                title={tech.is_active ? t.tc_deactivate : t.tc_activate}
               >
                 {tech.is_active ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}
               </button>

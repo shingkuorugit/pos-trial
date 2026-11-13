@@ -58,7 +58,7 @@ export default function ShiftEditor({ shifts, onChange, compact = false }) {
             type="button"
             onClick={() => remove(i)}
             className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg"
-            title="Remove shift"
+            title={t.se_remove}
           >
             <Trash2 size={14} />
           </button>

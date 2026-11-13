@@ -6,6 +6,7 @@ import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2, Gift, Rotate
 import { supabase } from '../../lib/supabase.js'
 import { useAuth } from '../../context/AuthContext'
 import { isLoyaltyOn, notifyLoyaltyChanged } from '../../hooks/useLoyalty.js'
+import { fill } from '../../utils/adminTranslations.js'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -40,8 +41,8 @@ export default function AdminSettings() {
 
   async function handleAddPreset(e) {
     e.preventDefault()
-    if (!newPreset.name.trim()) { setPresetError('Name is required'); return }
-    if (!newPreset.value || parseFloat(newPreset.value) <= 0) { setPresetError('Value must be greater than 0'); return }
+    if (!newPreset.name.trim()) { setPresetError(t.ad_nameReq); return }
+    if (!newPreset.value || parseFloat(newPreset.value) <= 0) { setPresetError(t.ad_valueReq); return }
     setPresetError('')
     const saved = await db.addDiscountPreset({
       name:  newPreset.name.trim(),
@@ -49,7 +50,7 @@ export default function AdminSettings() {
       value: parseFloat(newPreset.value),
       sort_order: presets.length,
     })
-    if (!saved) { setPresetError('Failed to save — please try again'); return }
+    if (!saved) { setPresetError(t.ad_saveFailed); return }
     setPresets(prev => [...prev, saved])
     setNewPreset(EMPTY_PRESET)
   }
@@ -76,7 +77,7 @@ export default function AdminSettings() {
       set('loyalty_enabled', next)
       notifyLoyaltyChanged()
     } catch (err) {
-      setSwitchError(err.message || 'Could not change the setting — try again.')
+      setSwitchError(err.message || t.ad_switchFail)
     } finally {
       setSwitching(false)
     }
@@ -91,16 +92,16 @@ export default function AdminSettings() {
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (err) {
-      setSaveError(err.message || 'Failed to save — please try again')
+      setSaveError(err.message || t.ad_saveFailed)
     }
   }
 
   const adminLinks = [
-    { to: '/admin/services', label: 'Services',    desc: 'Manage service catalog and pricing' },
-    { to: '/admin/techs',    label: 'Nail Techs',  desc: 'Staff, commission, services they do' },
-    { to: '/admin/shifts',   label: 'Shifts',      desc: 'Who works when, day changes' },
-    { to: '/admin/appointments', label: 'Appointment Settings', desc: 'Booking rules, service lengths, closed dates' },
-    { to: '/activity',       label: 'Staff Activity', desc: 'Cancellations, deletes, voids and other flagged actions' },
+    { to: '/admin/services', label: t.ad_linkServices, desc: t.ad_linkServicesD },
+    { to: '/admin/techs',    label: t.ad_linkTechs,    desc: t.ad_linkTechsD },
+    { to: '/admin/shifts',   label: t.ad_linkShifts,   desc: t.ad_linkShiftsD },
+    { to: '/admin/appointments', label: t.ad_linkAppt, desc: t.ad_linkApptD },
+    { to: '/activity',       label: t.ad_linkActivity, desc: t.ad_linkActivityD },
   ]
 
   if (loading || !settings) {
@@ -125,7 +126,7 @@ export default function AdminSettings() {
 
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="font-semibold text-gray-800 mb-4 flex items-center gap-2">
-            <Settings2 size={16} /> Global Settings
+            <Settings2 size={16} /> {t.ad_global}
           </h2>
           <div className="flex flex-col gap-4">
             <div>
@@ -133,7 +134,7 @@ export default function AdminSettings() {
               <input
                 value={settings.salon_name || ''}
                 onChange={e => set('salon_name', e.target.value)}
-                placeholder="e.g. Glamour Nails"
+                placeholder={fill(t.ad_eg, { x: 'Glamour Nails' })}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </div>
@@ -143,10 +144,10 @@ export default function AdminSettings() {
                 type="number" step="0.01" min="0" max="100"
                 value={settings.tax_rate != null ? parseFloat((settings.tax_rate * 100).toFixed(4)) : ''}
                 onChange={e => set('tax_rate', parseFloat(e.target.value) / 100)}
-                placeholder="e.g. 13"
+                placeholder={fill(t.ad_eg, { x: 13 })}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
-              <p className="text-xs text-gray-400 mt-1">Ontario HST = 13%</p>
+              <p className="text-xs text-gray-400 mt-1">{t.ad_taxHint}</p>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_tillFloat}</label>
@@ -154,10 +155,10 @@ export default function AdminSettings() {
                 type="number" step="1" min="0"
                 value={settings.till_float ?? 150}
                 onChange={e => set('till_float', parseFloat(e.target.value) || 0)}
-                placeholder="e.g. 150"
+                placeholder={fill(t.ad_eg, { x: 150 })}
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
-              <p className="text-xs text-gray-400 mt-1">Amount to return to the cash till before closing</p>
+              <p className="text-xs text-gray-400 mt-1">{t.ad_tillHint}</p>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_currency}</label>
@@ -166,14 +167,14 @@ export default function AdminSettings() {
                 onChange={e => set('currency', e.target.value)}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               >
-                <option value="CAD">CAD (Canadian Dollar)</option>
-                <option value="USD">USD (US Dollar)</option>
+                <option value="CAD">{t.ad_cad}</option>
+                <option value="USD">{t.ad_usd}</option>
               </select>
             </div>
           </div>
         </div>
 
-        <h2 className="text-lg font-bold text-gray-800 mt-2">Other</h2>
+        <h2 className="text-lg font-bold text-gray-800 mt-2">{t.ad_other}</h2>
 
         {/* ── Credit Card Surcharge ── */}
         <div className="bg-white rounded-xl border border-gray-200 p-5">
@@ -181,10 +182,10 @@ export default function AdminSettings() {
             <CreditCard size={16} /> {t.settings_creditSurcharge}
           </h2>
           <p className="text-xs text-gray-500 mb-4">
-            Added to the bill when the customer pays by credit card. Does not apply to debit. Set to 0 to disable.
+            {t.ad_surchargeD}
           </p>
           <div className="flex flex-col gap-4">
-            <SettingRow label="Surcharge Type">
+            <SettingRow label={t.ad_surchargeType}>
               <div className="flex rounded-lg overflow-hidden border border-gray-300 w-fit">
                 {[['percent', '%'], ['fixed', '$']].map(([m, label]) => (
                   <button
@@ -203,10 +204,10 @@ export default function AdminSettings() {
               </div>
             </SettingRow>
             <SettingRow
-              label="Surcharge Amount"
+              label={t.ad_surchargeAmt}
               hint={(settings.credit_surcharge_mode ?? 'percent') === 'percent'
-                ? 'Enter a percentage, e.g. 2.5 for 2.5%'
-                : 'Enter a flat dollar amount, e.g. 1.50'}
+                ? t.ad_surchargePctH
+                : t.ad_surchargeFixH}
             >
               <input
                 type="number"
@@ -215,15 +216,15 @@ export default function AdminSettings() {
                 max={(settings.credit_surcharge_mode ?? 'percent') === 'percent' ? 100 : undefined}
                 value={settings.credit_surcharge_value ?? ''}
                 onChange={e => set('credit_surcharge_value', parseFloat(e.target.value) || 0)}
-                placeholder="0 = disabled"
+                placeholder={t.ad_zeroOff}
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </SettingRow>
             {parseFloat(settings.credit_surcharge_value) > 0 && (
               <p className="text-xs text-orange-700 bg-orange-50 rounded-lg px-3 py-2">
                 {(settings.credit_surcharge_mode ?? 'percent') === 'percent'
-                  ? `Credit card payments will be charged an extra ${settings.credit_surcharge_value}%.`
-                  : `Credit card payments will be charged an extra $${parseFloat(settings.credit_surcharge_value).toFixed(2)}.`}
+                  ? fill(t.ad_surchargePctN, { x: settings.credit_surcharge_value })
+                  : fill(t.ad_surchargeFixN, { x: parseFloat(settings.credit_surcharge_value).toFixed(2) })}
               </p>
             )}
           </div>
@@ -235,9 +236,9 @@ export default function AdminSettings() {
             <Banknote size={16} /> {t.settings_cashDiscount}
           </h2>
           <p className="text-xs text-gray-500 mb-4">
-            Percentage discount applied when the entire bill is paid in cash (no card, debit, or gift card). Set to 0 to disable.
+            {t.ad_cashDiscD}
           </p>
-          <SettingRow label="Discount (%)" hint="e.g. 10 for 10% off — applied to the service total">
+          <SettingRow label={t.ad_cashDiscLbl} hint={t.ad_cashDiscHint}>
             <input
               type="number"
               step="0.1"
@@ -245,13 +246,13 @@ export default function AdminSettings() {
               max="100"
               value={settings.cash_discount_pct ?? ''}
               onChange={e => set('cash_discount_pct', parseFloat(e.target.value) || 0)}
-              placeholder="0 = disabled"
+              placeholder={t.ad_zeroOff}
               className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
             />
           </SettingRow>
           {parseFloat(settings.cash_discount_pct) > 0 && (
             <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 mt-4">
-              Customers paying 100% in cash receive a {settings.cash_discount_pct}% discount.
+              {fill(t.ad_cashDiscN, { x: settings.cash_discount_pct })}
             </p>
           )}
         </div>
@@ -262,12 +263,10 @@ export default function AdminSettings() {
             <h2 className="font-semibold text-gray-800 flex items-center gap-2">
               <Gift size={16} /> {t.settings_loyalty}
             </h2>
-            <LoyaltySwitch on={loyaltyOn} busy={switching} onChange={toggleLoyalty} />
+            <LoyaltySwitch on={loyaltyOn} busy={switching} onChange={toggleLoyalty} t={t} />
           </div>
           <p className="text-xs text-gray-500 mb-4">
-            {loyaltyOn
-              ? 'On — clients earn credits on pre-tax service spending and can redeem them for a dollar discount.'
-              : 'Off — no credits are earned or redeemed, and the Loyalty tab is hidden. Turn it on for slow periods (e.g. winter). Credits clients already have are kept until you reset them.'}
+            {loyaltyOn ? t.ad_loyaltyOnD : t.ad_loyaltyOffD}
           </p>
           {switchError && <p className="text-xs text-red-600 mb-3">{switchError}</p>}
           <div className={`flex flex-col gap-4 ${loyaltyOn ? '' : 'opacity-60'}`}>
@@ -276,7 +275,7 @@ export default function AdminSettings() {
                 type="number" step="1" min="0"
                 value={settings.loyalty_spend_threshold ?? ''}
                 onChange={e => set('loyalty_spend_threshold', parseFloat(e.target.value) || 0)}
-                placeholder="0 = disabled"
+                placeholder={t.ad_zeroOff}
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </SettingRow>
@@ -285,24 +284,24 @@ export default function AdminSettings() {
                 type="number" step="0.01" min="0"
                 value={settings.loyalty_credit_value ?? ''}
                 onChange={e => set('loyalty_credit_value', parseFloat(e.target.value) || 0)}
-                placeholder="e.g. 10.00"
+                placeholder={fill(t.ad_eg, { x: '10.00' })}
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </SettingRow>
             {parseFloat(settings.loyalty_spend_threshold) > 0 && parseFloat(settings.loyalty_credit_value) > 0 && (
               <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2">
-                Every ${parseFloat(settings.loyalty_spend_threshold).toFixed(0)} spent earns 1 credit worth ${parseFloat(settings.loyalty_credit_value).toFixed(2)} off.
+                {fill(t.ad_loyaltyN, { a: parseFloat(settings.loyalty_spend_threshold).toFixed(0), b: parseFloat(settings.loyalty_credit_value).toFixed(2) })}
               </p>
             )}
           </div>
           <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between gap-3">
-            <p className="text-xs text-gray-500">Start fresh: set every client's credits back to 0.</p>
+            <p className="text-xs text-gray-500">{t.ad_resetHint}</p>
             <button
               type="button"
               onClick={() => setResetOpen(true)}
               className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 text-red-700 text-sm font-medium hover:bg-red-50"
             >
-              <RotateCcw size={14} /> Reset all credits
+              <RotateCcw size={14} /> {t.ad_resetBtn}
             </button>
           </div>
         </div>
@@ -321,10 +320,10 @@ export default function AdminSettings() {
       {/* ── Discount Presets ── */}
       <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
         <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
-          <Tag size={16} /> Discount Presets
+          <Tag size={16} /> {t.ad_presets}
         </h2>
         <p className="text-xs text-gray-500 mb-4">
-          Saved discounts that appear as a quick-select dropdown on the slip form.
+          {t.ad_presetsD}
         </p>
 
         {/* Existing presets */}
@@ -335,7 +334,7 @@ export default function AdminSettings() {
                 <span className="font-medium text-gray-800">{p.name}</span>
                 <div className="flex items-center gap-3">
                   <span className="text-gray-500">
-                    {p.mode === 'percent' ? `${parseFloat(p.value)}%` : `$${parseFloat(p.value).toFixed(2)}`} off
+                    {fill(t.ad_presetOff, { x: p.mode === 'percent' ? `${parseFloat(p.value)}%` : `${parseFloat(p.value).toFixed(2)}` })}
                   </span>
                   <button
                     type="button"
@@ -355,7 +354,7 @@ export default function AdminSettings() {
           <div className="flex gap-2">
             <input
               type="text"
-              placeholder="Name (e.g. Student Discount)"
+              placeholder={t.ad_presetName}
               value={newPreset.name}
               onChange={e => setNewPreset(p => ({ ...p, name: e.target.value }))}
               className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
@@ -377,7 +376,7 @@ export default function AdminSettings() {
             <input
               type="number" step="0.01" min="0"
               max={newPreset.mode === 'percent' ? 100 : undefined}
-              placeholder={newPreset.mode === 'percent' ? 'e.g. 10' : '0.00'}
+              placeholder={newPreset.mode === 'percent' ? fill(t.ad_eg, { x: 10 }) : '0.00'}
               value={newPreset.value}
               onChange={e => setNewPreset(p => ({ ...p, value: e.target.value }))}
               className="w-24 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
@@ -386,7 +385,7 @@ export default function AdminSettings() {
               type="submit"
               className="flex items-center gap-1 bg-pink-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-pink-700 shrink-0"
             >
-              <Plus size={15} /> Add
+              <Plus size={15} /> {t.ad_add}
             </button>
           </div>
           {presetError && <p className="text-xs text-red-600">{presetError}</p>}
@@ -398,7 +397,7 @@ export default function AdminSettings() {
   )
 }
 
-function LoyaltySwitch({ on, busy, onChange }) {
+function LoyaltySwitch({ on, busy, onChange, t }) {
   return (
     <button
       type="button"
@@ -408,7 +407,7 @@ function LoyaltySwitch({ on, busy, onChange }) {
       onClick={onChange}
       className="shrink-0 inline-flex items-center gap-2 text-sm font-medium disabled:opacity-50"
     >
-      <span className={on ? 'text-green-700' : 'text-gray-500'}>{on ? 'On' : 'Off'}</span>
+      <span className={on ? 'text-green-700' : 'text-gray-500'}>{on ? t.ad_on : t.ad_off}</span>
       <span className={`relative w-11 h-6 rounded-full transition-colors ${on ? 'bg-green-500' : 'bg-gray-300'}`}>
         <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
       </span>
@@ -420,6 +419,7 @@ function LoyaltySwitch({ on, busy, onChange }) {
 // wiping every client's credits.
 function ResetCreditsModal({ onClose }) {
   const { user } = useAuth()
+  const { t } = useLanguage()
   const [password, setPassword] = useState('')
   const [confirmText, setConfirmText] = useState('')
   const [busy, setBusy]   = useState(false)
@@ -432,10 +432,10 @@ function ResetCreditsModal({ onClose }) {
     setBusy(true)
     try {
       const { error: authErr } = await supabase.auth.signInWithPassword({ email: user.email, password })
-      if (authErr) { setError('Incorrect password.'); return }
+      if (authErr) { setError(t.ad_wrongPw); return }
       setDone(await db.resetAllLoyaltyCredits())
     } catch (err) {
-      setError(err.message || 'Reset failed — try again.')
+      setError(err.message || t.ad_resetFail)
     } finally {
       setBusy(false)
     }
@@ -446,25 +446,25 @@ function ResetCreditsModal({ onClose }) {
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6" onClick={e => e.stopPropagation()}>
         {done ? (
           <>
-            <h2 className="text-lg font-bold text-gray-900 mb-2">Credits reset</h2>
+            <h2 className="text-lg font-bold text-gray-900 mb-2">{t.ad_resetDone}</h2>
             <p className="text-sm text-gray-600 mb-5">
               {done.clients > 0
-                ? `Cleared credits for ${done.clients} client${done.clients !== 1 ? 's' : ''}. Everyone is at 0.`
-                : 'No client had credits — nothing to clear.'}
+                ? fill(t.ad_resetCleared, { n: done.clients })
+                : t.ad_resetNone}
             </p>
-            <button onClick={onClose} className="w-full bg-pink-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-pink-700">Done</button>
+            <button onClick={onClose} className="w-full bg-pink-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-pink-700">{t.ad_done}</button>
           </>
         ) : (
           <form onSubmit={handleReset} className="flex flex-col gap-3">
             <div className="flex items-center gap-2">
               <div className="w-9 h-9 rounded-full bg-red-100 flex items-center justify-center"><Lock size={16} className="text-red-600" /></div>
-              <h2 className="text-lg font-bold text-gray-900">Reset all credits?</h2>
+              <h2 className="text-lg font-bold text-gray-900">{t.ad_resetTitle}</h2>
             </div>
             <p className="text-sm text-gray-600">
-              Every client's loyalty credits go back to 0. This can't be undone. Past slips and their discounts are not changed.
+              {t.ad_resetWarn}
             </p>
             <label className="text-sm text-gray-700">
-              Type <span className="font-semibold">RESET</span> to confirm
+              {t.ad_typeA} <span className="font-semibold">RESET</span> {t.ad_typeB}
               <input
                 value={confirmText}
                 onChange={e => setConfirmText(e.target.value)}
@@ -472,7 +472,7 @@ function ResetCreditsModal({ onClose }) {
               />
             </label>
             <label className="text-sm text-gray-700">
-              Admin password
+              {t.ad_adminPw}
               <input
                 type="password"
                 value={password}
@@ -482,13 +482,13 @@ function ResetCreditsModal({ onClose }) {
             </label>
             {error && <p className="text-xs text-red-600">{error}</p>}
             <div className="flex gap-2 mt-1">
-              <button type="button" onClick={onClose} className="flex-1 border border-gray-300 rounded-lg py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
+              <button type="button" onClick={onClose} className="flex-1 border border-gray-300 rounded-lg py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">{t.ad_cancel}</button>
               <button
                 type="submit"
                 disabled={busy || !password || confirmText.trim().toUpperCase() !== 'RESET'}
                 className="flex-1 bg-red-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-red-700 disabled:opacity-50"
               >
-                {busy ? 'Resetting…' : 'Reset credits'}
+                {busy ? t.ad_resetting : t.ad_resetGo}
               </button>
             </div>
           </form>

@@ -64,7 +64,7 @@ export default function Activity() {
 
   const flaggedCount = all.filter(r => r.flagged).length
   const statusName = s => t[`cal_status_${s}`] ?? s
-  const roleName = v => ROLES.find(x => x.value === v)?.label ?? v ?? '—'
+  const roleName = v => t['role_' + v] ?? ROLES.find(x => x.value === v)?.label ?? v ?? '—'
 
   function describe(r) {
     switch (r.action) {

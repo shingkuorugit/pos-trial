@@ -302,7 +302,7 @@ export default function StaffSettings() {
                 <button onClick={() => startEdit(tech)} disabled={editingId !== null} className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
                   <Edit2 size={13} /> {t.techs_edit}
                 </button>
-                <button onClick={() => toggleActive(tech)} disabled={editingId !== null} title={tech.is_active ? 'Deactivate' : 'Activate'} className={`p-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed ${tech.is_active ? 'text-green-600 hover:bg-green-50' : 'text-gray-400 hover:bg-gray-100'}`}>
+                <button onClick={() => toggleActive(tech)} disabled={editingId !== null} title={tech.is_active ? t.tc_deactivate : t.tc_activate} className={`p-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed ${tech.is_active ? 'text-green-600 hover:bg-green-50' : 'text-gray-400 hover:bg-gray-100'}`}>
                   {tech.is_active ? <ToggleRight size={22} /> : <ToggleLeft size={22} />}
                 </button>
               </div>
@@ -381,8 +381,8 @@ export default function StaffSettings() {
                         className="mt-0.5 accent-pink-600"
                       />
                       <div>
-                        <p className="text-sm font-medium text-gray-800">{r.label}</p>
-                        <p className="text-xs text-gray-500">{r.desc}</p>
+                        <p className="text-sm font-medium text-gray-800">{t['role_' + r.value] ?? r.label}</p>
+                        <p className="text-xs text-gray-500">{t['roleD_' + r.value] ?? r.desc}</p>
                       </div>
                     </label>
                   ))}
@@ -436,26 +436,26 @@ export default function StaffSettings() {
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${ROLE_COLORS[u.role] ?? 'bg-gray-100 text-gray-600'}`}>
-                      {ROLES.find(r => r.value === u.role)?.label ?? u.role}
+                      {t['role_' + u.role] ?? ROLES.find(r => r.value === u.role)?.label ?? u.role}
                     </span>
                     <button
                       onClick={() => accessFor === u.id ? setAccessFor(null) : openAccess(u)}
                       className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-lg border transition-colors ${accessFor === u.id ? 'border-pink-300 text-pink-700 bg-pink-50' : 'border-gray-200 text-gray-600 hover:border-pink-300 hover:text-pink-700'}`}
-                      title="Change role / permissions"
+                      title={t.st_accessT}
                     >
-                      <ShieldCheck size={13} /> Access
+                      <ShieldCheck size={13} /> {t.st_access}
                     </button>
                     <button
                       onClick={() => { setAccessFor(null); pwUserId === u.id ? closePwForm() : openPwForm(u) }}
                       className={`p-1.5 rounded-lg transition-colors ${pwUserId === u.id ? 'text-pink-600 bg-pink-50' : 'text-gray-300 hover:text-pink-500 hover:bg-pink-50'}`}
-                      title="Change password"
+                      title={t.st_changePw}
                     >
                       <KeyRound size={14} />
                     </button>
                     <button
                       onClick={() => handleDeleteLogin(u.id, u.name)}
                       className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg"
-                      title="Remove login"
+                      title={t.st_removeLogin}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -464,9 +464,9 @@ export default function StaffSettings() {
 
                 {accessFor === u.id && (
                   <div className="border-t border-pink-100 bg-pink-50 px-5 py-4">
-                    <p className="text-xs font-semibold text-pink-700 uppercase tracking-wide mb-3">Access — {u.name}</p>
+                    <p className="text-xs font-semibold text-pink-700 uppercase tracking-wide mb-3">{t.st_access} — {u.name}</p>
                     {u.id === currentUser?.id ? (
-                      <p className="text-sm text-gray-600 mb-3">You can't change your own role. Another owner can.</p>
+                      <p className="text-sm text-gray-600 mb-3">{t.st_ownRole}</p>
                     ) : (
                       <div className="flex flex-col gap-2 mb-3">
                         {ROLES.map(r => (
@@ -474,8 +474,8 @@ export default function StaffSettings() {
                             <input type="radio" name={`role-${u.id}`} value={r.value} checked={accessDraft.role === r.value}
                               onChange={() => setAccessDraft(d => ({ ...d, role: r.value }))} className="mt-0.5 accent-pink-600" />
                             <div>
-                              <p className="text-sm font-medium text-gray-800">{r.label}</p>
-                              <p className="text-xs text-gray-500">{r.desc}</p>
+                              <p className="text-sm font-medium text-gray-800">{t['role_' + r.value] ?? r.label}</p>
+                              <p className="text-xs text-gray-500">{t['roleD_' + r.value] ?? r.desc}</p>
                             </div>
                           </label>
                         ))}
@@ -485,11 +485,11 @@ export default function StaffSettings() {
                     <SearchableSelect
                       value={accessDraft.techId}
                       onChange={val => setAccessDraft(d => ({ ...d, techId: val }))}
-                      options={[{ id: '', label: '— None —' }, ...techs.filter(x => x.is_active).map(x => ({ id: x.id, label: x.name }))]}
-                      placeholder="— None —"
+                      options={[{ id: '', label: t.st_none }, ...techs.filter(x => x.is_active).map(x => ({ id: x.id, label: x.name }))]}
+                      placeholder={t.st_none}
                       className="w-full"
                     />
-                    <p className="text-xs text-gray-400 mt-1">Link a tech profile if this person also does nails — they'll get My schedule and their own appointments.</p>
+                    <p className="text-xs text-gray-400 mt-1">{t.st_linkHint}</p>
                     {accessError && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 mt-3">{accessError}</p>}
                     <div className="flex gap-2 mt-3">
                       <button type="button" onClick={() => setAccessFor(null)} className="flex-1 border border-gray-300 bg-white text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.staff_cancel}</button>
@@ -498,7 +498,7 @@ export default function StaffSettings() {
                         {accessSaving ? t.loading : t.staff_saveChanges}
                       </button>
                     </div>
-                    <p className="text-[11px] text-gray-400 mt-2">They'll get the new access the next time they open or refresh the app.</p>
+                    <p className="text-[11px] text-gray-400 mt-2">{t.st_nextOpen}</p>
                   </div>
                 )}
 
