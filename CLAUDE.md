@@ -408,6 +408,13 @@ nail-salon-app/
 
 ---
 
+## Database setup & multi-salon
+
+- This repo is the **core**; each salon is a cloned repo that pulls core via the "Core update" GitHub Action (see `NEW_SALON.md`).
+- New salon DB = run `supabase/setup.sql` (generated from `supabase/migrations/` by `node supabase/build-setup.mjs`; never edit it by hand). `schema.sql` is outdated: don't use it.
+- Every migration must run cleanly on a brand-new DB **and** be safe to re-run (if not exists / to_regclass guards). After adding one, rebuild setup.sql.
+- Salon-only migrations are numbered 100+.
+
 ## Key Constraints & Non-Goals
 
 - **Loyalty program is seasonal**: runs only when `app_settings.loyalty_enabled = 'true'` (Admin → Settings switch, saves instantly; `hooks/useLoyalty.js`). Off = no earning/redeeming, Loyalty tab + client credit badges hidden; balances kept. "Reset all credits" (owner password re-entry + typing RESET) zeroes `clients.referral_credits`.

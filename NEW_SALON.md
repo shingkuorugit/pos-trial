@@ -92,9 +92,10 @@ Example salon name: **salon-b**. Replace it with the real name each time.
 
 1. Create a **new Supabase project**. Region: Canada (Central) if available. Save
    the database password somewhere safe.
-2. **SQL editor:** set up the database. Run `supabase/schema.sql`, then every
-   file in `supabase/migrations/` in number order.
-   *(Planned: a single `setup.sql` that does this in one step.)*
+2. **SQL editor → New query:** open `supabase/setup.sql` from the salon repo,
+   copy **the whole file**, paste it and click **Run**. It builds the entire
+   database in one go. A result row named `pol` at the end means it worked.
+   Don't use `schema.sql`; it's outdated.
 3. **Authentication → Sign In / Providers:** turn **off** "Allow new users to sign up".
 4. **Authentication → Users → Add user:** create the owner's login with email and
    password, and tick **auto confirm**.
@@ -176,6 +177,8 @@ Replace `CUSTOM.md` in the salon repo with that salon's tweaks as you make them
 ### A change for every salon
 
 1. Make the change in **core** and test it on the core test site.
+   If the change includes a new migration, run it in the core's Supabase, then
+   rebuild the new-salon setup file: `node supabase/build-setup.mjs`.
 2. Commit and push core.
 3. Within a day, every salon repo gets a **"Core update" pull request** showing:
    - ✅ or ❌ the build check (❌ = don't merge, something broke);
