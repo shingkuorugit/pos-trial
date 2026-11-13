@@ -66,7 +66,7 @@ function AppRoutes() {
                 />
                 <Route
                   path="/activity"
-                  element={<ProtectedRoute requiredRole="owner"><Activity /></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><Activity /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/payroll"

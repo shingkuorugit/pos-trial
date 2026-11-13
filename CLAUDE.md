@@ -444,7 +444,7 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - `activity_log` (migration 024) is written **only by DB triggers** on `appointments`, `appointment_items` (statement-level, logs re-saves as "rescheduled") and `slips`. RLS: owner can read; no insert/update/delete policies, so nobody can alter it through the API.
 - Actor = `auth.uid()` → `user_profiles.name`; service-role calls (public booking API) show as "Client (online booking)".
 - Flags: staff cancel/no-show after start or after arrival, staff delete of an appointment, price lowered after start, slip voided/deleted, slip cash or total lowered after saving. Failed saves (appointment deleted with no services within 10 min) leave no trace.
-- Page: `/activity` (`pages/Activity.jsx`).
+- Page: `/activity` (`pages/Activity.jsx`) — not in the nav; reached from Admin → Settings ("Staff Activity") or the End-of-day check link, behind AdminGuard.
 - Migration 025 also logs single-day shift changes (`tech_shift_overrides`) as entity `shift`.
 
 ## Schedules

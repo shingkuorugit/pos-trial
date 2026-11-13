@@ -100,6 +100,7 @@ export default function AdminSettings() {
     { to: '/admin/techs',    label: 'Nail Techs',  desc: 'Staff, commission, services they do' },
     { to: '/admin/shifts',   label: 'Shifts',      desc: 'Who works when, day changes' },
     { to: '/admin/appointments', label: 'Appointment Settings', desc: 'Booking rules, service lengths, closed dates' },
+    { to: '/activity',       label: 'Staff Activity', desc: 'Cancellations, deletes, voids and other flagged actions' },
   ]
 
   if (loading || !settings) {
