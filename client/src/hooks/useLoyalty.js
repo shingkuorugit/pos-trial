@@ -11,7 +11,7 @@ export function isLoyaltyOn(settings) {
   return String(settings?.loyalty_enabled ?? '').toLowerCase() === 'true'
 }
 
-/** Tell open pages (nav, slip form) the switch changed. */
+/** Tell open pages (nav, slip form, header) the switch or Admin settings changed. */
 export function notifyLoyaltyChanged() {
   window.dispatchEvent(new Event(LOYALTY_EVENT))
 }

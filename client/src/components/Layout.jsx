@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { isFrontDesk } from '../utils/roles.js'
-import { useLoyaltyOn } from '../hooks/useLoyalty.js'
+import { useLoyaltyOn, LOYALTY_EVENT } from '../hooks/useLoyalty.js'
 
 const INACTIVITY_MS = 60 * 60 * 1000 // 1 hour
 
@@ -23,6 +23,17 @@ export default function Layout({ children }) {
   const isOwner = role === 'owner'
   const isManager = role === 'manager' || isOwner
   const loyaltyOn = useLoyaltyOn()
+
+  // Salon name (Admin → Settings) in the header and browser tab; refreshes when settings are saved
+  const [salonName, setSalonName] = useState('')
+  useEffect(() => {
+    let alive = true
+    const refresh = () => db.getSettings().then(s => { if (alive) setSalonName(String(s.salon_name ?? '').trim()) }).catch(() => {})
+    refresh()
+    window.addEventListener(LOYALTY_EVENT, refresh)
+    return () => { alive = false; window.removeEventListener(LOYALTY_EVENT, refresh) }
+  }, [])
+  useEffect(() => { document.title = salonName || 'Nail POS' }, [salonName])
 
   // ── Inactivity lock ────────────────────────────────────────────────────────
   const [locked,       setLocked]       = useState(false)
@@ -153,7 +164,7 @@ export default function Layout({ children }) {
     <div className="min-h-screen bg-gray-50 flex flex-col">
       <header className="bg-white border-b border-gray-200 sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
-          <Link to="/slips" className="font-bold text-pink-600 text-lg">Nail POS</Link>
+          <Link to="/slips" className="font-bold text-pink-600 text-lg truncate max-w-[45vw]">{salonName || 'Nail POS'}</Link>
 
           {/* Desktop nav */}
           <nav className="hidden md:flex items-center gap-1">

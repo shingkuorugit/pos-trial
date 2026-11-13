@@ -1,8 +1,14 @@
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 
 /** Page frame for the public booking pages (no staff navigation). */
 export default function BookShell({ salonName, title, onBack, children, footer }) {
+  // Browser tab: "Book online · Glamour Nails"
+  useEffect(() => {
+    document.title = salonName ? `${title} · ${salonName}` : title
+  }, [title, salonName])
+
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
       <header className="bg-white border-b border-gray-200 sticky top-0 z-20">
