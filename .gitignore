@@ -1,0 +1,5 @@
+
+# Secrets — never commit (keys go in Vercel env vars)
+.env
+.env.*
+!.env.example

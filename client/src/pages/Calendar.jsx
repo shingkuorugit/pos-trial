@@ -336,7 +336,7 @@ export default function Calendar() {
     ? `${formatDateLabel(rangeDates[0], { month: 'short', day: 'numeric' })} – ${formatDateLabel(rangeDates[6], { month: 'short', day: 'numeric', year: 'numeric' })}`
     : formatDateLabel(date, { weekday: 'long', month: 'long', day: 'numeric' })
   const step = view === 'week' ? 7 : 1
-  const alertCount = alerts.length
+  const alertCount = isManager ? alerts.length : 0 // new-booking alerts are for the front desk
 
   return (
     <div>
@@ -352,7 +352,7 @@ export default function Calendar() {
         </div>
         <h1 className="text-lg font-bold text-gray-900 mr-auto">{title}</h1>
 
-        <div className="relative">
+        {isManager && <div className="relative">
           <button onClick={() => setAlertsOpen(o => !o)}
             className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium border ${alertCount ? 'border-pink-300 bg-pink-50 text-pink-700' : 'border-gray-300 bg-white text-gray-600'}`}>
             <Bell size={15} />
@@ -368,7 +368,7 @@ export default function Calendar() {
               }}
               onClose={() => setAlertsOpen(false)} />
           )}
-        </div>
+        </div>}
 
         <div className="flex rounded-lg overflow-hidden border border-gray-300 bg-white">
           {['day', 'week'].map(v => (

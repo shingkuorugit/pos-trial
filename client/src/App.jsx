@@ -49,7 +49,7 @@ function AppRoutes() {
                 <Route path="/slips/:id/edit" element={<SlipForm />} />
                 <Route
                   path="/daily-close"
-                  element={<ProtectedRoute requiredRole="tech"><DailyClose /></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="receptionist"><DailyClose /></ProtectedRoute>}
                 />
                 <Route
                   path="/close-history"

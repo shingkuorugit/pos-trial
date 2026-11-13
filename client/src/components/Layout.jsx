@@ -128,12 +128,12 @@ export default function Layout({ children }) {
   }, [])
 
   const navItems = [
-    { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: bookingAlerts },
+    { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: isFrontDesk(role) ? bookingAlerts : 0 },
     ...(techId && !isOwner ? [{ to: '/my-schedule', label: t.ms_nav, icon: CalendarClock }] : []),
     ...(isFrontDesk(role) ? [{ to: '/staff-hours', label: t.nav_staffHours, icon: Clock3 }] : []),
     { to: '/slips/new', label: t.nav_newEntry, icon: Plus },
     { to: '/slips', label: t.nav_transactions, icon: ClipboardList },
-    { to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen },
+    ...(isFrontDesk(role) ? [{ to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen }] : []),
     ...(isManager ? [{ to: '/close-history', label: t.nav_closeHistory, icon: History }] : []),
     ...(isOwner   ? [{ to: '/payroll', label: t.nav_payroll, icon: DollarSign }] : []),
     ...(isManager ? [{ to: '/reports', label: t.nav_reports, icon: BarChart2 }] : []),

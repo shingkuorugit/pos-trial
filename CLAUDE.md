@@ -41,6 +41,8 @@ The app handles:
 
 Roles live in `user_profiles.role` (rank: owner > manager > receptionist > tech, see `client/src/utils/roles.js`). Only `/api/users` (service role, owner-verified) can create logins or change roles/tech links — migration 026 removed client write access. Any role can also be linked to a tech profile (`user_profiles.tech_id`, mirrored in `nail_techs.user_id`). Role changes are written to the activity log.
 
+**Permissions are enforced in the database** (migration 027, RLS + helpers `app_role()`, `app_tech_id()`, `app_is_front_desk()`, `app_is_owner()`, `app_can_see_slip()`, `app_can_edit_slip()`, `app_can_edit_appt()`). Techs: only slips they created or worked on; edit own slips today/yesterday, never void; own appointments/blocks/day changes only. Front desk: all slips, appointments, regular hours, daily close. Owner only: payroll, settings, services, techs, time off/closed dates, deleting clients. Hiding something in the UI is not enough — add/adjust the policy too. Test with PGlite (`set role authenticated` + `request.jwt.claim.sub`).
+
 ---
 
 ## Core Data Models
