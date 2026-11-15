@@ -17,7 +17,7 @@ import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/avail
 import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
 import { parseCategoryOrder, sortServices } from '../../client/src/utils/serviceOrder.mjs'
 import {
-  hashPassword, verifyPassword, burnPasswordCheck, newSessionToken, hashToken, validSessionToken, normEmail,
+  hashPassword, verifyPassword, burnPasswordCheck, newSessionToken, hashToken, validSessionToken, normEmail, weakPasswordReason,
   PASSWORD_MIN, SESSION_DAYS_REMEMBER, SESSION_HOURS_SHORT,
 } from './clientAuth.mjs'
 
@@ -357,6 +357,21 @@ async function loadByToken(admin, token) {
   return data
 }
 
+/**
+ * Cancel / reschedule need the booking ID as well as the manage token.
+ * Phone + last name lookups (easy for others to know) only get the token, so
+ * they can view and send a change request, but not change the booking.
+ * Clients signed in to "My appointments" and booking-ID lookups have the ID.
+ */
+async function loadForChange(admin, body) {
+  const appt = await loadByToken(admin, body.token)
+  const code = String(body.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (!code || code !== appt.booking_code) {
+    throw new PublicError(403, 'To cancel or reschedule online, look up your booking with its booking ID, or log in. You can also send a change request.', 'NEED_CODE')
+  }
+  return appt
+}
+
 async function allTechNames(admin) {
   const rows = check(await admin.from('nail_techs').select('id, name'), 'techs')
   return new Map(rows.map(t => [t.id, t]))
@@ -558,7 +573,13 @@ const actions = {
     const upcoming = mine
       .filter(a => ACTIVE_STATUSES.includes(a.status) && Math.max(...a.items.map(it => Date.parse(it.end_at))) > now)
       .sort((a, b) => firstStartMs(a) - firstStartMs(b))
-      .map(a => ({ token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs) }))
+      .map(a => {
+        const s = { token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs) }
+        // Phone + last name are easy to know; the booking ID is what proves it's
+        // the client (it unlocks account creation), so don't reveal it here.
+        if (body.code == null) s.code = null
+        return s
+      })
     // Visit history is only for signed-in clients ("My appointments")
     const clientId = mine.find(a => a.client_id)?.client_id ?? null
     return {
@@ -594,6 +615,8 @@ const actions = {
     const { data: client } = await admin.from('clients').select('email').eq('id', appt.client_id).maybeSingle()
     const email = normEmail(appt.customer_email || client?.email)
     if (!EMAIL_RE.test(email)) throw new PublicError(400, 'This booking has no email address. Please call the salon.')
+    const weak = weakPasswordReason(password, { email, name: appt.customer_name })
+    if (weak) throw new PublicError(400, weak)
 
     const { data: acct, error } = await admin.from('client_accounts')
       .insert({ client_id: appt.client_id, email, password_hash: await hashPassword(password) })
@@ -685,7 +708,7 @@ const actions = {
 
   async cancel(admin, body) {
     const settings = await loadSettings(admin)
-    const appt = await loadByToken(admin, body.token)
+    const appt = await loadForChange(admin, body)
     if (appt.status === 'cancelled') return { ok: true }
     if (!canChange(appt, settings)) {
       throw new PublicError(403, `Bookings can only be cancelled online up to ${settings.cutoffHours} hours before. Please call the salon.`)
@@ -701,7 +724,7 @@ const actions = {
   async 'reschedule-availability'(admin, body) {
     const settings = await loadSettings(admin)
     if (!settings.enabled) throw new PublicError(403, 'Online booking is not available right now. Please call the salon.', 'CLOSED')
-    const appt = await loadByToken(admin, body.token)
+    const appt = await loadForChange(admin, body)
     if (!canChange(appt, settings)) throw new PublicError(403, 'This booking can no longer be changed online. Please call the salon.')
     const catalog = await loadCatalog(admin)
     const guests = guestsFromAppointment(appt, catalog)
@@ -711,7 +734,7 @@ const actions = {
   async reschedule(admin, body) {
     const settings = await loadSettings(admin)
     if (!settings.enabled) throw new PublicError(403, 'Online booking is not available right now. Please call the salon.', 'CLOSED')
-    const appt = await loadByToken(admin, body.token)
+    const appt = await loadForChange(admin, body)
     if (!canChange(appt, settings)) throw new PublicError(403, 'This booking can no longer be changed online. Please call the salon.')
     const date = validDate(body.date)
     if (!date) throw new PublicError(400, 'Please pick a date.')
@@ -732,6 +755,7 @@ const actions = {
     await admin.from('appointment_items').delete().in('id', oldIds)
     await admin.from('appointments').update({ seen_by_staff: false }).eq('id', appt.id)
     const techs = await allTechNames(admin)
+    // The caller already proved the booking ID (loadForChange), so it's fine to return it
     return { token: appt.manage_token, canChange: true, ...summarize({ ...appt, items: rows }, new Map(), techs) }
   },
 }

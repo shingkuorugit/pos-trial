@@ -152,7 +152,7 @@ export default function ManageBooking() {
  * Inside the cancel cutoff the client can't change the booking online, but can
  * send a request; the front desk sees it in the bell and calls them back.
  */
-function ChangeRequest({ booking, cutoffHours }) {
+function ChangeRequest({ booking, cutoffHours, needsCode = false }) {
   const [sent, setSent] = useState(booking.changeRequest) // { message, at } | null
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
@@ -193,8 +193,10 @@ function ChangeRequest({ booking, cutoffHours }) {
   return (
     <div className="mt-3">
       <p className="text-xs text-gray-500">
-        Changes can only be made online up to {cutoffHours} hours before.
-        {canRequest ? ' You can send the salon a request and they will call you to confirm.' : ' Please call the salon.'}
+        {needsCode
+          ? 'To cancel or reschedule online, look up this booking with its booking ID (shown when you booked), or log in to My appointments.'
+          : `Changes can only be made online up to ${cutoffHours} hours before.`}
+        {canRequest ? ' You can also send the salon a request and they will call you to confirm.' : ' Please call the salon.'}
       </p>
       {canRequest && !open && (
         <button onClick={() => setOpen(true)}
@@ -233,13 +235,13 @@ export function UpcomingCard({ booking, cutoffHours, salon, rescheduling, onStar
 
   async function cancel() {
     setBusy(true); setError('')
-    try { await bookingApi('cancel', { token: booking.token }); onCancelled() } catch (err) { setError(err.message); setBusy(false) }
+    try { await bookingApi('cancel', { token: booking.token, code: booking.code }); onCancelled() } catch (err) { setError(err.message); setBusy(false) }
   }
 
   async function reschedule() {
     setBusy(true); setError('')
     try {
-      const next = await bookingApi('reschedule', { token: booking.token, date: slot.date, start: slot.start })
+      const next = await bookingApi('reschedule', { token: booking.token, code: booking.code, date: slot.date, start: slot.start })
       onRescheduled(next)
     } catch (err) {
       setError(err.message)
@@ -258,11 +260,11 @@ export function UpcomingCard({ booking, cutoffHours, salon, rescheduling, onStar
 
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mt-3">{error}</p>}
 
-      {!booking.canChange && (
-        <ChangeRequest booking={booking} cutoffHours={cutoffHours} />
+      {(!booking.canChange || !booking.code) && (
+        <ChangeRequest booking={booking} cutoffHours={cutoffHours} needsCode={booking.canChange && !booking.code} />
       )}
 
-      {booking.canChange && !rescheduling && !confirmCancel && (
+      {booking.canChange && booking.code && !rescheduling && !confirmCancel && (
         <div className="flex gap-2 mt-4">
           <button onClick={onStartReschedule} className="flex-1 border border-gray-300 rounded-xl py-2.5 text-sm font-semibold text-gray-800 hover:bg-gray-50">Reschedule</button>
           <button onClick={() => setConfirmCancel(true)} className="flex-1 border border-red-200 rounded-xl py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50">Cancel</button>
@@ -290,7 +292,7 @@ export function UpcomingCard({ booking, cutoffHours, salon, rescheduling, onStar
             refreshKey={refresh}
             selected={slot}
             onSelect={setSlot}
-            fetchSlots={(from, days) => bookingApi('reschedule-availability', { token: booking.token, from, days })}
+            fetchSlots={(from, days) => bookingApi('reschedule-availability', { token: booking.token, code: booking.code, from, days })}
           />
           <div className="flex gap-2 mt-4">
             <button onClick={onCancelReschedule} className="flex-1 border border-gray-300 rounded-xl py-2.5 text-sm font-medium text-gray-700">Back</button>
