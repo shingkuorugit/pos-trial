@@ -12,28 +12,47 @@ const MAX_FAVOURITES = 3
 /** Preferred techs, marketing consent and password (migration 032). */
 function ProfileSection({ data, onProfile }) {
   const { profile, techs = [] } = data
-  const [saving, setSaving] = useState('')   // which part is saving
-  const [saved, setSaved] = useState('')
+  // Edits stay on screen until "Save changes"
+  const [favs, setFavs] = useState(profile.preferredTechIds ?? [])
+  const [optIn, setOptIn] = useState(!!profile.marketingOptIn)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
 
-  async function update(part, patch) {
-    setSaving(part); setSaved(''); setError('')
+  const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x))
+  const dirty = !sameSet(favs, profile.preferredTechIds ?? []) || optIn !== !!profile.marketingOptIn
+
+  // Warn before leaving the page with unsaved changes
+  useEffect(() => {
+    if (!dirty) return
+    const warn = e => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  async function save() {
+    setSaving(true); setSaved(false); setError('')
     try {
-      const res = await bookingApi('account-update', { session: getSession(), ...patch })
+      const res = await bookingApi('account-update', { session: getSession(), preferredTechIds: favs, marketingOptIn: optIn })
       onProfile(res.profile)
-      setSaved(part)
+      setFavs(res.profile.preferredTechIds ?? []); setOptIn(!!res.profile.marketingOptIn)
+      setSaved(true)
     } catch (err) {
       setError(err.message)
     } finally {
-      setSaving('')
+      setSaving(false)
     }
   }
 
+  function discard() {
+    setFavs(profile.preferredTechIds ?? []); setOptIn(!!profile.marketingOptIn); setError('')
+  }
+
   function toggleTech(id) {
-    const cur = profile.preferredTechIds ?? []
-    const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]
+    setSaved(false); setError('')
+    const next = favs.includes(id) ? favs.filter(x => x !== id) : [...favs, id]
     if (next.length > MAX_FAVOURITES) { setError(`You can pick up to ${MAX_FAVOURITES} favourites.`); return }
-    update('techs', { preferredTechIds: next })
+    setFavs(next)
   }
 
   return (
@@ -49,9 +68,9 @@ function ProfileSection({ data, onProfile }) {
           ) : (
             <div className="flex flex-wrap gap-2">
               {techs.map(t => {
-                const on = (profile.preferredTechIds ?? []).includes(t.id)
+                const on = favs.includes(t.id)
                 return (
-                  <button key={t.id} type="button" disabled={saving === 'techs'} onClick={() => toggleTech(t.id)} aria-pressed={on}
+                  <button key={t.id} type="button" disabled={saving} onClick={() => toggleTech(t.id)} aria-pressed={on}
                     className={`flex items-center gap-1.5 rounded-full border pl-1 pr-3 py-1 text-sm transition-colors disabled:opacity-60 ${on ? 'border-pink-500 bg-pink-50 text-pink-800 font-semibold' : 'border-gray-200 text-gray-700 hover:border-gray-300'}`}>
                     <span className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-gray-800" style={{ background: t.color ?? '#fce7f3' }}>
                       {on ? <Star size={12} className="fill-current" /> : t.name.slice(0, 1).toUpperCase()}
@@ -62,14 +81,13 @@ function ProfileSection({ data, onProfile }) {
               })}
             </div>
           )}
-          {saved === 'techs' && <p className="text-xs text-green-700 mt-2 flex items-center gap-1"><Check size={13} /> Saved</p>}
         </div>
 
         {/* Marketing consent (CASL: unticked by default, client's own choice) */}
         <div className="p-4">
           <label className="flex items-start gap-3 cursor-pointer">
-            <input type="checkbox" className="w-4 h-4 mt-1 accent-pink-600" checked={!!profile.marketingOptIn}
-              disabled={saving === 'marketing'} onChange={e => update('marketing', { marketingOptIn: e.target.checked })} />
+            <input type="checkbox" className="w-4 h-4 mt-1 accent-pink-600" checked={optIn}
+              disabled={saving} onChange={e => { setOptIn(e.target.checked); setSaved(false) }} />
             <span>
               <span className="font-medium text-gray-900 flex items-center gap-1.5"><Mail size={16} className="text-pink-600" /> Send me offers and news</span>
               <span className="block text-xs text-gray-500 mt-0.5">
@@ -77,7 +95,26 @@ function ProfileSection({ data, onProfile }) {
               </span>
             </span>
           </label>
-          {saved === 'marketing' && <p className="text-xs text-green-700 mt-2 flex items-center gap-1"><Check size={13} /> Saved</p>}
+        </div>
+
+        {/* Save / discard */}
+        <div className="p-4 flex items-center gap-2">
+          {dirty ? (
+            <>
+              <button type="button" onClick={discard} disabled={saving}
+                className="border border-gray-300 rounded-xl px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">
+                Discard
+              </button>
+              <button type="button" onClick={save} disabled={saving}
+                className="flex-1 bg-pink-600 text-white rounded-xl py-2.5 text-sm font-semibold hover:bg-pink-700 disabled:opacity-60 flex items-center justify-center gap-2">
+                {saving && <Loader2 size={16} className="animate-spin" />} Save changes
+              </button>
+            </>
+          ) : (
+            <p className="flex-1 text-sm text-center py-2.5 flex items-center justify-center gap-1.5 text-gray-400">
+              {saved ? <><Check size={15} className="text-green-600" /><span className="text-green-700">Changes saved</span></> : 'No unsaved changes'}
+            </p>
+          )}
         </div>
 
         <ChangePassword />
