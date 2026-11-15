@@ -9,16 +9,26 @@
 //   book                        → create an online booking
 //   lookup                      → find bookings by phone + last name, or by booking ID
 //   cancel / reschedule-availability / reschedule  (by manage token)
+//   request-change              → message to the salon when online changes are closed
+//   account-create / account-login / account-me / account-logout  (client accounts, migration 031)
 // ─────────────────────────────────────────────────────────────────────────────
 import { addDays, salonToUtc, utcToSalon, techColor } from '../../client/src/utils/schedule.mjs'
 import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
 import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
 import { parseCategoryOrder, sortServices } from '../../client/src/utils/serviceOrder.mjs'
+import {
+  hashPassword, verifyPassword, burnPasswordCheck, newSessionToken, hashToken, validSessionToken, normEmail,
+  PASSWORD_MIN, SESSION_DAYS_REMEMBER, SESSION_HOURS_SHORT,
+} from './clientAuth.mjs'
 
 const MAX_LINES_PER_GUEST = 8
 const MAX_RANGE_DAYS = 14
 const BOOK_LIMIT = { max: 5, windowMin: 60 }      // bookings per device per hour
 const LOOKUP_LIMIT = { max: 5, windowMin: 15 }    // wrong lookups per device per 15 min
+const CHANGE_LIMIT = { max: 5, windowMin: 60 }    // change requests per device per hour
+const CHANGE_MAX_CHARS = 500
+const LOGIN_LIMIT = { max: 8, windowMin: 15 }     // wrong passwords per device (and per email) per 15 min
+const ACCOUNT_LIMIT = { max: 10, windowMin: 60 }  // account creations per device per hour
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const TOKEN_RE = /^[a-f0-9]{64}$/
@@ -256,6 +266,49 @@ async function findOrCreateClient(admin, { name, phone, email }) {
   return null
 }
 
+// ── Client accounts (migration 031) ─────────────────────────────────────────
+async function hasAccount(admin, clientId) {
+  if (!clientId) return false
+  const { data } = await admin.from('client_accounts').select('id').eq('client_id', clientId).maybeSingle()
+  return !!data
+}
+
+async function startSession(admin, accountId, remember) {
+  const token = newSessionToken()
+  const ms = remember ? SESSION_DAYS_REMEMBER * 86400000 : SESSION_HOURS_SHORT * 3600000
+  const { error } = await admin.from('client_sessions').insert({
+    token_hash: hashToken(token), account_id: accountId, expires_at: new Date(Date.now() + ms).toISOString(),
+  })
+  if (error) throw new Error(`session insert: ${error.message}`)
+  if (Math.random() < 0.05) await admin.from('client_sessions').delete().lt('expires_at', new Date().toISOString())
+  return { session: token, remember: !!remember }
+}
+
+/** The signed-in account + client, or a 401 the page turns into "please log in". */
+async function loadSession(admin, token) {
+  const signedOut = new PublicError(401, 'Please log in again.', 'SIGNED_OUT')
+  if (!validSessionToken(token)) throw signedOut
+  const { data: s } = await admin.from('client_sessions').select('account_id, expires_at')
+    .eq('token_hash', hashToken(token)).maybeSingle()
+  if (!s || Date.parse(s.expires_at) < Date.now()) throw signedOut
+  const { data: acct } = await admin.from('client_accounts')
+    .select('id, email, client:clients(id, name, phone, email)').eq('id', s.account_id).maybeSingle()
+  if (!acct?.client) throw signedOut
+  return acct
+}
+
+function profileOf(acct) {
+  const name = String(acct.client.name ?? '').trim()
+  const i = name.indexOf(' ')
+  return {
+    name,
+    firstName: i > 0 ? name.slice(0, i) : name,
+    lastName: i > 0 ? name.slice(i + 1) : '',
+    phone: acct.client.phone ?? '',
+    email: acct.email,
+  }
+}
+
 // ── Appointment helpers ─────────────────────────────────────────────────────
 function summarize(appt, techMap, allTechs) {
   const items = [...(appt.items ?? [])].sort((a, b) => a.guest_index - b.guest_index || a.start_at.localeCompare(b.start_at))
@@ -275,6 +328,10 @@ function summarize(appt, techMap, allTechs) {
   const lastEnd = items.reduce((m, it) => (it.end_at > m ? it.end_at : m), items[0]?.end_at ?? '')
   return {
     code: appt.booking_code ?? null,
+    // Open change request (migration 030); handled ones aren't shown to the client
+    changeRequest: appt.change_request && !appt.change_request_handled_at
+      ? { message: appt.change_request, at: appt.change_requested_at }
+      : null,
     date: first?.date ?? null,
     start: first?.minutes ?? null,
     end: lastEnd ? utcToSalon(lastEnd).minutes : null,
@@ -447,7 +504,13 @@ const actions = {
       throw new Error(`items insert: ${ins.error.message}`)
     }
     await recordHit(admin, ipKey)
-    return { summary: summarize({ ...appt, items: rows }, catalog.techMap, new Map()) }
+    return {
+      summary: summarize({ ...appt, items: rows }, catalog.techMap, new Map()),
+      // For "create an account" on the confirmation screen
+      token: appt.manage_token,
+      hasAccount: await hasAccount(admin, clientId),
+      email: customer.email,
+    }
   },
 
   async lookup(admin, body, req) {
@@ -496,12 +559,128 @@ const actions = {
       .filter(a => ACTIVE_STATUSES.includes(a.status) && Math.max(...a.items.map(it => Date.parse(it.end_at))) > now)
       .sort((a, b) => firstStartMs(a) - firstStartMs(b))
       .map(a => ({ token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs) }))
-    const past = mine
-      .filter(a => a.status === 'completed')
-      .sort((a, b) => firstStartMs(b) - firstStartMs(a))
-      .slice(0, 20)
-      .map(a => summarize(a, new Map(), techs))
-    return { upcoming, past, cutoffHours: settings.cutoffHours }
+    // Visit history is only for signed-in clients ("My appointments")
+    const clientId = mine.find(a => a.client_id)?.client_id ?? null
+    return {
+      upcoming, past: [], cutoffHours: settings.cutoffHours,
+      // Offer "create an account" using one of their own bookings as proof
+      // Only after a booking-ID lookup: phone + last name are too easy to know
+      canCreateAccount: body.code != null && !!clientId && upcoming.length > 0 && !(await hasAccount(admin, clientId)),
+      accountToken: upcoming[0]?.token ?? null,
+    }
+  },
+
+  // ── Client accounts ──
+  // Proof of identity = one of their bookings' manage token AND its booking ID.
+  // The booking ID is only shown to the client (confirmation screen) and staff —
+  // a phone + last name lookup is NOT enough, or anyone knowing those could
+  // claim someone's visit history. Login name = the booking email.
+  async 'account-create'(admin, body, req) {
+    const ipKey = `account:${clientIp(req)}`
+    if (await overLimit(admin, ipKey, ACCOUNT_LIMIT)) throw new PublicError(429, 'Too many attempts. Please try again later.')
+    await recordHit(admin, ipKey)
+    const appt = await loadByToken(admin, body.token)
+    const code = String(body.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+    if (!code || code !== appt.booking_code) {
+      throw new PublicError(403, 'To create an account, look up your booking with its booking ID.', 'NEED_CODE')
+    }
+    if (!appt.client_id) throw new PublicError(400, 'We could not link this booking to a client. Please call the salon.')
+    const password = String(body.password ?? '')
+    if (password.length < PASSWORD_MIN) throw new PublicError(400, `Please use at least ${PASSWORD_MIN} characters.`)
+    if (password.length > 200) throw new PublicError(400, 'That password is too long.')
+    if (await hasAccount(admin, appt.client_id)) {
+      throw new PublicError(409, 'You already have an account. Please log in, or call the salon if you forgot your password.', 'EXISTS')
+    }
+    const { data: client } = await admin.from('clients').select('email').eq('id', appt.client_id).maybeSingle()
+    const email = normEmail(appt.customer_email || client?.email)
+    if (!EMAIL_RE.test(email)) throw new PublicError(400, 'This booking has no email address. Please call the salon.')
+
+    const { data: acct, error } = await admin.from('client_accounts')
+      .insert({ client_id: appt.client_id, email, password_hash: await hashPassword(password) })
+      .select('id').single()
+    if (error) {
+      if (error.code === '23505') {
+        throw new PublicError(409, /email/i.test(error.message)
+          ? 'This email is already used by another account. Please call the salon.'
+          : 'You already have an account. Please log in.', 'EXISTS')
+      }
+      throw new Error(`account insert: ${error.message}`)
+    }
+    return { ...(await startSession(admin, acct.id, body.remember !== false)), email }
+  },
+
+  async 'account-login'(admin, body, req) {
+    const email = normEmail(body.email)
+    const ipKey = `login:${clientIp(req)}`
+    const emailKey = `login-email:${email}`
+    if (await overLimit(admin, ipKey, LOGIN_LIMIT) || await overLimit(admin, emailKey, LOGIN_LIMIT)) {
+      throw new PublicError(429, 'Too many attempts. Please wait 15 minutes, or call the salon.')
+    }
+    const password = String(body.password ?? '')
+    if (!EMAIL_RE.test(email) || !password) throw new PublicError(400, 'Enter your email and password.')
+    const { data: acct } = await admin.from('client_accounts').select('id, password_hash').eq('email', email).maybeSingle()
+    const ok = acct ? await verifyPassword(password, acct.password_hash) : (await burnPasswordCheck(password), false)
+    if (!ok) {
+      await Promise.all([recordHit(admin, ipKey), recordHit(admin, emailKey)])
+      throw new PublicError(401, 'Wrong email or password.')
+    }
+    await admin.from('client_accounts').update({ last_login_at: new Date().toISOString() }).eq('id', acct.id)
+    return startSession(admin, acct.id, body.remember !== false)
+  },
+
+  async 'account-logout'(admin, body) {
+    if (validSessionToken(body.session)) await admin.from('client_sessions').delete().eq('token_hash', hashToken(body.session))
+    return { ok: true }
+  },
+
+  /** Profile + upcoming bookings (changeable) + visit history (checked-out slips). */
+  async 'account-me'(admin, body) {
+    const acct = await loadSession(admin, body.session)
+    const settings = await loadSettings(admin)
+    const clientId = acct.client.id
+    const [appts, slips, techs] = await Promise.all([
+      admin.from('appointments').select('*, items:appointment_items(*)').eq('client_id', clientId)
+        .in('status', ACTIVE_STATUSES).order('created_at', { ascending: false }).limit(50),
+      admin.from('slips').select('id, date, total, items:slip_line_items(service_name, tech_name, sort_order)')
+        .eq('client_id', clientId).eq('is_voided', false).order('date', { ascending: false }).limit(100),
+      allTechNames(admin),
+    ])
+    const now = Date.now()
+    const upcoming = check(appts, 'appointments')
+      .filter(a => (a.items ?? []).length && Math.max(...a.items.map(it => Date.parse(it.end_at))) > now)
+      .sort((a, b) => firstStartMs(a) - firstStartMs(b))
+      .map(a => ({ token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs) }))
+    const history = check(slips, 'slips').map(s => ({
+      date: s.date,
+      total: Number(s.total) || 0,
+      services: [...(s.items ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+        .map(it => ({ name: it.service_name || 'Service', tech: it.tech_name || '' })),
+    }))
+    return { profile: profileOf(acct), upcoming, history, cutoffHours: settings.cutoffHours }
+  },
+
+  async 'request-change'(admin, body, req) {
+    const ipKey = `change:${clientIp(req)}`
+    if (await overLimit(admin, ipKey, CHANGE_LIMIT)) {
+      throw new PublicError(429, 'Too many requests from this device. Please call the salon.')
+    }
+    const appt = await loadByToken(admin, body.token)
+    if (!['pending', 'booked'].includes(appt.status) || Math.max(...appt.items.map(it => Date.parse(it.end_at))) < Date.now()) {
+      throw new PublicError(403, 'This booking can no longer be changed. Please call the salon.')
+    }
+    const message = String(body.message ?? '').replace(/\s+/g, ' ').trim()
+    if (message.length < 3) throw new PublicError(400, 'Please tell us what you would like to change.')
+    if (message.length > CHANGE_MAX_CHARS) throw new PublicError(400, `Please keep it under ${CHANGE_MAX_CHARS} characters.`)
+
+    const at = new Date().toISOString()
+    const { error } = await admin.from('appointments').update({
+      change_request: message, change_requested_at: at,
+      change_request_handled_at: null, change_request_handled_by: null,
+      seen_by_staff: false,
+    }).eq('id', appt.id)
+    if (error) throw new Error(error.message)
+    await recordHit(admin, ipKey)
+    return { changeRequest: { message, at } }
   },
 
   async cancel(admin, body) {

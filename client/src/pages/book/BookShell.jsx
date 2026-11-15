@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, UserRound } from 'lucide-react'
+import { getSession } from './bookingApi.js'
 
 /** Page frame for the public booking pages (no staff navigation). */
 export default function BookShell({ salonName, title, onBack, children, footer }) {
@@ -22,7 +23,12 @@ export default function BookShell({ salonName, title, onBack, children, footer }
             <p className="text-[11px] font-semibold text-pink-600 uppercase tracking-wide truncate">{salonName || ' '}</p>
             <p className="text-base font-bold text-gray-900 truncate -mt-0.5">{title}</p>
           </div>
-          <Link to="/book/manage" className="text-xs font-medium text-gray-500 hover:text-pink-600 whitespace-nowrap">Manage booking</Link>
+          <nav className="flex items-center gap-3 shrink-0">
+            <Link to="/book/manage" className="text-xs font-medium text-gray-500 hover:text-pink-600 whitespace-nowrap">Manage booking</Link>
+            <Link to="/book/account" className="flex items-center gap-1 text-xs font-semibold text-pink-600 hover:text-pink-700 whitespace-nowrap">
+              <UserRound size={15} /> {getSession() ? 'My appointments' : 'Log in'}
+            </Link>
+          </nav>
         </div>
       </header>
       <main className="flex-1 w-full max-w-xl mx-auto px-4 py-5 pb-32">{children}</main>

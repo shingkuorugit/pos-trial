@@ -27,6 +27,7 @@ import Shifts from './pages/admin/Shifts'
 import Calendar from './pages/Calendar'
 import BookingPage from './pages/book/BookingPage'
 import ManageBooking from './pages/book/ManageBooking'
+import MyAppointments from './pages/book/MyAppointments'
 
 function AppRoutes() {
   return (
@@ -35,6 +36,7 @@ function AppRoutes() {
       {/* Public customer pages: no staff login */}
       <Route path="/book" element={<BookingPage />} />
       <Route path="/book/manage" element={<ManageBooking />} />
+      <Route path="/book/account" element={<MyAppointments />} />
       <Route
         path="/*"
         element={

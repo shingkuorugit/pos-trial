@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, Footprints, Utensils } from 'lucide-react'
-import { db } from '../lib/db.js'
+import { db, hasOpenChangeRequest } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { torontoToday, fmt } from '../utils/calculations.js'
@@ -265,7 +265,7 @@ export default function Calendar() {
     const a = cal.appointments.find(x => x.id === apptId) ?? alerts.find(x => x.id === apptId)
     if (a && !a.seen_by_staff) {
       await db.markAppointmentSeen(apptId)
-      setAlerts(list => list.map(x => (x.id === apptId ? { ...x, seen_by_staff: true } : x)).filter(x => x.status === 'pending' || !x.seen_by_staff))
+      setAlerts(list => list.map(x => (x.id === apptId ? { ...x, seen_by_staff: true } : x)).filter(x => x.status === 'pending' || !x.seen_by_staff || hasOpenChangeRequest(x)))
       notifyBookingAlertsChanged()
     }
   }
@@ -480,6 +480,7 @@ export default function Calendar() {
                 onCancelAppt={reason => changeStatus(panelAppt, 'cancelled', { cancel_reason: reason || null }).then(() => setPanel(null))}
                 onCheckout={() => navigate(`/slips/new?appointment=${panelAppt.id}`)}
                 onSetPrice={async (itemId, price) => { await db.setAppointmentItemPrice(panelAppt.id, itemId, price); reload() }}
+                onChangeRequestHandled={isManager ? async () => { await db.markChangeRequestHandled(panelAppt.id); notifyBookingAlertsChanged(); reload() } : null}
                 quickPricesFor={serviceId => quickPricesOf(services.find(s => s.id === serviceId))}
               />
             )}
@@ -613,6 +614,7 @@ function AlertsDropdown({ t, alerts, techs, onPick, onClose }) {
                   </span>
                   {s && <span className="block text-xs text-gray-600">{formatDateLabel(s.date)} · {formatMinutes(s.minutes)}</span>}
                   <span className="block text-xs text-gray-400 truncate">{a.items.map(it => it.service_name).join(', ')}{techNames ? ` · ${techNames}` : ''}</span>
+                  {hasOpenChangeRequest(a) && <span className="block text-xs font-medium text-amber-700 mt-0.5 truncate">{t.cal_changeRequested}: “{a.change_request}”</span>}
                   {a.status === 'pending' && <span className="block text-xs font-medium text-amber-700 mt-0.5">{t.cal_status_pending}</span>}
                   {a.status === 'cancelled' && <span className="block text-xs font-medium text-red-600 mt-0.5">{t.cal_cancelledByClient}</span>}
                 </span>

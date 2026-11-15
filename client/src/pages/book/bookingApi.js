@@ -41,3 +41,23 @@ export function saveContact({ firstName, lastName, phone, email }) {
 export function forgetContact() {
   try { localStorage.removeItem(CONTACT_KEY) } catch { /* ignore */ }
 }
+
+// ── Client account session (migration 031) ──
+// "Keep me signed in" → localStorage (survives closing the browser);
+// otherwise sessionStorage (gone when the tab closes).
+const SESSION_KEY = 'book_session_v1'
+
+export function getSession() {
+  try { return localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY) || null } catch { return null }
+}
+
+export function saveSession(token, remember = true) {
+  try {
+    clearSession()
+    ;(remember ? localStorage : sessionStorage).setItem(SESSION_KEY, token)
+  } catch { /* private mode etc. */ }
+}
+
+export function clearSession() {
+  try { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY) } catch { /* ignore */ }
+}

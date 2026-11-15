@@ -64,6 +64,71 @@ function VisitDetail({ clientId, date }) {
   )
 }
 
+/**
+ * Client's online "My appointments" account (migration 031). There's no email
+ * reset yet, so a client who forgot their password calls the salon; staff
+ * check it's them and reset it here. They then create a new password from
+ * their next booking, or from Manage booking with a booking ID.
+ */
+function OnlineAccount({ clientId }) {
+  const [state, setState] = useState({ loading: true, createdAt: null, unavailable: false })
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    db.getClientAccount(clientId)
+      .then(createdAt => alive && setState({ loading: false, createdAt, unavailable: false }))
+      .catch(() => alive && setState({ loading: false, createdAt: null, unavailable: true }))
+    return () => { alive = false }
+  }, [clientId])
+
+  async function reset() {
+    setBusy(true); setMsg('')
+    try {
+      await db.resetClientAccount(clientId)
+      setState(s => ({ ...s, createdAt: null })); setConfirming(false)
+      setMsg('Login reset. The client can create a new password from their next booking, or from Manage booking using a booking ID.')
+    } catch (err) {
+      setMsg(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (state.loading || state.unavailable) return null
+  return (
+    <div className="text-sm border border-gray-200 rounded-xl p-3">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="font-medium text-gray-800">Online account</p>
+          <p className="text-xs text-gray-500 mt-0.5">
+            {state.createdAt ? `Created ${formatDate(state.createdAt.slice(0, 10))}` : 'No online account'}
+          </p>
+        </div>
+        {state.createdAt && !confirming && (
+          <button onClick={() => setConfirming(true)} className="text-xs font-semibold text-red-600 border border-red-200 rounded-lg px-2.5 py-1.5 hover:bg-red-50">
+            Reset login
+          </button>
+        )}
+      </div>
+      {confirming && (
+        <div className="mt-3 bg-red-50 rounded-lg p-3">
+          <p className="text-xs text-red-800">Only do this after confirming it's really the client (e.g. they called from their phone number). Their password stops working and they'll make a new one.</p>
+          <div className="flex gap-2 mt-2">
+            <button onClick={() => setConfirming(false)} className="flex-1 bg-white border border-gray-300 rounded-lg py-1.5 text-xs font-medium text-gray-700">Keep</button>
+            <button onClick={reset} disabled={busy} className="flex-1 bg-red-600 text-white rounded-lg py-1.5 text-xs font-semibold hover:bg-red-700 disabled:opacity-60">
+              {busy ? 'Resetting…' : 'Yes, reset login'}
+            </button>
+          </div>
+        </div>
+      )}
+      {msg && <p className="text-xs text-gray-600 mt-2">{msg}</p>}
+    </div>
+  )
+}
+
 function ClientDetail({ client, onClose }) {
   const loyaltyOn = useLoyaltyOn()
   const [expandedDate, setExpandedDate] = useState(null)
@@ -123,6 +188,8 @@ function ClientDetail({ client, onClose }) {
               </div>
             )}
           </div>
+
+          <OnlineAccount clientId={client.id} />
 
           {visitDates.length > 0 && (
             <div>

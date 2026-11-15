@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, Clock, Sparkles, Users, ArrowDownUp, AlertTriangle } from 'lucide-react'
 import { fmt, formatPhone } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
-import { bookingApi, loadSavedContact, saveContact, forgetContact } from './bookingApi.js'
+import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession } from './bookingApi.js'
+import { CreateAccountForm } from './AccountForms.jsx'
 import BookShell from './BookShell.jsx'
 import DateTimePicker from './DateTimePicker.jsx'
 
@@ -40,6 +41,7 @@ export default function BookingPage() {
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [result, setResult] = useState(null)
+  const [accountOffer, setAccountOffer] = useState(null) // { token, email } → "create an account" after booking
 
   function loadConfig() {
     bookingApi('config')
@@ -163,6 +165,7 @@ export default function BookingPage() {
       saveContact(customer)
       setRemembered(true)
       setResult(res.summary)
+      setAccountOffer(res.hasAccount || getSession() ? null : { token: res.token, code: res.summary.code, email: res.email })
       setStep('done')
     } catch (err) {
       if (err.code === 'TAKEN') {
@@ -455,6 +458,16 @@ export default function BookingPage() {
             enter your booking ID{result.code ? <> (<span className="font-mono font-semibold">{result.code}</span>)</> : ''}, or
             your phone number and last name. Take a screenshot to keep it handy.
           </div>
+          {accountOffer && (
+            <CreateAccountForm token={accountOffer.token} code={accountOffer.code} email={accountOffer.email}
+              title="Save your booking history"
+              intro="Create an account to see all your appointments and past visits any time, and book faster next time." />
+          )}
+          {!accountOffer && getSession() && (
+            <Link to="/book/account" className="w-full text-center bg-white border border-pink-200 text-pink-700 rounded-xl py-3 text-sm font-semibold hover:bg-pink-50">
+              View my appointments
+            </Link>
+          )}
           <button onClick={startOver} className="w-full border border-gray-300 bg-white rounded-xl py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50">
             Book another appointment
           </button>

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Loader2, Search, CalendarX, History } from 'lucide-react'
+import { Loader2, Search, CalendarX, History, MessageSquare, PhoneCall } from 'lucide-react'
 import { formatPhone } from '../../utils/calculations.js'
 import { formatDateLabel } from '../../utils/schedule.mjs'
-import { bookingApi, loadSavedContact } from './bookingApi.js'
+import { bookingApi, loadSavedContact, getSession } from './bookingApi.js'
+import { CreateAccountForm } from './AccountForms.jsx'
 import BookShell from './BookShell.jsx'
 import DateTimePicker from './DateTimePicker.jsx'
 import { BookingSummary } from './BookingPage.jsx'
@@ -92,6 +93,11 @@ export default function ManageBooking() {
         <div className="flex flex-col gap-5">
           {notice && <p className="text-sm text-green-800 bg-green-50 rounded-xl px-3 py-2">{notice}</p>}
 
+          {data.canCreateAccount && data.accountToken && !getSession() && (
+            <CreateAccountForm token={data.accountToken} code={form.code}
+              intro="Create an account to see your past visits and manage bookings without looking them up each time. Your login is the email you booked with." />
+          )}
+
           <section>
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-2">Upcoming</h2>
             {data.upcoming.length === 0 && (
@@ -142,7 +148,83 @@ export default function ManageBooking() {
   )
 }
 
-function UpcomingCard({ booking, cutoffHours, salon, rescheduling, onStartReschedule, onCancelReschedule, onRescheduled, onCancelled }) {
+/**
+ * Inside the cancel cutoff the client can't change the booking online, but can
+ * send a request; the front desk sees it in the bell and calls them back.
+ */
+function ChangeRequest({ booking, cutoffHours }) {
+  const [sent, setSent] = useState(booking.changeRequest) // { message, at } | null
+  const [open, setOpen] = useState(false)
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const canRequest = ['pending', 'booked'].includes(booking.status)
+
+  async function submit(e) {
+    e.preventDefault()
+    setBusy(true); setError('')
+    try {
+      const res = await bookingApi('request-change', { token: booking.token, message })
+      setSent(res.changeRequest); setOpen(false); setMessage('')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (sent && !open) {
+    return (
+      <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm">
+        <p className="font-semibold text-amber-900 flex items-center gap-1.5"><PhoneCall size={15} /> Change requested</p>
+        <p className="text-amber-900 mt-1">“{sent.message}”</p>
+        <p className="text-amber-800 text-xs mt-2">
+          The salon will call you to confirm. Your booking stays as it is until they do.
+        </p>
+        {canRequest && (
+          <button onClick={() => { setMessage(sent.message); setOpen(true) }} className="text-xs font-semibold text-amber-900 underline mt-2">
+            Edit request
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="mt-3">
+      <p className="text-xs text-gray-500">
+        Changes can only be made online up to {cutoffHours} hours before.
+        {canRequest ? ' You can send the salon a request and they will call you to confirm.' : ' Please call the salon.'}
+      </p>
+      {canRequest && !open && (
+        <button onClick={() => setOpen(true)}
+          className="w-full mt-3 border border-gray-300 rounded-xl py-2.5 text-sm font-semibold text-gray-800 hover:bg-gray-50 flex items-center justify-center gap-2">
+          <MessageSquare size={16} /> Request a change
+        </button>
+      )}
+      {open && (
+        <form onSubmit={submit} className="mt-3 flex flex-col gap-2">
+          <label className="text-sm font-medium text-gray-800" htmlFor={`req-${booking.token}`}>What would you like to change?</label>
+          <textarea id={`req-${booking.token}`} required minLength={3} maxLength={500} rows={3} value={message}
+            onChange={e => setMessage(e.target.value)}
+            placeholder="e.g. Could I come at 3pm instead? / Please add a pedicure / I need to cancel"
+            className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500" />
+          <p className="text-xs text-gray-400 text-right">{message.length}/500</p>
+          {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => { setOpen(false); setError('') }} className="flex-1 border border-gray-300 rounded-xl py-2.5 text-sm font-medium text-gray-700">Back</button>
+            <button type="submit" disabled={busy || message.trim().length < 3}
+              className="flex-1 bg-pink-600 text-white rounded-xl py-2.5 text-sm font-semibold hover:bg-pink-700 disabled:opacity-40">
+              {busy ? 'Sending…' : 'Send request'}
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  )
+}
+
+export function UpcomingCard({ booking, cutoffHours, salon, rescheduling, onStartReschedule, onCancelReschedule, onRescheduled, onCancelled }) {
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -177,9 +259,7 @@ function UpcomingCard({ booking, cutoffHours, salon, rescheduling, onStartResche
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mt-3">{error}</p>}
 
       {!booking.canChange && (
-        <p className="text-xs text-gray-500 mt-3">
-          Changes are only possible online up to {cutoffHours} hours before. Please call the salon.
-        </p>
+        <ChangeRequest booking={booking} cutoffHours={cutoffHours} />
       )}
 
       {booking.canChange && !rescheduling && !confirmCancel && (

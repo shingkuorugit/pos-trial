@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle } from 'lucide-react'
+import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, MessageSquare } from 'lucide-react'
+import { hasOpenChangeRequest } from '../../lib/db.js'
 import { fmt } from '../../utils/calculations.js'
 import { formatMinutes, formatDateLabel, formatDuration, utcToSalon, techColor } from '../../utils/schedule.mjs'
 import { STATUS_STYLE, priceLabel, totalLabel, needsPrice } from '../../utils/calendar.js'
@@ -10,7 +11,7 @@ const MANUAL_STATUSES = ['booked', 'arrived', 'started', 'no_show']
 
 export default function AppointmentDetails({
   t, appt, techs, canEdit, isManager, onClose, onEdit, onStatus, onApprove, onDecline, onCancelAppt, onCheckout, onSetPrice,
-  quickPricesFor = () => [],
+  quickPricesFor = () => [], onChangeRequestHandled = null,
 }) {
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [reason, setReason] = useState('')
@@ -85,6 +86,32 @@ export default function AppointmentDetails({
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-5">
+        {hasOpenChangeRequest(appt) && (
+          <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 text-sm">
+            <p className="font-semibold text-amber-900 flex items-center gap-1.5"><MessageSquare size={15} /> {t.cal_changeRequested}</p>
+            <p className="text-amber-900 mt-1 whitespace-pre-wrap">“{appt.change_request}”</p>
+            {appt.change_requested_at && (
+              <p className="text-xs text-amber-700 mt-1">
+                {new Date(appt.change_requested_at).toLocaleString('en-CA', { timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              </p>
+            )}
+            <p className="text-xs text-amber-800 mt-2">{t.cal_changeRequestHelp}</p>
+            <div className="flex flex-wrap gap-2 mt-2">
+              {appt.customer_phone && (
+                <a href={`tel:${appt.customer_phone.replace(/[^\d+]/g, '')}`}
+                  className="flex items-center gap-1 bg-white border border-amber-300 rounded-lg px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-100">
+                  <Phone size={14} /> {appt.customer_phone}
+                </a>
+              )}
+              {onChangeRequestHandled && (
+                <button disabled={busy} onClick={() => run(onChangeRequestHandled)}
+                  className="flex items-center gap-1 bg-amber-600 text-white rounded-lg px-3 py-1.5 text-sm font-semibold hover:bg-amber-700 disabled:opacity-60">
+                  <Check size={14} /> {t.cal_markHandled}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         {appt.status === 'cancelled' && (
           <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-800">
             {appt.cancelled_by_customer ? t.cal_cancelledByClient : t.cal_status_cancelled}

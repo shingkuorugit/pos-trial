@@ -54,10 +54,17 @@ const APPT_SELECT = '*, items:appointment_items(*)'
 
 // Bell/badge: waiting for approval, new or changed online bookings, and
 // cancellations made by the client — until a staff member opens them.
+// Client change requests (migration 030) stay until marked handled.
 const ALERT_FILTER =
   'status.eq.pending,' +
   'and(source.eq.online,seen_by_staff.eq.false,status.neq.cancelled),' +
-  'and(cancelled_by_customer.eq.true,seen_by_staff.eq.false)'
+  'and(cancelled_by_customer.eq.true,seen_by_staff.eq.false),' +
+  'and(change_request.not.is.null,change_request_handled_at.is.null,status.in.(pending,booked))'
+
+/** Does this appointment have a client change request nobody has handled yet? */
+export function hasOpenChangeRequest(appt) {
+  return !!appt?.change_request && !appt.change_request_handled_at && ['pending', 'booked'].includes(appt.status)
+}
 
 function sortApptItems(appt) {
   return {
@@ -250,6 +257,18 @@ export const db = {
     return count ?? 0
   },
 
+  /** When the client created an online account, or null (migration 031; front desk only). */
+  async getClientAccount(clientId) {
+    const { data, error } = await supabase.rpc('client_account_created', { p_client_id: clientId })
+    if (error) throw new Error(error.message)
+    return data ?? null
+  },
+
+  async resetClientAccount(clientId) {
+    const { error } = await supabase.rpc('reset_client_account', { p_client_id: clientId })
+    if (error) throw new Error(error.message)
+  },
+
   async mergeClients(keepId, dropId, { name, phone, email, notes }) {
     const [{ data: keeper }, { data: dropper }] = await Promise.all([
       supabase.from('clients').select('*').eq('id', keepId).single(),
@@ -266,6 +285,12 @@ export const db = {
     await supabase.from('slips')
       .update({ referral_referrer_id: keepId })
       .eq('referral_referrer_id', dropId)
+
+    // Re-point appointments (they'd otherwise lose their client on delete)
+    await supabase.from('appointments').update({ client_id: keepId }).eq('client_id', dropId)
+
+    // Keep the duplicate's online account if the keeper has none (migration 031)
+    await supabase.rpc('move_client_account', { p_from: dropId, p_to: keepId }).then(() => {}, () => {})
 
     // Merge visit dates: union, sorted newest-first, cap at 5
     const allDates = [...new Set([
@@ -607,6 +632,17 @@ export const db = {
 
   async markAppointmentSeen(id) {
     await supabase.from('appointments').update({ seen_by_staff: true }).eq('id', id).eq('seen_by_staff', false)
+  },
+
+  /** Front desk called the client about their change request. */
+  async markChangeRequestHandled(id) {
+    const { data: { user } } = await supabase.auth.getUser()
+    const { error } = await supabase.from('appointments').update({
+      change_request_handled_at: new Date().toISOString(),
+      change_request_handled_by: user?.id ?? null,
+      seen_by_staff: true,
+    }).eq('id', id)
+    if (error) throw new Error(error.message)
   },
 
   /**

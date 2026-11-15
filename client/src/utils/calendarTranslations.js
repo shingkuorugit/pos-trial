@@ -100,6 +100,9 @@ export const calEn = {
   cal_loading:         'Loading…',
   cal_minutes:         'min',
   cal_cancelledByClient: 'Cancelled by client',
+  cal_changeRequested:   'Change requested',
+  cal_changeRequestHelp: 'Call the client to confirm, make the change here, then mark it handled.',
+  cal_markHandled:       'Mark as handled',
 }
 
 export const calVi = {
@@ -202,4 +205,7 @@ export const calVi = {
   cal_loading:         'Đang tải…',
   cal_minutes:         'phút',
   cal_cancelledByClient: 'Khách đã hủy',
+  cal_changeRequested:   'Khách muốn đổi lịch',
+  cal_changeRequestHelp: 'Gọi khách để xác nhận, sửa lịch ở đây, rồi bấm Đã xử lý.',
+  cal_markHandled:       'Đã xử lý',
 }
