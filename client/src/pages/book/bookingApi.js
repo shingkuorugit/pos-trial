@@ -1,10 +1,24 @@
-// Calls the public booking API (api/booking.mjs). Never uses the staff Supabase client.
+import { supabase } from '../../lib/supabase.js'
+
+// Calls the public booking API (api/booking.mjs). Never reads staff data.
+// If a staff member is signed in to the staff app in this browser, their token
+// is sent so the server can skip the anti-spam limits (front desk / testing).
+async function staffToken() {
+  try {
+    const { data } = await supabase.auth.getSession()
+    return data?.session?.access_token ?? null
+  } catch {
+    return null
+  }
+}
+
 export async function bookingApi(action, payload = {}) {
   let res
+  const staff = await staffToken()
   try {
     res = await fetch('/api/booking', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(staff ? { 'X-Staff-Token': staff } : {}) },
       body: JSON.stringify({ action, ...payload }),
     })
   } catch {

@@ -82,6 +82,26 @@ async function overLimit(admin, key, { max, windowMin }) {
   return (count ?? 0) >= max
 }
 
+/**
+ * Is a staff member (receptionist, manager, owner) signed in to the staff app
+ * in this browser? Then the anti-spam limits don't apply: the front desk books
+ * for clients on the public page, and the owner tests it. Login / password
+ * limits still apply to everyone. Result cached on the request.
+ */
+async function isStaff(admin, req) {
+  if (req._isStaff !== undefined) return req._isStaff
+  req._isStaff = false
+  const token = String(req.headers['x-staff-token'] ?? '')
+  if (token.length < 20) return false
+  try {
+    const { data: { user } } = await admin.auth.getUser(token)
+    if (!user) return false
+    const { data: p } = await admin.from('user_profiles').select('role').eq('id', user.id).maybeSingle()
+    req._isStaff = ['receptionist', 'manager', 'owner'].includes(p?.role)
+  } catch { /* not staff */ }
+  return req._isStaff
+}
+
 async function recordHit(admin, key) {
   await admin.from('booking_rate_hits').insert({ key })
   if (Math.random() < 0.05) {
@@ -510,7 +530,7 @@ const actions = {
     const settings = await loadSettings(admin)
     if (!settings.enabled) throw new PublicError(403, 'Online booking is not available right now.', 'CLOSED')
     const ipKey = `book:${clientIp(req)}`
-    if (await overLimit(admin, ipKey, BOOK_LIMIT)) {
+    if (!(await isStaff(admin, req)) && await overLimit(admin, ipKey, BOOK_LIMIT)) {
       throw new PublicError(429, 'Too many bookings from this device. Please call the salon to book.')
     }
     const catalog = await loadCatalog(admin)
@@ -558,7 +578,7 @@ const actions = {
   async lookup(admin, body, req) {
     const settings = await loadSettings(admin)
     const ipKey = `lookup:${clientIp(req)}`
-    if (await overLimit(admin, ipKey, LOOKUP_LIMIT)) {
+    if (!(await isStaff(admin, req)) && await overLimit(admin, ipKey, LOOKUP_LIMIT)) {
       throw new PublicError(429, 'Too many attempts. Please wait 15 minutes, or call the salon.')
     }
     let mine
@@ -765,7 +785,7 @@ const actions = {
 
   async 'request-change'(admin, body, req) {
     const ipKey = `change:${clientIp(req)}`
-    if (await overLimit(admin, ipKey, CHANGE_LIMIT)) {
+    if (!(await isStaff(admin, req)) && await overLimit(admin, ipKey, CHANGE_LIMIT)) {
       throw new PublicError(429, 'Too many requests from this device. Please call the salon.')
     }
     const appt = await loadByToken(admin, body.token)
