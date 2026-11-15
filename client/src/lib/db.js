@@ -257,6 +257,17 @@ export const db = {
     return count ?? 0
   },
 
+  /** Staff record the client's marketing consent given in person (migration 032, CASL). */
+  async setMarketingConsent(clientId, optIn) {
+    const { data, error } = await supabase.from('clients').update({
+      marketing_opt_in: !!optIn,
+      marketing_consent_at: new Date().toISOString(),
+      marketing_consent_source: 'staff',
+    }).eq('id', clientId).select('marketing_consent_at, marketing_consent_source').single()
+    if (error) throw new Error(error.message)
+    return data
+  },
+
   /** When the client created an online account, or null (migration 031; front desk only). */
   async getClientAccount(clientId) {
     const { data, error } = await supabase.rpc('client_account_created', { p_client_id: clientId })

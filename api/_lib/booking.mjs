@@ -11,6 +11,7 @@
 //   cancel / reschedule-availability / reschedule  (by manage token)
 //   request-change              → message to the salon when online changes are closed
 //   account-create / account-login / account-me / account-logout  (client accounts, migration 031)
+//   account-update / account-password  (preferred techs, marketing consent, password; 032)
 // ─────────────────────────────────────────────────────────────────────────────
 import { addDays, salonToUtc, utcToSalon, techColor } from '../../client/src/utils/schedule.mjs'
 import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
@@ -29,6 +30,7 @@ const CHANGE_LIMIT = { max: 5, windowMin: 60 }    // change requests per device 
 const CHANGE_MAX_CHARS = 500
 const LOGIN_LIMIT = { max: 8, windowMin: 15 }     // wrong passwords per device (and per email) per 15 min
 const ACCOUNT_LIMIT = { max: 10, windowMin: 60 }  // account creations per device per hour
+const MAX_PREFERRED_TECHS = 3
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const TOKEN_RE = /^[a-f0-9]{64}$/
@@ -245,10 +247,32 @@ function validCustomer(c) {
 }
 
 // ── Clients ─────────────────────────────────────────────────────────────────
+/** Same person? First and last word of the name must match (accents, case, middle names ignored). */
+function sameName(a, b) {
+  const A = normName(a).split(' ').filter(Boolean)
+  const B = normName(b).split(' ').filter(Boolean)
+  if (!A.length || !B.length) return false
+  return A[0] === B[0] && A[A.length - 1] === B[B.length - 1]
+}
+
+/**
+ * Which client does an online booking belong to?
+ * Same phone (or same email) AND same first + last name → that client.
+ * Otherwise a NEW client, even if the phone/email is already on file: families
+ * often share a number, and mixing two people would put one person's bookings
+ * in the other's "My appointments". Staff see clients sharing a phone/email
+ * under Clients → duplicates and can merge them if it's really one person.
+ */
 async function findOrCreateClient(admin, { name, phone, email }) {
   const digits = phoneDigits(phone)
-  const rows = check(await admin.from('clients').select('id, phone, email').ilike('phone', `%${digits.slice(-4)}`), 'clients')
-  const match = rows.find(c => phoneDigits(c.phone) === digits)
+  const emailLike = String(email ?? '').replace(/[\\%_]/g, '\\$&')
+  const [byPhone, byEmail] = await Promise.all([
+    admin.from('clients').select('id, name, phone, email').ilike('phone', `%${digits.slice(-4)}`),
+    email ? admin.from('clients').select('id, name, phone, email').ilike('email', emailLike) : { data: [] },
+  ])
+  const match =
+    check(byPhone, 'clients').find(c => phoneDigits(c.phone) === digits && sameName(c.name, name)) ??
+    check(byEmail, 'clients').find(c => sameName(c.name, name))
   if (match) {
     if (!match.email && email) await admin.from('clients').update({ email }).eq('id', match.id)
     return match.id
@@ -292,7 +316,7 @@ async function loadSession(admin, token) {
     .eq('token_hash', hashToken(token)).maybeSingle()
   if (!s || Date.parse(s.expires_at) < Date.now()) throw signedOut
   const { data: acct } = await admin.from('client_accounts')
-    .select('id, email, client:clients(id, name, phone, email)').eq('id', s.account_id).maybeSingle()
+    .select('id, email, client:clients(id, name, phone, email, preferred_tech_ids, marketing_opt_in, marketing_consent_at)').eq('id', s.account_id).maybeSingle()
   if (!acct?.client) throw signedOut
   return acct
 }
@@ -306,6 +330,9 @@ function profileOf(acct) {
     lastName: i > 0 ? name.slice(i + 1) : '',
     phone: acct.client.phone ?? '',
     email: acct.email,
+    preferredTechIds: acct.client.preferred_tech_ids ?? [],
+    marketingOptIn: !!acct.client.marketing_opt_in,
+    marketingConsentAt: acct.client.marketing_consent_at ?? null,
   }
 }
 
@@ -679,7 +706,61 @@ const actions = {
       services: [...(s.items ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
         .map(it => ({ name: it.service_name || 'Service', tech: it.tech_name || '' })),
     }))
-    return { profile: profileOf(acct), upcoming, history, cutoffHours: settings.cutoffHours }
+    const catalog = await loadCatalog(admin)
+    return {
+      profile: profileOf(acct), upcoming, history, cutoffHours: settings.cutoffHours,
+      // Techs a client can pick as "preferred" (the ones bookable online)
+      techs: catalog.techs.map(t => ({ id: t.id, name: t.name, color: techColor(t) })),
+    }
+  },
+
+  /** Preferred techs + marketing consent (migration 032). */
+  async 'account-update'(admin, body) {
+    const acct = await loadSession(admin, body.session)
+    const patch = {}
+    if (body.preferredTechIds !== undefined) {
+      if (!Array.isArray(body.preferredTechIds)) throw new PublicError(400, 'Invalid techs.')
+      const catalog = await loadCatalog(admin)
+      const ids = [...new Set(body.preferredTechIds.map(String))].filter(id => catalog.techMap.has(id))
+      if (ids.length > MAX_PREFERRED_TECHS) throw new PublicError(400, `Pick up to ${MAX_PREFERRED_TECHS} favourites.`)
+      patch.preferred_tech_ids = ids
+    }
+    if (body.marketingOptIn !== undefined) {
+      const optIn = body.marketingOptIn === true
+      if (optIn !== !!acct.client.marketing_opt_in) {
+        // CASL: keep when and where consent was given / withdrawn
+        patch.marketing_opt_in = optIn
+        patch.marketing_consent_at = new Date().toISOString()
+        patch.marketing_consent_source = 'online'
+      }
+    }
+    if (Object.keys(patch).length) {
+      const { error } = await admin.from('clients').update(patch).eq('id', acct.client.id)
+      if (error) throw new Error(`profile update: ${error.message}`)
+    }
+    const fresh = await loadSession(admin, body.session)
+    return { profile: profileOf(fresh) }
+  },
+
+  /** Change password: needs the current one. Signs out every other device. */
+  async 'account-password'(admin, body, req) {
+    const acct = await loadSession(admin, body.session)
+    const key = `password:${acct.id}`
+    if (await overLimit(admin, key, LOGIN_LIMIT)) throw new PublicError(429, 'Too many attempts. Please wait 15 minutes.')
+    const { data: row } = await admin.from('client_accounts').select('password_hash').eq('id', acct.id).single()
+    if (!(await verifyPassword(String(body.currentPassword ?? ''), row?.password_hash))) {
+      await recordHit(admin, key)
+      throw new PublicError(400, 'Your current password is not right.')
+    }
+    const next = String(body.newPassword ?? '')
+    if (next.length < PASSWORD_MIN) throw new PublicError(400, `Please use at least ${PASSWORD_MIN} characters.`)
+    if (next.length > 200) throw new PublicError(400, 'That password is too long.')
+    const weak = weakPasswordReason(next, { email: acct.email, name: acct.client.name })
+    if (weak) throw new PublicError(400, weak)
+    const { error } = await admin.from('client_accounts').update({ password_hash: await hashPassword(next) }).eq('id', acct.id)
+    if (error) throw new Error(`password update: ${error.message}`)
+    await admin.from('client_sessions').delete().eq('account_id', acct.id).neq('token_hash', hashToken(body.session))
+    return { ok: true }
   },
 
   async 'request-change'(admin, body, req) {

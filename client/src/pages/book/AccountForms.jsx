@@ -5,7 +5,7 @@ import { bookingApi, saveSession } from './bookingApi.js'
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 export const PASSWORD_MIN = 8
 
-function PasswordInput({ value, onChange, autoComplete, placeholder = 'Password', id }) {
+export function PasswordInput({ value, onChange, autoComplete, placeholder = 'Password', id }) {
   const [show, setShow] = useState(false)
   return (
     <div className="relative">

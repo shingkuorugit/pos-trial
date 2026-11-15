@@ -1,11 +1,142 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Loader2, History, LogOut, CalendarPlus } from 'lucide-react'
+import { Loader2, History, LogOut, CalendarPlus, Star, Mail, KeyRound, Check } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
 import { formatDateLabel } from '../../utils/schedule.mjs'
-import { bookingApi, getSession, clearSession, saveContact } from './bookingApi.js'
+import { bookingApi, getSession, clearSession, saveContact, saveFavouriteTechs } from './bookingApi.js'
 import BookShell from './BookShell.jsx'
-import { LoginForm } from './AccountForms.jsx'
+import { LoginForm, PasswordInput, PASSWORD_MIN } from './AccountForms.jsx'
+
+const MAX_FAVOURITES = 3
+
+/** Preferred techs, marketing consent and password (migration 032). */
+function ProfileSection({ data, onProfile }) {
+  const { profile, techs = [] } = data
+  const [saving, setSaving] = useState('')   // which part is saving
+  const [saved, setSaved] = useState('')
+  const [error, setError] = useState('')
+
+  async function update(part, patch) {
+    setSaving(part); setSaved(''); setError('')
+    try {
+      const res = await bookingApi('account-update', { session: getSession(), ...patch })
+      onProfile(res.profile)
+      setSaved(part)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving('')
+    }
+  }
+
+  function toggleTech(id) {
+    const cur = profile.preferredTechIds ?? []
+    const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]
+    if (next.length > MAX_FAVOURITES) { setError(`You can pick up to ${MAX_FAVOURITES} favourites.`); return }
+    update('techs', { preferredTechIds: next })
+  }
+
+  return (
+    <section>
+      <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-2">My profile</h2>
+      <div className="bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100">
+        {/* Preferred techs */}
+        <div className="p-4">
+          <p className="font-medium text-gray-900 flex items-center gap-1.5"><Star size={16} className="text-pink-600" /> Favourite professionals</p>
+          <p className="text-xs text-gray-500 mt-0.5 mb-3">They'll show first when you book. Pick up to {MAX_FAVOURITES}.</p>
+          {techs.length === 0 ? (
+            <p className="text-sm text-gray-400">No professionals available online right now.</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {techs.map(t => {
+                const on = (profile.preferredTechIds ?? []).includes(t.id)
+                return (
+                  <button key={t.id} type="button" disabled={saving === 'techs'} onClick={() => toggleTech(t.id)} aria-pressed={on}
+                    className={`flex items-center gap-1.5 rounded-full border pl-1 pr-3 py-1 text-sm transition-colors disabled:opacity-60 ${on ? 'border-pink-500 bg-pink-50 text-pink-800 font-semibold' : 'border-gray-200 text-gray-700 hover:border-gray-300'}`}>
+                    <span className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-gray-800" style={{ background: t.color ?? '#fce7f3' }}>
+                      {on ? <Star size={12} className="fill-current" /> : t.name.slice(0, 1).toUpperCase()}
+                    </span>
+                    {t.name}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {saved === 'techs' && <p className="text-xs text-green-700 mt-2 flex items-center gap-1"><Check size={13} /> Saved</p>}
+        </div>
+
+        {/* Marketing consent (CASL: unticked by default, client's own choice) */}
+        <div className="p-4">
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" className="w-4 h-4 mt-1 accent-pink-600" checked={!!profile.marketingOptIn}
+              disabled={saving === 'marketing'} onChange={e => update('marketing', { marketingOptIn: e.target.checked })} />
+            <span>
+              <span className="font-medium text-gray-900 flex items-center gap-1.5"><Mail size={16} className="text-pink-600" /> Send me offers and news</span>
+              <span className="block text-xs text-gray-500 mt-0.5">
+                Occasional emails about promotions and openings at {profile.email}. You can turn this off any time.
+              </span>
+            </span>
+          </label>
+          {saved === 'marketing' && <p className="text-xs text-green-700 mt-2 flex items-center gap-1"><Check size={13} /> Saved</p>}
+        </div>
+
+        <ChangePassword />
+      </div>
+      {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mt-2">{error}</p>}
+    </section>
+  )
+}
+
+function ChangePassword() {
+  const [open, setOpen] = useState(false)
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState(false)
+
+  async function submit(e) {
+    e.preventDefault()
+    setError('')
+    if (next.length < PASSWORD_MIN) return setError(`Please use at least ${PASSWORD_MIN} characters.`)
+    if (next !== confirm) return setError("The new passwords don't match.")
+    setBusy(true)
+    try {
+      await bookingApi('account-password', { session: getSession(), currentPassword: current, newPassword: next })
+      setDone(true); setOpen(false); setCurrent(''); setNext(''); setConfirm('')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="p-4">
+      {!open ? (
+        <button type="button" onClick={() => { setOpen(true); setDone(false) }} className="font-medium text-gray-900 flex items-center gap-1.5 hover:text-pink-700">
+          <KeyRound size={16} className="text-pink-600" /> Change password
+        </button>
+      ) : (
+        <form onSubmit={submit} className="flex flex-col gap-2.5">
+          <p className="font-medium text-gray-900 flex items-center gap-1.5"><KeyRound size={16} className="text-pink-600" /> Change password</p>
+          <PasswordInput value={current} onChange={setCurrent} autoComplete="current-password" placeholder="Current password" />
+          <PasswordInput value={next} onChange={setNext} autoComplete="new-password" placeholder={`New password (${PASSWORD_MIN}+ characters)`} />
+          <PasswordInput value={confirm} onChange={setConfirm} autoComplete="new-password" placeholder="Type the new password again" />
+          {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => { setOpen(false); setError('') }} className="flex-1 border border-gray-300 rounded-xl py-2.5 text-sm font-medium text-gray-700">Cancel</button>
+            <button type="submit" disabled={busy} className="flex-1 bg-pink-600 text-white rounded-xl py-2.5 text-sm font-semibold hover:bg-pink-700 disabled:opacity-60">
+              {busy ? 'Saving…' : 'Save password'}
+            </button>
+          </div>
+        </form>
+      )}
+      {done && <p className="text-xs text-green-700 mt-2 flex items-center gap-1"><Check size={13} /> Password changed. Other devices have been signed out.</p>}
+    </div>
+  )
+}
 import { UpcomingCard } from './ManageBooking.jsx'
 
 /** /book/account — signed-in clients: upcoming bookings + full visit history. */
@@ -28,6 +159,7 @@ export default function MyAppointments() {
     try {
       const res = await bookingApi('account-me', { session: s })
       setData(res)
+      saveFavouriteTechs(res.profile.preferredTechIds)
       // Pre-fill the booking form on this device
       saveContact({ firstName: res.profile.firstName, lastName: res.profile.lastName, phone: res.profile.phone, email: res.profile.email })
     } catch (err) {
@@ -115,6 +247,8 @@ export default function MyAppointments() {
               <CalendarPlus size={18} /> Book an appointment
             </Link>
           </section>
+
+          <ProfileSection data={data} onProfile={profile => { setData(d => ({ ...d, profile })); saveFavouriteTechs(profile.preferredTechIds) }} />
 
           <section>
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5"><History size={14} /> Visit history</h2>

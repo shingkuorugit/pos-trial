@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, Clock, Sparkles, Users, ArrowDownUp, AlertTriangle } from 'lucide-react'
 import { fmt, formatPhone } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
-import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession } from './bookingApi.js'
+import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession, loadFavouriteTechs } from './bookingApi.js'
 import { CreateAccountForm } from './AccountForms.jsx'
 import BookShell from './BookShell.jsx'
 import DateTimePicker from './DateTimePicker.jsx'
@@ -320,7 +320,10 @@ export default function BookingPage() {
               <div className="flex flex-col gap-4">
                 {g.serviceIds.map(id => {
                   const svc = serviceMap.get(id)
+                  // Signed-in client's favourites first
+                  const favs = getSession() ? loadFavouriteTechs() : []
                   const options = (config.techs ?? []).filter(t => t.serviceIds.includes(id))
+                    .sort((a, b) => (favs.includes(b.id) ? 1 : 0) - (favs.includes(a.id) ? 1 : 0))
                   const chosen = g.techs[id] ?? null
                   return (
                     <div key={id} className="bg-white rounded-2xl border border-gray-200 p-4">
@@ -329,7 +332,7 @@ export default function BookingPage() {
                       <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                         <TechChoice active={chosen === null} onClick={() => setTech(gi, id, null)} name="Any" sub="Most availability" icon={<Sparkles size={18} />} />
                         {options.map(t => (
-                          <TechChoice key={t.id} active={chosen === t.id} onClick={() => setTech(gi, id, t.id)} name={t.name} sub={t.bio} color={t.color} />
+                          <TechChoice key={t.id} active={chosen === t.id} onClick={() => setTech(gi, id, t.id)} name={t.name} sub={favs.includes(t.id) ? '★ Your favourite' : t.bio} color={t.color} />
                         ))}
                       </div>
                     </div>

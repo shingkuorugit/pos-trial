@@ -129,6 +129,58 @@ function OnlineAccount({ clientId }) {
   )
 }
 
+/**
+ * Set by the client on "My appointments" (migration 032): favourite techs and
+ * marketing consent. Staff can record consent given in person (CASL keeps
+ * when + where).
+ */
+function ClientChoices({ client }) {
+  const [techs, setTechs] = useState([])
+  const [optIn, setOptIn] = useState(!!client.marketing_opt_in)
+  const [consentAt, setConsentAt] = useState(client.marketing_consent_at ?? null)
+  const [source, setSource] = useState(client.marketing_consent_source ?? null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => { db.getTechs().then(setTechs).catch(() => {}) }, [])
+  if (client.marketing_opt_in === undefined) return null // migration 032 not run yet
+
+  const favNames = (client.preferred_tech_ids ?? []).map(id => techs.find(t => t.id === id)?.name).filter(Boolean)
+
+  async function toggle(next) {
+    setBusy(true); setError('')
+    try {
+      const r = await db.setMarketingConsent(client.id, next)
+      setOptIn(next); setConsentAt(r.marketing_consent_at); setSource(r.marketing_consent_source)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="text-sm border border-gray-200 rounded-xl p-3 flex flex-col gap-2.5">
+      <div>
+        <p className="font-medium text-gray-800">Favourite techs</p>
+        <p className="text-xs text-gray-500 mt-0.5">{favNames.length ? favNames.join(', ') : 'None chosen'}</p>
+      </div>
+      <label className="flex items-start gap-2.5 cursor-pointer">
+        <input type="checkbox" className="w-4 h-4 mt-0.5 accent-pink-600" checked={optIn} disabled={busy} onChange={e => toggle(e.target.checked)} />
+        <span>
+          <span className="font-medium text-gray-800">Offers & news by email</span>
+          <span className="block text-xs text-gray-500">
+            {consentAt
+              ? `${optIn ? 'Agreed' : 'Turned off'} ${formatDate(consentAt.slice(0, 10))} · ${source === 'staff' ? 'by staff, in person' : 'by the client online'}`
+              : 'Not asked yet. Only tick this if the client said yes.'}
+          </span>
+        </span>
+      </label>
+      {error && <p className="text-xs text-red-600">{error}</p>}
+    </div>
+  )
+}
+
 function ClientDetail({ client, onClose }) {
   const loyaltyOn = useLoyaltyOn()
   const [expandedDate, setExpandedDate] = useState(null)
@@ -189,6 +241,7 @@ function ClientDetail({ client, onClose }) {
             )}
           </div>
 
+          <ClientChoices client={client} />
           <OnlineAccount clientId={client.id} />
 
           {visitDates.length > 0 && (
@@ -542,15 +595,27 @@ export default function Clients() {
     return base
   }, [clients, search, sortBy, filterBy])
 
+  // Clients sharing a phone number OR an email (online bookings with a
+  // different name get their own record, so they show up here for review).
   const dupeGroups = useMemo(() => {
-    const map = new Map()
+    const parent = new Map()
+    const find = id => { while (parent.get(id) !== id) { parent.set(id, parent.get(parent.get(id))); id = parent.get(id) } return id }
+    const union = (a, b) => parent.set(find(a), find(b))
+    clients.forEach(c => parent.set(c.id, c.id))
+    const firstWith = new Map()
     clients.forEach(c => {
-      const key = phoneDigits(c.phone)
-      if (!key) return
-      if (!map.has(key)) map.set(key, [])
-      map.get(key).push(c)
+      const keys = [phoneDigits(c.phone) && `p:${phoneDigits(c.phone)}`, c.email && `e:${c.email.trim().toLowerCase()}`].filter(Boolean)
+      for (const k of keys) {
+        if (firstWith.has(k)) union(c.id, firstWith.get(k)); else firstWith.set(k, c.id)
+      }
     })
-    return [...map.values()].filter(g => g.length >= 2)
+    const groups = new Map()
+    clients.forEach(c => {
+      const r = find(c.id)
+      if (!groups.has(r)) groups.set(r, [])
+      groups.get(r).push(c)
+    })
+    return [...groups.values()].filter(g => g.length >= 2)
   }, [clients])
 
   async function handleMerged() {
@@ -742,7 +807,11 @@ export default function Clients() {
                   <div className="flex items-center gap-2">
                     <AlertCircle size={14} className="text-orange-500 shrink-0" />
                     <span className="text-sm font-medium text-orange-800">
-                      {formatPhone(group[0].phone)} — {group.length} {t.clients_recordsSuffix}
+                      {(() => {
+                        const p = phoneDigits(group[0].phone)
+                        const sharedPhone = p && group.every(c => phoneDigits(c.phone) === p)
+                        return sharedPhone ? formatPhone(group[0].phone) : (group.find(c => c.email)?.email ?? formatPhone(group[0].phone))
+                      })()} — {group.length} {t.clients_recordsSuffix}
                     </span>
                   </div>
                   {isLarge && (

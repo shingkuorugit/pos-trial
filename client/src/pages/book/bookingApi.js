@@ -59,5 +59,17 @@ export function saveSession(token, remember = true) {
 }
 
 export function clearSession() {
-  try { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY) } catch { /* ignore */ }
+  try { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem('book_fav_techs_v1') } catch { /* ignore */ }
+}
+
+// Favourite techs of the signed-in client, cached on this device so the
+// booking page can list them first without an extra request.
+const FAV_KEY = 'book_fav_techs_v1'
+
+export function loadFavouriteTechs() {
+  try { const v = JSON.parse(localStorage.getItem(FAV_KEY) || '[]'); return Array.isArray(v) ? v.map(String) : [] } catch { return [] }
+}
+
+export function saveFavouriteTechs(ids) {
+  try { localStorage.setItem(FAV_KEY, JSON.stringify(ids ?? [])) } catch { /* ignore */ }
 }
