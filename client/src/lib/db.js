@@ -493,7 +493,7 @@ export const db = {
   },
 
   /**
-   * Save a tech's regular shifts starting from `startDate` (Fresha behaviour):
+   * Save a tech's regular shifts starting from `startDate`:
    * earlier patterns end the day before, later ones are replaced.
    */
   async saveShiftPattern(techId, { startDate, repeatWeeks, shifts, endDate = null }) {

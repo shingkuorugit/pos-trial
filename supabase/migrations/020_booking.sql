@@ -27,7 +27,7 @@ create table if not exists tech_services (
   primary key (tech_id, service_id)
 );
 
--- ── Shifts (Fresha-style) ──────────────────────────────────────────────────
+-- ── Shifts (repeating patterns) ──────────────────────────────────────────────────
 -- A regular shift pattern repeats every `repeat_weeks` weeks starting from
 -- `start_date` (week 1 = the Mon–Sun week containing start_date).
 -- `shifts` = [{ "week": 1, "day": 1, "start": "10:00", "end": "19:00" }, …]

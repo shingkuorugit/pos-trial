@@ -2,7 +2,7 @@
 // Online-booking availability engine — pure functions, no database access.
 // Runs on the server (api/_lib/booking.mjs). Times are salon-local minutes.
 //
-// Rules (same as Fresha):
+// Rules:
 //  • One guest's services run back to back, in the order chosen.
 //  • Guests in a group all start at the same time (different techs) — unless the
 //    group says it can take turns (maxStay), then guests may start later, one

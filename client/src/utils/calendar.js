@@ -94,7 +94,7 @@ export function totalLabel(items, fmt) {
   return total > 0 ? `${fmt(total)} + TBD` : 'TBD'
 }
 
-// ── Appointment colours (Fresha-style) ──────────────────────────────────────
+// ── Appointment colours ─────────────────────────────────────────────────────
 // Every appointment gets one pastel background shared by all its services and
 // guests. Status is shown by the left strip + icons, not the background.
 export const APPT_COLORS = ['#bfdbfe', '#fbcfe8', '#bbf7d0', '#fde68a', '#ddd6fe', '#99f6e4', '#fed7aa', '#d9f99d']

@@ -6,3 +6,6 @@
 
 # Real salon exports (client names) - never commit
 EXCEL FILES/
+
+# Dependencies - reinstalled by npm install (Vercel does this on deploy)
+node_modules/

@@ -146,7 +146,7 @@ function inRange(dateStr, row) {
 
 /**
  * The hours a tech actually works on a date.
- * Order of precedence (same as Fresha):
+ * Order of precedence:
  *   business closed  →  tech time off  →  single-day change  →  regular shifts
  *
  * @param {object} data  { patterns, overrides, timeOff }
@@ -168,7 +168,7 @@ export function shiftsForDate(data, techId, dateStr) {
   return { shifts: regular, source: regular.length ? 'regular' : 'none' }
 }
 
-// ── Tech calendar colours (Fresha-style pastel palette) ─────────────────────
+// ── Tech calendar colours (pastel palette) ──────────────────────────────────
 export const TECH_COLORS = [
   '#93c5fd', '#f9a8d4', '#86efac', '#fcd34d', '#c4b5fd',
   '#fdba74', '#67e8f9', '#fca5a5', '#a5b4fc', '#bef264',
