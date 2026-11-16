@@ -595,7 +595,7 @@ export default function Clients() {
       // so non-Latin names (e.g. Japanese) survive.
       const isCsv = /\.csv$/i.test(file.name)
       const wb   = isCsv
-        ? XLSX.read(new TextDecoder('utf-8').decode(buf).replace(/^﻿/, ''), { type: 'string', raw: true })
+        ? XLSX.read(new TextDecoder('utf-8').decode(buf), { type: 'string', raw: true }) // TextDecoder drops a UTF-8 BOM itself
         : XLSX.read(buf, { type: 'array', cellDates: true, raw: true })
       const ws   = wb.Sheets[wb.SheetNames[0]]
       const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' })

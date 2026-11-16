@@ -13,6 +13,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useLanguage } from '../../context/LanguageContext'
 import { fill } from '../../utils/adminTranslations.js'
 import { ChevronLeft, ChevronRight, X, Repeat, Copy, AlertTriangle } from 'lucide-react'
+import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 
 export default function Shifts() {
   const { role } = useAuth()
@@ -58,6 +59,7 @@ export default function Shifts() {
           <ChevronLeft size={16} /> {t.ad_admin}
         </Link>
       )}
+      <SetupReviewBanner area="shifts" />
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{t.sh_title}</h1>

@@ -132,6 +132,7 @@ function DetailsCard({ tech, onSaved }) {
     bookable_online: tech.bookable_online ?? true,
     calendar_color: techColor(tech),
     bio: tech.bio ?? '',
+    station: tech.station ?? '',
   })
   const [state, run] = useFlash()
 
@@ -147,6 +148,7 @@ function DetailsCard({ tech, onSaved }) {
         bookable_online: form.bookable_online,
         calendar_color: form.calendar_color,
         bio: form.bio.trim() || null,
+        station: form.station.trim() || null,
       }
       await db.updateTech(tech.id, patch)
       onSaved({ ...tech, ...patch })
@@ -164,6 +166,11 @@ function DetailsCard({ tech, onSaved }) {
           <label className="block text-xs font-medium text-gray-600 mb-1">{t.tp_comm}</label>
           <input type="number" step="0.1" min="0" max="100" value={form.commission}
             onChange={e => setForm(f => ({ ...f, commission: e.target.value }))} className={`${INPUT} w-full`} />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="block text-xs font-medium text-gray-600 mb-1">{t.tp_station}</label>
+          <input value={form.station} maxLength={60} placeholder={t.tp_stationPh}
+            onChange={e => setForm(f => ({ ...f, station: e.target.value }))} className={`${INPUT} w-full`} />
         </div>
         <div className="sm:col-span-2">
           <label className="block text-xs font-medium text-gray-600 mb-1">{t.tp_bio}</label>

@@ -5,6 +5,7 @@ import { fmt } from '../../utils/calculations.js'
 import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2 } from 'lucide-react'
 import { quickPricesOf } from '../../utils/fairDay.js'
 import * as XLSX from 'xlsx'
+import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 
 const EMPTY = { name: '', category: '', price: '', is_active: true }
 
@@ -159,6 +160,7 @@ export default function Services() {
 
   return (
     <div>
+      <SetupReviewBanner area="services" />
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">{t.services_title}</h1>
         <div className="flex items-center gap-2">

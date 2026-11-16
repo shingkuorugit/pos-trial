@@ -453,6 +453,14 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - Daily Close shows `components/EndOfDayCheck.jsx`: today's appointments not checked out + (owner) flagged staff actions.
 - Custom-price services can have `service_catalog.quick_prices` (one-tap amounts) — used in the TBD price box, appointment form and slip form.
 
+## Fresha import (moving a salon off Fresha)
+
+- **Clients**: Clients → Import → "Fresha client list" (`handleFreshaImport` in `pages/Clients.jsx`). Skips clients already on file (same first + last name and phone or email).
+- **Appointments**: Calendar → "Import from Fresha" (owner only, `components/calendar/FreshaImportModal.jsx`; parsing is pure in `utils/freshaImport.mjs`). Wizard: techs (emoji stripped, link to existing or create, commission % required, station) → services (one price/length each, owner picks when Fresha had several) → regular hours (earliest start–latest finish per weekday) + booking interval → clients (matched by name; same-name clients picked by owner; one shared "Walk-In" client) → double-bookings (stop and ask) → confirm. Saves what works and lists failures.
+- Cancelled / no-show rows are skipped. Past bookings are saved `completed` with no slip (not in daily close or payroll). Each appointment keeps its exact Fresha price/time; `appointments.fresha_refs` (migration 033) makes re-uploads skip rows already imported.
+- The yellow ⚠ "please check" notes are stored in `setup_review` (owner only), shown on Admin, Techs, Services, Shifts and Appointment settings (`components/SetupReview.jsx`, `hooks/useSetupReview.js`) until "Mark as checked".
+- `nail_techs.station` = the tech's table/chair (tech profile).
+
 ## Staff activity log (owner only)
 
 - `activity_log` (migration 024) is written **only by DB triggers** on `appointments`, `appointment_items` (statement-level, logs re-saves as "rescheduled") and `slips`. RLS: owner can read; no insert/update/delete policies, so nobody can alter it through the API.

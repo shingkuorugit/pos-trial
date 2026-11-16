@@ -10,6 +10,8 @@ import {
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { isFrontDesk } from '../utils/roles.js'
 import { useLoyaltyOn, LOYALTY_EVENT } from '../hooks/useLoyalty.js'
+import { ReviewMark } from './SetupReview.jsx'
+import { useSetupReview } from '../hooks/useSetupReview.js'
 
 const INACTIVITY_MS = 60 * 60 * 1000 // 1 hour
 
@@ -23,6 +25,7 @@ export default function Layout({ children }) {
   const isOwner = role === 'owner'
   const isManager = role === 'manager' || isOwner
   const loyaltyOn = useLoyaltyOn()
+  const setupReview = useSetupReview() // ⚠ after a Fresha import (owner only)
 
   // Salon name (Admin → Settings) in the header and browser tab; refreshes when settings are saved
   const [salonName, setSalonName] = useState('')
@@ -152,7 +155,7 @@ export default function Layout({ children }) {
     ...(isOwner   ? [{ to: '/clients', label: t.nav_clients, icon: Users }] : []),
     ...(isOwner   ? [{ to: '/staff-settings', label: t.nav_staff, icon: UserCog }] : []),
     ...(loyaltyOn ? [{ to: '/referrals', label: t.nav_loyalty, icon: Gift }] : []),
-    ...(isOwner   ? [{ to: '/admin/settings', label: t.nav_admin, icon: Settings }] : []),
+    ...(isOwner   ? [{ to: '/admin/settings', label: t.nav_admin, icon: Settings, warn: Object.keys(setupReview).length > 0 }] : []),
   ]
 
   async function handleSignOut() {
@@ -168,7 +171,7 @@ export default function Layout({ children }) {
 
           {/* Desktop nav */}
           <nav className="hidden md:flex items-center gap-1">
-            {navItems.map(({ to, label, icon: Icon, badge }) => (
+            {navItems.map(({ to, label, icon: Icon, badge, warn }) => (
               <Link
                 key={to}
                 to={to}
@@ -180,6 +183,7 @@ export default function Layout({ children }) {
               >
                 <Icon size={15} />
                 {label}
+                {warn && <ReviewMark />}
                 {badge > 0 && <span className="ml-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-pink-600 text-white text-[10px] font-bold flex items-center justify-center">{badge}</span>}
               </Link>
             ))}
@@ -212,7 +216,7 @@ export default function Layout({ children }) {
         {/* Mobile menu */}
         {menuOpen && (
           <div className="md:hidden border-t border-gray-200 bg-white px-4 py-3 flex flex-col gap-1">
-            {navItems.map(({ to, label, icon: Icon, badge }) => (
+            {navItems.map(({ to, label, icon: Icon, badge, warn }) => (
               <Link
                 key={to}
                 to={to}
@@ -225,6 +229,7 @@ export default function Layout({ children }) {
               >
                 <Icon size={16} />
                 {label}
+                {warn && <ReviewMark />}
                 {badge > 0 && <span className="ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-pink-600 text-white text-[10px] font-bold flex items-center justify-center">{badge}</span>}
               </Link>
             ))}

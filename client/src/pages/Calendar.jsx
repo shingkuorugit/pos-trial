@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, Footprints, Utensils } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, Footprints, Utensils, FileUp } from 'lucide-react'
 import { db, hasOpenChangeRequest } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
@@ -15,6 +15,7 @@ import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
 import { BlockTimeModal, ConfirmDialog } from '../components/calendar/Dialogs.jsx'
 import WalkInModal from '../components/calendar/WalkInModal.jsx'
+import FreshaImportModal from '../components/calendar/FreshaImportModal.jsx'
 import { isFrontDesk } from '../utils/roles.js'
 import { quickPricesOf } from '../utils/fairDay.js'
 
@@ -64,6 +65,7 @@ export default function Calendar() {
     return a ? { mode: 'view', apptId: a } : null
   })
   const [walkIn, setWalkIn] = useState(false)
+  const [freshaImport, setFreshaImport] = useState(false) // owner: Import from Fresha
   const [blockModal, setBlockModal] = useState(null)
   const [slotMenu, setSlotMenu] = useState(null)  // { x, y, col, minutes }
   const [alerts, setAlerts] = useState([])
@@ -398,6 +400,13 @@ export default function Calendar() {
           </button>
         )}
 
+        {role === 'owner' && (
+          <button onClick={() => setFreshaImport(true)} title="Import appointments from Fresha"
+            className="flex items-center gap-1.5 border border-gray-300 bg-white text-gray-600 rounded-lg px-3 py-1.5 text-sm hover:bg-gray-50">
+            <FileUp size={16} /> <span className="hidden sm:inline">Import from Fresha</span>
+          </button>
+        )}
+
         <button
           onClick={() => setPanel({ mode: 'new', defaults: { date: view === 'week' ? date : date, startMin: defaultStart(today, date), techId: view === 'week' ? weekTech?.id : (isManager ? '' : myTechId) } })}
           className="flex items-center gap-1.5 bg-pink-600 text-white rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-pink-700">
@@ -525,6 +534,17 @@ export default function Calendar() {
             setNav({ date: today, view: 'day' })
             reload()
             setPanel({ mode: 'view', apptId: id })
+          }}
+        />
+      )}
+
+      {freshaImport && (
+        <FreshaImportModal
+          onClose={() => setFreshaImport(false)}
+          onDone={firstDate => {
+            setFreshaImport(false)
+            // New techs/services/hours: reload everything
+            window.location.assign(`/calendar${firstDate ? `?date=${firstDate}` : ''}`)
           }}
         />
       )}

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import { Plus, Edit2, ToggleLeft, ToggleRight, Check, X } from 'lucide-react'
+import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 
 const EMPTY = { name: '', commission_pct: '', is_active: true }
 
@@ -80,6 +81,7 @@ export default function Techs() {
 
   return (
     <div>
+      <SetupReviewBanner area="techs" />
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{t.techs_title}</h1>

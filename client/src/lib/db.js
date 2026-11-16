@@ -769,6 +769,59 @@ export const db = {
     if (error) throw new Error(error.message)
   },
 
+  // ── Fresha import (migration 033) ──────────────────────────────────────────
+  /** Every Fresha "Appt. ref." already imported. */
+  async getImportedFreshaRefs() {
+    const refs = new Set()
+    const PAGE = 1000
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await supabase.from('appointments').select('fresha_refs')
+        .not('fresha_refs', 'is', null).range(from, from + PAGE - 1)
+      if (error) throw new Error(error.message)
+      for (const r of data ?? []) for (const x of r.fresha_refs ?? []) refs.add(x)
+      if (!data || data.length < PAGE) break
+    }
+    return refs
+  },
+
+  /** Insert one tech / service / client and return it — throws on error (import needs to know). */
+  async importInsert(table, row) {
+    if (!['nail_techs', 'service_catalog', 'clients'].includes(table)) throw new Error('Not allowed')
+    const { data, error } = await supabase.from(table).insert(row).select().single()
+    if (error) throw new Error(error.message)
+    return data
+  },
+
+  /** Add tech ↔ service pairs, ignoring ones that already exist. */
+  async addTechServicePairs(pairs) {
+    for (let i = 0; i < pairs.length; i += 500) {
+      const { error } = await supabase.from('tech_services')
+        .upsert(pairs.slice(i, i + 500), { onConflict: 'tech_id,service_id', ignoreDuplicates: true })
+      if (error) throw new Error(error.message)
+    }
+  },
+
+  /** Things to check after an import: { techs: [...], services: [...], shifts: [...], booking: [...] } */
+  async getSetupReview() {
+    const { data, error } = await supabase.from('setup_review').select('area, items')
+    if (error) return {} // table missing (migration 033 not run) or not owner
+    return Object.fromEntries((data ?? []).filter(r => (r.items ?? []).length).map(r => [r.area, r.items]))
+  },
+
+  /** Add notes for an area (kept with any not yet checked). */
+  async addSetupReview(area, items) {
+    if (!items.length) return
+    const { data } = await supabase.from('setup_review').select('items').eq('area', area).maybeSingle()
+    const merged = [...new Set([...(data?.items ?? []), ...items])]
+    const { error } = await supabase.from('setup_review').upsert({ area, items: merged, created_at: new Date().toISOString() }, { onConflict: 'area' })
+    if (error) throw new Error(error.message)
+  },
+
+  async clearSetupReview(area) {
+    const { error } = await supabase.from('setup_review').delete().eq('area', area)
+    if (error) throw new Error(error.message)
+  },
+
   // ── Settings ───────────────────────────────────────────────────────────────
   async getSettings() {
     const { data } = await supabase.from('app_settings').select('*')

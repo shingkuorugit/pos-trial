@@ -6,6 +6,7 @@ import { formatDuration, formatDateLabel } from '../../utils/schedule.mjs'
 import { orderCategories, parseCategoryOrder } from '../../utils/serviceOrder.mjs'
 import { useLanguage } from '../../context/LanguageContext'
 import { fill } from '../../utils/adminTranslations.js'
+import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 import {
   CalendarClock, Check, Clock, Users, Mail, CalendarX, Plus, Trash2,
   ToggleLeft, ToggleRight, ChevronLeft, X, AlertTriangle, Link2, Copy, ExternalLink, ChevronUp, ChevronDown, FileText,
@@ -232,6 +233,7 @@ export default function AppointmentSettings() {
       <Link to="/admin/settings" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 mb-3">
         <ChevronLeft size={16} /> {t.ad_admin}
       </Link>
+      <SetupReviewBanner area="booking" />
       <h1 className="text-2xl font-bold text-gray-900">{t.ad_linkAppt}</h1>
       <p className="text-sm text-gray-500 mt-0.5 mb-6">
         {t.as_intro}{' '}

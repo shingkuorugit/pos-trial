@@ -7,6 +7,8 @@ import { supabase } from '../../lib/supabase.js'
 import { useAuth } from '../../context/AuthContext'
 import { isLoyaltyOn, notifyLoyaltyChanged } from '../../hooks/useLoyalty.js'
 import { fill } from '../../utils/adminTranslations.js'
+import { ReviewMark } from '../../components/SetupReview.jsx'
+import { useSetupReview } from '../../hooks/useSetupReview.js'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -27,6 +29,7 @@ export default function AdminSettings() {
   const [saved, setSaved]       = useState(false)
   const [saveError, setSaveError] = useState('')
 
+  const setupReview = useSetupReview()
   const [presets, setPresets]       = useState([])
   const [newPreset, setNewPreset]   = useState(EMPTY_PRESET)
   const [presetError, setPresetError] = useState('')
@@ -97,10 +100,10 @@ export default function AdminSettings() {
   }
 
   const adminLinks = [
-    { to: '/admin/services', label: t.ad_linkServices, desc: t.ad_linkServicesD },
-    { to: '/admin/techs',    label: t.ad_linkTechs,    desc: t.ad_linkTechsD },
-    { to: '/admin/shifts',   label: t.ad_linkShifts,   desc: t.ad_linkShiftsD },
-    { to: '/admin/appointments', label: t.ad_linkAppt, desc: t.ad_linkApptD },
+    { to: '/admin/services', label: t.ad_linkServices, desc: t.ad_linkServicesD, area: 'services' },
+    { to: '/admin/techs',    label: t.ad_linkTechs,    desc: t.ad_linkTechsD, area: 'techs' },
+    { to: '/admin/shifts',   label: t.ad_linkShifts,   desc: t.ad_linkShiftsD, area: 'shifts' },
+    { to: '/admin/appointments', label: t.ad_linkAppt, desc: t.ad_linkApptD, area: 'booking' },
     { to: '/activity',       label: t.ad_linkActivity, desc: t.ad_linkActivityD },
   ]
 
@@ -116,7 +119,7 @@ export default function AdminSettings() {
         {adminLinks.map(link => (
           <Link key={link.to} to={link.to}
             className="bg-white rounded-xl border border-gray-200 p-4 hover:border-pink-300 hover:bg-pink-50 transition-colors">
-            <p className="font-semibold text-gray-800">{link.label}</p>
+            <p className="font-semibold text-gray-800 flex items-center gap-1.5">{link.label}{setupReview[link.area] && <ReviewMark />}</p>
             <p className="text-xs text-gray-500 mt-0.5">{link.desc}</p>
           </Link>
         ))}
