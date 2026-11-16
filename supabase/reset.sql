@@ -6,11 +6,23 @@
 --  no activity-log trace, because it runs below the app as the Supabase owner.
 --  Salon owners never have Supabase access, so this stays invisible to them.
 --
+--  WHICH SALON DOES IT WIPE?
+--    Only the ONE Supabase project whose SQL editor you paste it into. Each
+--    salon (and core) has its own separate Supabase database — this script
+--    cannot reach any other. Core, Salon A and Salon B are never touched by a
+--    run in Salon C. The repo has nothing to do with it; the open SQL editor's
+--    project does.
+--
+--    Guard against a wrong-project mistake: you must type THIS salon's exact
+--    name below, and the script checks it against the database. If you're
+--    accidentally connected to a different salon, the name won't match and it
+--    refuses to run.
+--
 --  HOW TO RUN
---    1. Supabase dashboard → SQL editor (signed in as you, the project owner).
+--    1. Supabase dashboard of the salon you mean → SQL editor (signed in as you).
 --    2. Paste this whole file.
---    3. Uncomment the ONE line marked «CONFIRM» below. Without it the script
---       refuses to run, so it can never go off by accident.
+--    3. On the «CONFIRM» line below, remove the two dashes AND replace the text
+--       with this salon's exact name (Admin → Settings → salon name).
 --    4. Run. Everything is in one transaction: it all happens or nothing does.
 --
 --  WHAT IT DOES (default: "clean slate, keep my setup")
@@ -24,17 +36,28 @@
 --  settings and every login) see the clearly-marked block at the bottom.
 -- ═══════════════════════════════════════════════════════════════════════════
 
--- ── «CONFIRM» — remove the two dashes on the next line to actually run ───────
--- set salon.confirm_reset = 'YES_WIPE';
+-- ── «CONFIRM» — uncomment and set to THIS salon's exact name to run ──────────
+-- set salon.confirm_reset = 'Type this salon''s exact name here';
 
 begin;
 
--- Safety guard: stops here unless the CONFIRM line above was uncommented.
+-- Safety guard: the name you typed must match this database's salon_name.
+-- Blocks an accidental run against the wrong Supabase project.
 do $$
+declare
+  typed text := nullif(current_setting('salon.confirm_reset', true), '');
+  actual text := (select value from app_settings where key = 'salon_name');
 begin
-  if coalesce(current_setting('salon.confirm_reset', true), '') <> 'YES_WIPE' then
+  if typed is null then
     raise exception
-      'Reset blocked. Uncomment the «CONFIRM» line (set salon.confirm_reset = ''YES_WIPE'';) at the top, then run again.';
+      'Reset blocked. Uncomment the «CONFIRM» line at the top and set it to this salon''s exact name (Admin → Settings).';
+  end if;
+  if actual is null then
+    raise exception 'Reset blocked. This database has no salon_name set, so the safety check can''t confirm which salon this is.';
+  end if;
+  if lower(btrim(typed)) <> lower(btrim(actual)) then
+    raise exception
+      'Reset blocked. You typed "%" but this database is "%". Wrong Supabase project? Nothing was changed.', typed, actual;
   end if;
 end $$;
 
@@ -76,13 +99,18 @@ commit;
 --  recreate the first owner login (Supabase → Authentication, then insert a
 --  matching user_profiles row, or re-run your first-run setup).
 --
---  To use it: run the section above first, then uncomment and run this block.
+--  NOTE: this clears app_settings, which holds salon_name — so run it AFTER the
+--  section above (whose name check still works), in the same SQL editor tab.
 --
--- set salon.confirm_reset = 'YES_WIPE';
+-- set salon.confirm_reset = 'Type this salon''s exact name here';
 -- begin;
--- do $$ begin
---   if coalesce(current_setting('salon.confirm_reset', true), '') <> 'YES_WIPE' then
---     raise exception 'Total wipe blocked. Set salon.confirm_reset = ''YES_WIPE'' first.';
+-- do $$
+-- declare
+--   typed text := nullif(current_setting('salon.confirm_reset', true), '');
+--   actual text := (select value from app_settings where key = 'salon_name');
+-- begin
+--   if typed is null or actual is null or lower(btrim(typed)) <> lower(btrim(actual)) then
+--     raise exception 'Total wipe blocked: salon name did not match this database.';
 --   end if;
 -- end $$;
 -- truncate table
