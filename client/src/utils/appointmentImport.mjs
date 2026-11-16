@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Fresha "Appointment list" export → data for the import wizard.
+// "Appointment list" export → data for the import wizard.
 // Pure functions (no Supabase), so they can be tested on a real export.
 //
 // Export columns: Appt. ref., Client, Team member, Resource, Status,
@@ -12,7 +12,7 @@ import { isoWeekday, fromMinutes } from './schedule.mjs'
 
 const REQUIRED = ['appt. ref.', 'client', 'team member', 'status', 'scheduled date', 'service', 'appt. slot']
 
-/** Remove emoji / decorations Fresha users add to team names ("Vina 💚" → "Vina"). */
+/** Remove emoji / decorations people add to team names ("Vina 💚" → "Vina"). */
 export function cleanTechName(name) {
   return String(name ?? '')
     .replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}️‍⃣]/gu, '')
@@ -81,9 +81,9 @@ function money(v) {
 
 /**
  * rows = sheet as arrays (XLSX sheet_to_json header:1). Returns parsed service
- * rows plus what was skipped. Throws if this isn't a Fresha appointment list.
+ * rows plus what was skipped. Throws if this isn't an appointment list export.
  */
-export function parseFreshaRows(rows, fileLabel = '') {
+export function parseAppointmentRows(rows, fileLabel = '') {
   const norm = h => String(h ?? '').trim().toLowerCase()
   const headerIdx = rows.findIndex(r => {
     const h = r.map(norm)
@@ -144,7 +144,7 @@ export function parseFreshaRows(rows, fileLabel = '') {
   return { rows: out, skipped }
 }
 
-/** Same Fresha booking → same key (client + created moment + day). */
+/** Same booking → same key (client + created moment + day). */
 function bookingKey(r) {
   return `${normName(r.client)}|${r.createdKey}|${r.date}`
 }

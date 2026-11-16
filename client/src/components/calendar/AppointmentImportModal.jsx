@@ -6,17 +6,17 @@ import { db } from '../../lib/db.js'
 import { fmt } from '../../utils/calculations.js'
 import { salonToUtc, mondayOf, formatMinutes, formatDuration, formatTime, formatDateLabel, WEEKDAYS, TECH_COLORS } from '../../utils/schedule.mjs'
 import {
-  parseFreshaRows, groupAppointments, serviceVariants, weeklyHours, findOverlaps,
+  parseAppointmentRows, groupAppointments, serviceVariants, weeklyHours, findOverlaps,
   suggestInterval, suggestStation, normName,
-} from '../../utils/freshaImport.mjs'
+} from '../../utils/appointmentImport.mjs'
 import { notifySetupReviewChanged } from '../../hooks/useSetupReview.js'
 
 /**
- * Calendar → Import from Fresha (owner only).
- * Upload Fresha "Appointment list" exports → preview every change (techs,
+ * Calendar → appointment import (owner only).
+ * Upload "Appointment list" exports → preview every change (techs,
  * services, hours, clients, double-bookings) → confirm → save what works and
  * list what failed. Cancelled / no-show rows are skipped; rows already
- * imported (same Fresha "Appt. ref.") are skipped too.
+ * imported (same "Appt. ref.") are skipped too.
  */
 
 const INPUT = 'border border-gray-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -49,7 +49,7 @@ function Note({ children, tone = 'amber' }) {
   return <div className={`rounded-lg border px-3 py-2 text-sm ${cls}`}>{children}</div>
 }
 
-export default function FreshaImportModal({ onClose, onDone }) {
+export default function AppointmentImportModal({ onClose, onDone }) {
   const navigate = useNavigate()
   const [base, setBase] = useState(null) // existing techs, services, clients, refs
   const [loadError, setLoadError] = useState('')
@@ -60,7 +60,7 @@ export default function FreshaImportModal({ onClose, onDone }) {
   const [data, setData] = useState(null) // { files, rows, skipped, alreadyImported }
 
   const [step, setStep] = useState(null)
-  const [techPlan, setTechPlan] = useState({})     // freshaName → { choice: 'new'|techId|'', name, commission, station, setHours }
+  const [techPlan, setTechPlan] = useState({})     // sourceName → { choice: 'new'|techId|'', name, commission, station, setHours }
   const [svcPlan, setSvcPlan] = useState({})       // serviceKey → { pick: index|'custom', price, duration }
   const [clientPlan, setClientPlan] = useState({}) // normName → clientId | 'new' | ''
   const [setInterval_, setSetInterval] = useState(true)
@@ -75,10 +75,10 @@ export default function FreshaImportModal({ onClose, onDone }) {
 
   // ── Load what already exists ──
   useEffect(() => {
-    Promise.all([db.getTechs(), db.getServices(), db.getClients(), db.getImportedFreshaRefs()])
+    Promise.all([db.getTechs(), db.getServices(), db.getClients(), db.getImportedRefs()])
       .then(([techs, services, clients, refs]) => setBase({ techs, services, clients, refs }))
-      .catch(err => setLoadError(/fresha_refs/.test(err.message)
-        ? 'The database needs updating first: run migration 033_fresha_import.sql in Supabase.'
+      .catch(err => setLoadError(/import_refs/.test(err.message)
+        ? 'The database needs updating first: run migration 033_appointment_import.sql in Supabase.'
         : err.message))
   }, [])
 
@@ -91,7 +91,7 @@ export default function FreshaImportModal({ onClose, onDone }) {
       const all = []
       const skipped = { cancelled: 0, noShow: 0, invalid: [] }
       for (const f of files) {
-        const res = parseFreshaRows(await readSheetRows(f), f.name)
+        const res = parseAppointmentRows(await readSheetRows(f), f.name)
         all.push(...res.rows)
         skipped.cancelled += res.skipped.cancelled
         skipped.noShow += res.skipped.noShow
@@ -160,7 +160,7 @@ export default function FreshaImportModal({ onClose, onDone }) {
   const overlaps = useMemo(() => findOverlaps(rows), [rows])
   const appts = useMemo(() => groupAppointments(rows), [rows])
   const interval = useMemo(() => suggestInterval(rows), [rows])
-  const freshaTechs = useMemo(() => Object.keys(techPlan), [techPlan])
+  const sourceTechs = useMemo(() => Object.keys(techPlan), [techPlan])
   const dates = useMemo(() => [...new Set(rows.map(r => r.date))].sort(), [rows])
   const weeks = dates.length ? Math.max(1, Math.round((new Date(dates[dates.length - 1]) - new Date(mondayOf(dates[0]))) / (7 * 86400000)) + 1) : 0
   const steps = STEPS.filter(s => s !== 'overlaps' || overlaps.length)
@@ -180,7 +180,7 @@ export default function FreshaImportModal({ onClose, onDone }) {
   // ── Validation per step ──
   function stepProblem(s) {
     if (s === 'techs') {
-      for (const n of freshaTechs) {
+      for (const n of sourceTechs) {
         const p = techPlan[n]
         if (!p.choice) return `Choose whether "${n}" is an existing tech or a new one.`
         if (p.choice === 'new') {
@@ -189,9 +189,9 @@ export default function FreshaImportModal({ onClose, onDone }) {
           if (p.commission === '' || isNaN(c) || c < 0 || c > 100) return `Enter a commission % (0–100) for ${p.name || n}.`
         }
       }
-      const newNames = freshaTechs.filter(n => techPlan[n].choice === 'new').map(n => normName(techPlan[n].name))
+      const newNames = sourceTechs.filter(n => techPlan[n].choice === 'new').map(n => normName(techPlan[n].name))
       if (new Set(newNames).size !== newNames.length) return 'Two new techs have the same name.'
-      const linked = freshaTechs.map(n => techPlan[n].choice).filter(c => c && c !== 'new')
+      const linked = sourceTechs.map(n => techPlan[n].choice).filter(c => c && c !== 'new')
       if (new Set(linked).size !== linked.length) return 'Two Fresha team members are linked to the same tech.'
     }
     if (s === 'services') {
@@ -224,7 +224,7 @@ export default function FreshaImportModal({ onClose, onDone }) {
       const techId = {}
       const newTechIds = []
       const startOrder = base.techs.reduce((m, t) => Math.max(m, t.sort_order ?? 0), 0)
-      for (const [i, n] of freshaTechs.entries()) {
+      for (const [i, n] of sourceTechs.entries()) {
         const p = techPlan[n]
         if (p.choice === 'new') {
           try {
@@ -242,7 +242,7 @@ export default function FreshaImportModal({ onClose, onDone }) {
         }
       }
       if (counts.techs) {
-        review.techs.push(`Added ${counts.techs} tech${counts.techs > 1 ? 's' : ''}: ${freshaTechs.filter(n => techPlan[n].choice === 'new').map(n => techPlan[n].name.trim()).join(', ')}. Check names, commission %, stations, colours and bios.`)
+        review.techs.push(`Added ${counts.techs} tech${counts.techs > 1 ? 's' : ''}: ${sourceTechs.filter(n => techPlan[n].choice === 'new').map(n => techPlan[n].name.trim()).join(', ')}. Check names, commission %, stations, colours and bios.`)
         review.techs.push('Every new tech can do every service. Open each tech and remove the services they don\'t do.')
         review.techs.push('New techs have no app login yet. Add one on the Staff page if they need it.')
       }
@@ -293,7 +293,7 @@ export default function FreshaImportModal({ onClose, onDone }) {
       // 4. Regular hours
       setProgress('Setting tech hours…')
       const hoursSet = []
-      for (const n of freshaTechs) {
+      for (const n of sourceTechs) {
         if (!techPlan[n].setHours || !techId[n]) continue
         const shifts = Object.entries(hours[n] ?? {}).map(([day, h]) => ({ week: 1, day: Number(day), start: h.start, end: h.end }))
         try {
@@ -376,7 +376,7 @@ export default function FreshaImportModal({ onClose, onDone }) {
           source: key === WALK_IN ? 'walk_in' : a.online ? 'online' : 'staff',
           total_price: items.reduce((s, it) => s + (Number(it.price) || 0), 0),
           internal_notes: [`Imported from Fresha (ref ${a.refs.join(', ')})`, tables.length ? `Table: ${tables.join(', ')}` : null].filter(Boolean).join(' · '),
-          fresha_refs: a.refs,
+          import_refs: a.refs,
         }
         try {
           await db.createAppointment(appt, items, { allowOverlap: overlapChoice === 'allow' && a.items.some(it => overlapRefs.has(it.ref)) })
@@ -506,7 +506,7 @@ export default function FreshaImportModal({ onClose, onDone }) {
           {step === 'techs' && !saving && !result && (
             <>
               <p className="text-sm text-gray-600">These team members are in the file. Emoji were removed from the names; you can change any name. Every tech needs a commission %.</p>
-              {freshaTechs.map(n => {
+              {sourceTechs.map(n => {
                 const p = techPlan[n]
                 const cands = techCandidates(n)
                 const set = patch => setTechPlan(tp => ({ ...tp, [n]: { ...tp[n], ...patch } }))
@@ -616,7 +616,7 @@ export default function FreshaImportModal({ onClose, onDone }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {freshaTechs.map(n => (
+                    {sourceTechs.map(n => (
                       <tr key={n} className={techPlan[n].setHours ? '' : 'opacity-50'}>
                         <td className="py-2 pr-2 font-medium whitespace-nowrap">{finalTechName(n)}</td>
                         {WEEKDAYS.map(d => {
@@ -720,16 +720,16 @@ export default function FreshaImportModal({ onClose, onDone }) {
           {/* ── Confirm ── */}
           {step === 'confirm' && !saving && !result && (() => {
             const past = appts.filter(a => salonToUtc(a.date, Math.max(...a.items.map(i => i.end))).getTime() < openedAt).length
-            const newTechs = freshaTechs.filter(n => techPlan[n].choice === 'new').length
+            const newTechs = sourceTechs.filter(n => techPlan[n].choice === 'new').length
             const newSvcs = services.filter(s => !existingSvc(s.key)).length
             const newClients = Object.values(clientPlan).filter(v => v === 'new').length
             return (
               <>
                 <Section title="Ready to import">
                   <ul className="text-sm space-y-1.5">
-                    <li><b>{newTechs}</b> new tech{newTechs !== 1 ? 's' : ''}{freshaTechs.length - newTechs > 0 ? `, ${freshaTechs.length - newTechs} linked to existing` : ''}</li>
+                    <li><b>{newTechs}</b> new tech{newTechs !== 1 ? 's' : ''}{sourceTechs.length - newTechs > 0 ? `, ${sourceTechs.length - newTechs} linked to existing` : ''}</li>
                     <li><b>{newSvcs}</b> new service{newSvcs !== 1 ? 's' : ''}{services.length - newSvcs > 0 ? `, ${services.length - newSvcs} existing updated` : ''}</li>
-                    <li>Regular hours for <b>{freshaTechs.filter(n => techPlan[n].setHours).length}</b> tech(s){setInterval_ ? `, booking times every ${interval} min` : ''}</li>
+                    <li>Regular hours for <b>{sourceTechs.filter(n => techPlan[n].setHours).length}</b> tech(s){setInterval_ ? `, booking times every ${interval} min` : ''}</li>
                     <li><b>{newClients}</b> new client{newClients !== 1 ? 's' : ''}</li>
                     <li><b>{appts.length}</b> appointments: <b>{past}</b> past (saved as <i>completed</i>, no slip, so not in daily close or payroll) and <b>{appts.length - past}</b> upcoming (<i>booked</i>)</li>
                     {overlaps.length > 0 && <li>Double-bookings: {overlapChoice === 'allow' ? 'imported anyway' : 'later booking skipped'}</li>}

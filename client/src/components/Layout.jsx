@@ -25,7 +25,7 @@ export default function Layout({ children }) {
   const isOwner = role === 'owner'
   const isManager = role === 'manager' || isOwner
   const loyaltyOn = useLoyaltyOn()
-  const setupReview = useSetupReview() // ⚠ after a Fresha import (owner only)
+  const setupReview = useSetupReview() // ⚠ after an appointment import (owner only)
 
   // Salon name (Admin → Settings) in the header and browser tab; refreshes when settings are saved
   const [salonName, setSalonName] = useState('')

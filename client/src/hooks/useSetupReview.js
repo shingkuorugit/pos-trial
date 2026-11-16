@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 
-// Yellow ⚠ "please check" notes left by the Fresha import (table setup_review,
+// Yellow ⚠ "please check" notes left by the appointment import (table setup_review,
 // owner only). Areas: techs, services, shifts, booking.
 const EVENT = 'setup-review-changed'
 

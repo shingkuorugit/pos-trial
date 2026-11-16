@@ -1,7 +1,7 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 033 — Fresha appointment import (Calendar → Import from Fresha, owner only)
+-- 033 — Appointment import (Calendar → import, owner only)
 --
---   appointments.fresha_refs  Fresha "Appt. ref." of every row merged into this
+--   appointments.import_refs  "Appt. ref." of every row merged into this
 --                             appointment, so uploading the same export again
 --                             skips bookings already imported.
 --   nail_techs.station        The tech's table / chair ("Nail Table 2").
@@ -11,9 +11,20 @@
 -- Safe to re-run.
 -- ═══════════════════════════════════════════════════════════════════════════
 
-alter table appointments add column if not exists fresha_refs text[];
-create index if not exists appointments_fresha_refs_idx
-  on appointments using gin (fresha_refs) where fresha_refs is not null;
+-- Databases that ran the first draft of this migration: rename the column
+do $$ begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'appointments' and column_name = 'fresha_refs')
+     and not exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'appointments' and column_name = 'import_refs') then
+    alter table appointments rename column fresha_refs to import_refs;
+  end if;
+end $$;
+drop index if exists appointments_fresha_refs_idx;
+
+alter table appointments add column if not exists import_refs text[];
+create index if not exists appointments_import_refs_idx
+  on appointments using gin (import_refs) where import_refs is not null;
 
 alter table nail_techs add column if not exists station text;
 

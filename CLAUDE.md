@@ -453,11 +453,11 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - Daily Close shows `components/EndOfDayCheck.jsx`: today's appointments not checked out + (owner) flagged staff actions.
 - Custom-price services can have `service_catalog.quick_prices` (one-tap amounts) — used in the TBD price box, appointment form and slip form.
 
-## Fresha import (moving a salon off Fresha)
+## Importing from a previous booking system
 
-- **Clients**: Clients → Import → "Fresha client list" (`handleFreshaImport` in `pages/Clients.jsx`). Skips clients already on file (same first + last name and phone or email).
-- **Appointments**: Calendar → "Import from Fresha" (owner only, `components/calendar/FreshaImportModal.jsx`; parsing is pure in `utils/freshaImport.mjs`). Wizard: techs (emoji stripped, link to existing or create, commission % required, station) → services (one price/length each, owner picks when Fresha had several) → regular hours (earliest start–latest finish per weekday) + booking interval → clients (matched by name; same-name clients picked by owner; one shared "Walk-In" client) → double-bookings (stop and ask) → confirm. Saves what works and lists failures.
-- Cancelled / no-show rows are skipped. Past bookings are saved `completed` with no slip (not in daily close or payroll). Each appointment keeps its exact Fresha price/time; `appointments.fresha_refs` (migration 033) makes re-uploads skip rows already imported.
+- **Clients**: Clients → Import → "Fresha client list" (`handleClientListImport` in `pages/Clients.jsx`). Skips clients already on file (same first + last name and phone or email).
+- **Appointments**: Calendar → "Import from Fresha" (owner only, `components/calendar/AppointmentImportModal.jsx`; parsing is pure in `utils/appointmentImport.mjs`). Wizard: techs (emoji stripped, link to existing or create, commission % required, station) → services (one price/length each, owner picks when Fresha had several) → regular hours (earliest start–latest finish per weekday) + booking interval → clients (matched by name; same-name clients picked by owner; one shared "Walk-In" client) → double-bookings (stop and ask) → confirm. Saves what works and lists failures.
+- Cancelled / no-show rows are skipped. Past bookings are saved `completed` with no slip (not in daily close or payroll). Each appointment keeps its exact price/time from the export; `appointments.import_refs` (migration 033) makes re-uploads skip rows already imported.
 - The yellow ⚠ "please check" notes are stored in `setup_review` (owner only), shown on Admin, Techs, Services, Shifts and Appointment settings (`components/SetupReview.jsx`, `hooks/useSetupReview.js`) until "Mark as checked".
 - `nail_techs.station` = the tech's table/chair (tech profile).
 

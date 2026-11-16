@@ -212,7 +212,7 @@ export const db = {
   },
 
   async getNextClientId() {
-    // Auto-generated IDs stay below 100,000,000 to avoid overlap with imported Fresha IDs
+    // Auto-generated IDs stay below 100,000,000 to avoid overlap with imported client IDs
     const { data } = await supabase
       .from('clients')
       .select('client_id_number')
@@ -231,7 +231,7 @@ export const db = {
     for (let i = 0; i < clients.length; i += CHUNK) {
       const chunk = clients.slice(i, i + CHUNK).map(c => ({
         ...c,
-        visit_count: c.visit_count ?? 0, // Fresha import can carry past visits
+        visit_count: c.visit_count ?? 0, // imports can carry past visits
         visit_dates: [],
       }))
       const { error } = await supabase.from('clients').insert(chunk)
@@ -789,16 +789,16 @@ export const db = {
     if (error) throw new Error(error.message)
   },
 
-  // ── Fresha import (migration 033) ──────────────────────────────────────────
-  /** Every Fresha "Appt. ref." already imported. */
-  async getImportedFreshaRefs() {
+  // ── Appointment import (migration 033) ─────────────────────────────────────
+  /** Every "Appt. ref." already imported. */
+  async getImportedRefs() {
     const refs = new Set()
     const PAGE = 1000
     for (let from = 0; ; from += PAGE) {
-      const { data, error } = await supabase.from('appointments').select('fresha_refs')
-        .not('fresha_refs', 'is', null).range(from, from + PAGE - 1)
+      const { data, error } = await supabase.from('appointments').select('import_refs')
+        .not('import_refs', 'is', null).range(from, from + PAGE - 1)
       if (error) throw new Error(error.message)
-      for (const r of data ?? []) for (const x of r.fresha_refs ?? []) refs.add(x)
+      for (const r of data ?? []) for (const x of r.import_refs ?? []) refs.add(x)
       if (!data || data.length < PAGE) break
     }
     return refs

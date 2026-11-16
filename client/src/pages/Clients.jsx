@@ -17,8 +17,8 @@ function parseClientId(str) {
   return isNaN(n) || n <= 0 ? null : n
 }
 
-// ── Fresha client-list import ──
-// Fresha's "Clients" export columns: Client, Gender, Age, Mobile number, Email,
+// ── Client-list import (external export) ──
+// "Clients" export columns: Client, Gender, Age, Mobile number, Email,
 // Added on, First appt., Last appt., Loyalty points balance, Loyalty tier,
 // Client source, Referred by. Dates are day/month/year ("21/09/26 00:00:00").
 
@@ -29,9 +29,9 @@ function nameKey(name) {
   return w.length ? `${w[0]}|${w[w.length - 1]}` : ''
 }
 
-// Fresha writes mobile numbers with the country code and no "+":
+// The export writes mobile numbers with the country code and no "+":
 // 14165550101 → 4165550101 (Canada/US); other countries keep "+".
-function freshaPhone(raw) {
+function exportPhone(raw) {
   const d = String(raw ?? '').replace(/\D/g, '')
   if (!d) return ''
   if (d.length === 11 && d[0] === '1') return d.slice(1)
@@ -41,7 +41,7 @@ function freshaPhone(raw) {
 
 // Returns 'YYYY-MM-DD' or null. Accepts a real date cell, a sheet serial
 // number, or text in day/month/year order (2- or 4-digit year).
-function freshaDate(v) {
+function exportDate(v) {
   if (v === '' || v == null) return null
   const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   if (v instanceof Date) return isNaN(v) ? null : iso(v)
@@ -525,7 +525,7 @@ export default function Clients() {
 
   async function handleImport(file) {
     if (!file) return
-    if (importTypeRef.current === 'fresha') return handleFreshaImport(file)
+    if (importTypeRef.current === 'external') return handleClientListImport(file)
     setImportLoading(true)
     setImportStatus(null)
     try {
@@ -582,15 +582,15 @@ export default function Clients() {
     if (fileRef.current) fileRef.current.value = ''
   }
 
-  // Fresha "Clients" export (.xlsx or .csv, e.g. downloaded from Google Sheets).
+  // "Clients" export (.xlsx or .csv, e.g. downloaded from Google Sheets).
   // Clients already in the list (same first + last name AND same phone or
   // email) are skipped, so the same export can be uploaded again safely.
-  async function handleFreshaImport(file) {
+  async function handleClientListImport(file) {
     setImportLoading(true)
     setImportStatus(null)
     try {
       const buf  = await file.arrayBuffer()
-      // raw: keep CSV text as-is (Fresha dates are day/month/year, which
+      // raw: keep CSV text as-is (export dates are day/month/year, which
       // automatic parsing would read as month/day). CSV is decoded as UTF-8
       // so non-Latin names (e.g. Japanese) survive.
       const isCsv = /\.csv$/i.test(file.name)
@@ -642,15 +642,15 @@ export default function Clients() {
         if (!row.some(cell => String(cell).trim() !== '')) continue
         const name = text(row, 'client').replace(/\s+/g, ' ')
         if (!name) { errors.push('Skipped row — missing client name'); continue }
-        const phone = freshaPhone(get(row, 'mobile number'))
+        const phone = exportPhone(get(row, 'mobile number'))
         const email = text(row, 'email')
         if (isKnown(name, phone, email)) { existing++; continue }
         addKeys(name, phone, email)
 
-        const added = freshaDate(get(row, 'added on'))
-        const first = freshaDate(get(row, 'first appt'))
-        const last  = freshaDate(get(row, 'last appt'))
-        // Optional visits column — Fresha's wording varies by export, so accept a few.
+        const added = exportDate(get(row, 'added on'))
+        const first = exportDate(get(row, 'first appt'))
+        const last  = exportDate(get(row, 'last appt'))
+        // Optional visits column — wording varies by export, so accept a few.
         const visitsRaw = ['visits', 'total visits', 'appointments', 'total appointments', 'completed appointments', 'no. of visits', 'number of visits']
           .map(k => text(row, k)).find(v => v !== '')
         const visits = visitsRaw ? parseInt(visitsRaw.replace(/[,\s]/g, ''), 10) : NaN
@@ -819,9 +819,9 @@ export default function Clients() {
                     <div className="text-sm font-medium text-gray-800">{t.clients_importPos}</div>
                     <div className="text-xs text-gray-500">{t.clients_importPosHint}</div>
                   </button>
-                  <button role="menuitem" onClick={() => pickImport('fresha')} className="w-full text-left px-3 py-2 hover:bg-gray-50">
-                    <div className="text-sm font-medium text-gray-800">{t.clients_importFresha}</div>
-                    <div className="text-xs text-gray-500">{t.clients_importFreshaHint}</div>
+                  <button role="menuitem" onClick={() => pickImport('external')} className="w-full text-left px-3 py-2 hover:bg-gray-50">
+                    <div className="text-sm font-medium text-gray-800">{t.clients_importExt}</div>
+                    <div className="text-xs text-gray-500">{t.clients_importExtHint}</div>
                   </button>
                 </div>
               </>
