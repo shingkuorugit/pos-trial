@@ -1183,4 +1183,26 @@ export const db = {
       .from('gift_cards').update({ remaining_balance: Math.max(0, newBal) }).eq('code', code)
     if (error) throw new Error(error.message)
   },
+
+  // ── Salon data reset (migration 034): IT arms in SQL, owner approves here ──
+  /** The pending reset request for this salon, or null. Owner-visible only. */
+  async getPendingReset() {
+    const { data } = await supabase
+      .from('reset_requests').select('*').eq('status', 'pending')
+      .order('requested_at', { ascending: false }).limit(1).maybeSingle()
+    return data ?? null
+  },
+
+  /** Owner approves: wipes this salon's transactional data. Throws on error. */
+  async runApprovedReset() {
+    const { data, error } = await supabase.rpc('run_approved_reset')
+    if (error) throw new Error(error.message)
+    return data
+  },
+
+  /** Owner rejects the pending reset request. */
+  async rejectReset() {
+    const { error } = await supabase.rpc('reject_reset')
+    if (error) throw new Error(error.message)
+  },
 }

@@ -461,6 +461,12 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - The yellow ⚠ "please check" notes are stored in `setup_review` (owner only), shown on Admin, Techs, Services, Shifts and Appointment settings (`components/SetupReview.jsx`, `hooks/useSetupReview.js`) until "Mark as checked".
 - `nail_techs.station` = the tech's table/chair (tech profile).
 
+## Salon data reset (two-party, operator tool)
+
+- Wiping a salon's data needs **two parties** (migration 034). IT **arms** it from the Supabase SQL editor (`supabase/reset.sql` → `arm_salon_reset('<exact salon name>')`): the name must match `app_settings.salon_name` (guards against the wrong Supabase project), and it only inserts a pending `reset_requests` row — nothing is deleted. A salon **owner** then approves in Admin → Settings (`components/ResetRequestBanner.jsx`, owner-only), typing the salon name to enable it. Accept calls `run_approved_reset()` (SECURITY DEFINER, `app_is_owner()` gated) which truncates transactional data (slips, appointments, clients, payroll, daily close, gift cards, activity log, client accounts, rate limits) and keeps config (techs, services, settings, schedules, logins); the `reset_requests` row is marked `done` and survives as the record. Reject = `reject_reset()`.
+- Each salon has its own Supabase DB, so a reset only ever hits the project it's run in — never core or another salon. Arming the wrong salon shows no banner in the intended salon (the owner's cue IT missed) and a rejectable one in the wrong salon.
+- `arm_salon_reset` execute is revoked from `authenticated` (SQL-editor/operator only). The commented **total wipe** block in `reset.sql` is the IT-only, immediate, no-approval path for decommissioning (also name-guarded).
+
 ## Archiving staff
 
 - Techs are never deleted (slips, payroll and reports point at them). "Archive" = `nail_techs.is_active = false` via `components/ArchiveTechDialog.jsx` (Techs list, Staff & logins, tech profile); blocked while they have upcoming pending/booked/arrived/started bookings. Restore any time.

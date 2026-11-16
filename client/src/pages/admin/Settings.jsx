@@ -9,6 +9,7 @@ import { isLoyaltyOn, notifyLoyaltyChanged } from '../../hooks/useLoyalty.js'
 import { fill } from '../../utils/adminTranslations.js'
 import { ReviewMark } from '../../components/SetupReview.jsx'
 import { useSetupReview } from '../../hooks/useSetupReview.js'
+import ResetRequestBanner from '../../components/ResetRequestBanner.jsx'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -114,6 +115,8 @@ export default function AdminSettings() {
   return (
     <div className="max-w-xl mx-auto">
       <h1 className="text-2xl font-bold text-gray-900 mb-6">{t.settings_title}</h1>
+
+      <ResetRequestBanner salonName={settings.salon_name || ''} />
 
       <div className="grid grid-cols-2 gap-3 mb-6">
         {adminLinks.map(link => (
