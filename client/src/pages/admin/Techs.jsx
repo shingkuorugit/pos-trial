@@ -2,8 +2,10 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
-import { Plus, Edit2, ToggleLeft, ToggleRight, Check, X } from 'lucide-react'
+import { Plus, Edit2, Archive, ArchiveRestore, Check, X, ChevronDown, ChevronRight } from 'lucide-react'
 import { SetupReviewBanner } from '../../components/SetupReview.jsx'
+import ArchiveTechDialog from '../../components/ArchiveTechDialog.jsx'
+import { fill } from '../../utils/adminTranslations.js'
 
 const EMPTY = { name: '', commission_pct: '', is_active: true }
 
@@ -16,6 +18,8 @@ export default function Techs() {
   const [showForm, setShowForm] = useState(false)
   const [editingComm, setEditingComm] = useState(null)
   const [commDraft, setCommDraft] = useState('')
+  const [archiving, setArchiving] = useState(null)
+  const [showArchived, setShowArchived] = useState(false)
 
   useEffect(() => {
     db.getTechs().then(data => {
@@ -50,8 +54,8 @@ export default function Techs() {
     await refresh()
   }
 
-  async function toggleActive(tech) {
-    await db.updateTech(tech.id, { is_active: !tech.is_active })
+  async function restore(tech) {
+    await db.setTechArchived(tech.id, false)
     await refresh()
   }
 
@@ -122,17 +126,6 @@ export default function Techs() {
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </div>
-            <div className="flex items-end pb-1">
-              <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={form.is_active}
-                  onChange={e => setForm(f => ({ ...f, is_active: e.target.checked }))}
-                  className="rounded"
-                />
-                {t.tp_active}
-              </label>
-            </div>
           </div>
           <div className="flex gap-2">
             <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.techs_cancel}</button>
@@ -143,7 +136,7 @@ export default function Techs() {
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         {techs.length === 0 && <p className="text-center py-12 text-gray-500">{t.techs_noTechs}</p>}
-        {techs.map(tech => (
+        {techs.filter(x => x.is_active).map(tech => (
           <div
             key={tech.id}
             className={`flex items-center justify-between px-5 py-4 border-b border-gray-100 last:border-0 ${!tech.is_active ? 'opacity-50' : ''}`}
@@ -211,16 +204,44 @@ export default function Techs() {
                 <Edit2 size={14} />
               </button>
               <button
-                onClick={() => toggleActive(tech)}
-                className={`p-1.5 rounded-lg ${tech.is_active ? 'text-green-600 hover:bg-green-50' : 'text-gray-400 hover:bg-gray-100'}`}
-                title={tech.is_active ? t.tc_deactivate : t.tc_activate}
+                onClick={() => setArchiving(tech)}
+                className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700"
+                title={t.ar_archive}
               >
-                {tech.is_active ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}
+                <Archive size={16} />
               </button>
             </div>
           </div>
         ))}
       </div>
+
+      {techs.some(x => !x.is_active) && (
+        <div className="mt-6">
+          <button onClick={() => setShowArchived(o => !o)} className="flex items-center gap-1 text-sm font-medium text-gray-500 hover:text-gray-800">
+            {showArchived ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            {fill(t.ar_archivedList, { n: techs.filter(x => !x.is_active).length })}
+          </button>
+          {showArchived && (
+            <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mt-2">
+              <p className="px-5 py-2 text-xs text-gray-500 bg-gray-50 border-b border-gray-100">{t.ar_archivedNote}</p>
+              {techs.filter(x => !x.is_active).map(tech => (
+                <div key={tech.id} className="flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0">
+                  <Link to={`/admin/techs/${tech.id}`} className="text-gray-500 hover:text-pink-700 hover:underline">{tech.name}</Link>
+                  <button onClick={() => restore(tech)} title={t.ar_restoreT}
+                    className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50">
+                    <ArchiveRestore size={14} /> {t.ar_restore}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {archiving && (
+        <ArchiveTechDialog tech={archiving} onClose={() => setArchiving(null)}
+          onDone={async () => { setArchiving(null); await refresh() }} />
+      )}
     </div>
   )
 }

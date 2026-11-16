@@ -2,10 +2,11 @@ import { useState, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { supabase } from '../lib/supabase.js'
 import { useLanguage } from '../context/LanguageContext'
-import { Plus, Edit2, ToggleLeft, ToggleRight, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck } from 'lucide-react'
+import { Plus, Edit2, Archive, ArchiveRestore, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck } from 'lucide-react'
 import { ROLES } from '../utils/roles.js'
 import SearchableSelect from '../components/SearchableSelect.jsx'
 import { useAuth } from '../context/AuthContext'
+import ArchiveTechDialog from '../components/ArchiveTechDialog.jsx'
 
 
 const ROLE_COLORS = {
@@ -48,15 +49,6 @@ function TechEditForm({ draft, setDraft, onSave, onCancel, title }) {
             <span className="text-xs text-gray-400 ml-1">{t.staff_commissionHint}</span>
           </div>
         </div>
-        <label className="flex items-center gap-2 cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={draft.is_active}
-            onChange={e => setDraft(d => ({ ...d, is_active: e.target.checked }))}
-            className="w-4 h-4 rounded accent-pink-600"
-          />
-          <span className="text-sm text-gray-700">{t.staff_activeAssign}</span>
-        </label>
       </div>
       <div className="flex gap-2">
         <button type="button" onClick={onCancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.staff_cancel}</button>
@@ -87,6 +79,7 @@ export default function StaffSettings() {
   const [loading,   setLoading]   = useState(true)
   const [editingId, setEditingId] = useState(null)
   const [draft,     setDraft]     = useState(EMPTY_DRAFT)
+  const [archiving, setArchiving] = useState(null)
 
   // ── Login state ────────────────────────────────────────────────────────────
   const [users,        setUsers]        = useState([])
@@ -138,8 +131,8 @@ export default function StaffSettings() {
     await refreshTechs()
   }
 
-  async function toggleActive(tech) {
-    await db.updateTech(tech.id, { is_active: !tech.is_active })
+  async function restore(tech) {
+    await db.setTechArchived(tech.id, false)
     await refreshTechs()
   }
 
@@ -282,7 +275,7 @@ export default function StaffSettings() {
         {editingId === 'new' && (
           <TechEditForm draft={draft} setDraft={setDraft} onSave={handleSave} onCancel={cancelEdit} title={t.staff_newTech} />
         )}
-        {techs.map(tech => (
+        {[...activeTechs, ...inactiveTechs].map(tech => (
           editingId === tech.id ? (
             <TechEditForm key={tech.id} draft={draft} setDraft={setDraft} onSave={handleSave} onCancel={cancelEdit} title={`${t.staff_editing} — ${tech.name}`} />
           ) : (
@@ -297,7 +290,7 @@ export default function StaffSettings() {
                     <span className="text-xs font-semibold text-pink-700 bg-pink-50 px-2 py-0.5 rounded-full">{(tech.commission_pct * 100).toFixed(1)}% {t.staff_commissionBadge}</span>
                     {tech.is_active
                       ? <span className="text-xs font-medium text-green-700 bg-green-50 px-2 py-0.5 rounded-full">{t.staff_activeBadge}</span>
-                      : <span className="text-xs font-medium text-red-600 bg-red-50 px-2 py-0.5 rounded-full">{t.staff_inactiveBadge}</span>}
+                      : <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full">{t.ar_archived}</span>}
                   </div>
                 </div>
               </div>
@@ -305,14 +298,27 @@ export default function StaffSettings() {
                 <button onClick={() => startEdit(tech)} disabled={editingId !== null} className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
                   <Edit2 size={13} /> {t.techs_edit}
                 </button>
-                <button onClick={() => toggleActive(tech)} disabled={editingId !== null} title={tech.is_active ? t.tc_deactivate : t.tc_activate} className={`p-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed ${tech.is_active ? 'text-green-600 hover:bg-green-50' : 'text-gray-400 hover:bg-gray-100'}`}>
-                  {tech.is_active ? <ToggleRight size={22} /> : <ToggleLeft size={22} />}
-                </button>
+                {tech.is_active ? (
+                  <button onClick={() => setArchiving(tech)} disabled={editingId !== null} title={t.ar_archive}
+                    className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed">
+                    <Archive size={18} />
+                  </button>
+                ) : (
+                  <button onClick={() => restore(tech)} disabled={editingId !== null} title={t.ar_restoreT}
+                    className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
+                    <ArchiveRestore size={13} /> {t.ar_restore}
+                  </button>
+                )}
               </div>
             </div>
           )
         ))}
       </div>
+
+      {archiving && (
+        <ArchiveTechDialog tech={archiving} onClose={() => setArchiving(null)}
+          onDone={async () => { setArchiving(null); await refreshTechs() }} />
+      )}
 
       {/* ── Logins ────────────────────────────────────────────────────────── */}
       <div className="border-t border-gray-200 pt-8">

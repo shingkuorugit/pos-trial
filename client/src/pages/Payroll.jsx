@@ -108,7 +108,8 @@ export default function Payroll() {
   const [payslipLoading,  setPayslipLoading]  = useState(false)
 
   useEffect(() => {
-    db.getTechs().then(ts => setTechs(ts.filter(t => t.is_active)))
+    // Archived techs stay listed (last payslip after they leave), active first
+    db.getTechs().then(ts => setTechs([...ts.filter(t => t.is_active), ...ts.filter(t => !t.is_active)]))
   }, [])
 
   useEffect(() => {
@@ -177,7 +178,8 @@ export default function Payroll() {
     setPayslipLoading(true)
     const slips = await db.getSlipsByRange(payslipFrom, payslipTo)
     const wb    = XLSX.utils.book_new()
-    techs.forEach(tech => {
+    const worked = id => slips.some(s => !s.is_voided && (s.line_items?.some(li => li.techId === id) || s.tips?.some(x => x.techId === id)))
+    techs.filter(tech => tech.is_active || worked(tech.id)).forEach(tech => {
       const ws = buildPayslipSheet(tech, slips, payslipFrom, payslipTo)
       XLSX.utils.book_append_sheet(wb, ws, tech.name.slice(0, 31))
     })
@@ -353,7 +355,7 @@ export default function Payroll() {
             <SearchableSelect
               value={payslipTech}
               onChange={setPayslipTech}
-              options={techs.map(t => ({ id: t.id, label: t.name }))}
+              options={techs.map(x => ({ id: x.id, label: x.is_active ? x.name : `${x.name} (${t.ar_archived})` }))}
               placeholder="Select tech…"
             />
           </div>

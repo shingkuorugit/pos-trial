@@ -458,6 +458,15 @@ export default function FreshaImportModal({ onClose, onDone }) {
               )}
               {(base.clients.length > 0 || skipClientCheck) && (
                 <>
+                  {base.clients.length > 0 && (
+                    <Note>
+                      <p className="font-semibold">Reminder: import the Fresha client list first</p>
+                      <p className="mt-1">You have <b>{base.clients.length}</b> client{base.clients.length !== 1 ? 's' : ''} on file. If you haven't imported your latest Fresha client list yet (Clients → Import → Fresha client list), do that first so bookings get each client's phone and email.</p>
+                      <div className="flex flex-wrap gap-2 mt-3">
+                        <button onClick={() => navigate('/clients')} className="rounded-lg border border-amber-300 px-3 py-1.5 text-sm hover:bg-amber-100">Go to Clients</button>
+                      </div>
+                    </Note>
+                  )}
                   <div className="text-sm text-gray-600 space-y-1">
                     <p>In Fresha, open <b>Reports → Appointment list</b>, choose a date range (a month or more works best) and export it as Excel or CSV. You can select several files.</p>
                     <p>Nothing is saved until you've checked everything and pressed <b>Import</b> at the end.</p>
@@ -641,6 +650,16 @@ export default function FreshaImportModal({ onClose, onDone }) {
             return (
               <>
                 <p className="text-sm text-gray-600">Bookings are matched to your clients by name (the Fresha appointment export has no phone or email).</p>
+                {fresh.length > 0 && (
+                  <Note>
+                    <p className="font-semibold">{fresh.length} client{fresh.length !== 1 ? 's are' : ' is'} not in your client list</p>
+                    <p className="mt-1">These bookings would be added with a <b>name only</b> (no phone or email). If you haven't imported your Fresha client list yet, stop here: go to Clients → Import → Fresha client list, then come back and upload this file again. Nothing has been saved yet.</p>
+                    <div className="flex flex-wrap gap-2 mt-3">
+                      <button onClick={() => navigate('/clients')} className="rounded-lg bg-amber-500 text-white px-3 py-1.5 text-sm font-medium hover:bg-amber-600">Stop and go to Clients</button>
+                      <span className="text-xs text-amber-800 self-center">or press Next to add them with name only</span>
+                    </div>
+                  </Note>
+                )}
                 {dupes.length > 0 && (
                   <Section title={`${dupes.length} name${dupes.length > 1 ? 's' : ''} match more than one client: pick the right one`}>
                     <div className="flex flex-col gap-3">

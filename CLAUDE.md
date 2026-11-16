@@ -461,6 +461,11 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - The yellow ⚠ "please check" notes are stored in `setup_review` (owner only), shown on Admin, Techs, Services, Shifts and Appointment settings (`components/SetupReview.jsx`, `hooks/useSetupReview.js`) until "Mark as checked".
 - `nail_techs.station` = the tech's table/chair (tech profile).
 
+## Archiving staff
+
+- Techs are never deleted (slips, payroll and reports point at them). "Archive" = `nail_techs.is_active = false` via `components/ArchiveTechDialog.jsx` (Techs list, Staff & logins, tech profile); blocked while they have upcoming pending/booked/arrived/started bookings. Restore any time.
+- Archived techs are hidden from the calendar, slip form, booking, shifts and fair share, but: Calendar still shows their column (read-only) on days they have bookings, and Payroll payslips still list them (all-payslips includes them only if they worked in the range). Their login is separate: remove it in Staff & logins.
+
 ## Staff activity log (owner only)
 
 - `activity_log` (migration 024) is written **only by DB triggers** on `appointments`, `appointment_items` (statement-level, logs re-saves as "rescheduled") and `slips`. RLS: owner can read; no insert/update/delete policies, so nobody can alter it through the API.

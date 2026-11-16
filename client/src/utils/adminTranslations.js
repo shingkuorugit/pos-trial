@@ -243,6 +243,20 @@ export const adminEn = {
   tc_deactivate:   'Deactivate',
   tc_activate:     'Activate',
 
+  // Archive staff
+  ar_archive:      'Archive',
+  ar_restore:      'Restore',
+  ar_restoreT:     'Bring back to the calendar, slip form and booking',
+  ar_archived:     'Archived',
+  ar_archivedList: 'Archived staff ({n})',
+  ar_archivedNote: 'Archived: hidden from the calendar, slips and booking. Past slips, payroll and reports are kept.',
+  ar_title:        'Archive {name}?',
+  ar_body:         '{name} will be hidden from the calendar, slip form, online booking and schedules. Their past slips, payroll and reports are kept, and you can restore them any time.',
+  ar_checking:     'Checking upcoming bookings…',
+  ar_blocked:      '{name} still has {n} upcoming booking(s). Move them to another tech or cancel them on the calendar first.',
+  ar_openCal:      'Open calendar',
+  ar_login:        '{name} still has a staff login. Remove it in Staff & logins if they should no longer sign in.',
+
   // Staff & logins
   role_tech:          'Nail Tech',
   role_receptionist:  'Receptionist',
@@ -499,6 +513,20 @@ export const adminVi = {
   tc_editName:     'Sửa tên / cài đặt',
   tc_deactivate:   'Tắt',
   tc_activate:     'Bật',
+
+  // Archive staff
+  ar_archive:      'Lưu trữ',
+  ar_restore:      'Khôi phục',
+  ar_restoreT:     'Đưa trở lại lịch, phiếu dịch vụ và đặt lịch',
+  ar_archived:     'Đã lưu trữ',
+  ar_archivedList: 'Nhân viên đã lưu trữ ({n})',
+  ar_archivedNote: 'Đã lưu trữ: ẩn khỏi lịch, phiếu và đặt lịch. Phiếu cũ, lương và báo cáo vẫn được giữ.',
+  ar_title:        'Lưu trữ {name}?',
+  ar_body:         '{name} sẽ bị ẩn khỏi lịch, phiếu dịch vụ, đặt lịch trực tuyến và lịch làm việc. Phiếu cũ, lương và báo cáo vẫn được giữ, và bạn có thể khôi phục bất cứ lúc nào.',
+  ar_checking:     'Đang kiểm tra lịch hẹn sắp tới…',
+  ar_blocked:      '{name} vẫn còn {n} lịch hẹn sắp tới. Hãy chuyển cho thợ khác hoặc hủy trên lịch trước.',
+  ar_openCal:      'Mở lịch',
+  ar_login:        '{name} vẫn còn tài khoản đăng nhập. Xóa trong Nhân viên & đăng nhập nếu họ không nên đăng nhập nữa.',
 
   // Staff & logins
   role_tech:          'Thợ Nail',

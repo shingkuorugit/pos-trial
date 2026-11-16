@@ -44,6 +44,7 @@ export default function Calendar() {
 
   // Reference data
   const [techs, setTechs] = useState([])
+  const [archivedTechs, setArchivedTechs] = useState([])
   const [services, setServices] = useState([])
   const [techServices, setTechServices] = useState([])
   const [maxGroupSize, setMaxGroupSize] = useState(4)
@@ -98,6 +99,7 @@ export default function Calendar() {
     Promise.all([db.getTechs(), db.getServices(), db.getTechServices(), db.getSettings()])
       .then(([ts, svcs, tsv, settings]) => {
         setTechs(ts.filter(x => x.is_active).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name)))
+        setArchivedTechs(ts.filter(x => !x.is_active))
         setServices(svcs.filter(s => s.is_active))
         setTechServices(tsv)
         setMaxGroupSize(Number(settings.booking_max_group_size) || 4)
@@ -174,8 +176,10 @@ export default function Calendar() {
       list = techs.filter(x => shiftsForDate(shiftData, x.id, date).shifts.length > 0 || dayEventsByTech.has(x.id))
       if (list.length === 0) list = techs
     }
-    return list.map(x => toCol(x, date, x.id, x.name))
-  }, [view, techs, weekTech, rangeDates, date, showAll, shiftData, dayEventsByTech, t])
+    const archived = archivedTechs.filter(x => dayEventsByTech.has(x.id))
+      .map(x => ({ ...toCol(x, date, x.id, `${x.name} (${t.ar_archived})`), shifts: [], muted: t.ar_archived, subtitle: t.ar_archived }))
+    return [...list.map(x => toCol(x, date, x.id, x.name)), ...archived]
+  }, [view, techs, archivedTechs, weekTech, rangeDates, date, showAll, shiftData, dayEventsByTech, t])
 
   // ── Events ──
   const apptColors = useMemo(() => assignApptColors(cal.appointments), [cal])
@@ -259,6 +263,7 @@ export default function Calendar() {
   // ── Interactions ──
   function handleSlotClick(col, minutes, pos) {
     if (!isManager && col.techId !== myTechId) return
+    if (!techs.some(x => x.id === col.techId)) return // archived tech: history only
     setSlotMenu({ ...pos, col, minutes })
   }
 

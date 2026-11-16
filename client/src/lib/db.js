@@ -151,6 +151,26 @@ export const db = {
     await supabase.from('nail_techs').update(data).eq('id', id)
   },
 
+  /** Archive / restore a tech (is_active). Throws on error. */
+  async setTechArchived(id, archived) {
+    const { error } = await supabase.from('nail_techs').update({ is_active: !archived }).eq('id', id)
+    if (error) throw error
+  },
+
+  /** A tech's services from now on in appointments that are still going ahead. */
+  async getTechUpcomingItems(techId) {
+    const { data, error } = await supabase
+      .from('appointment_items')
+      .select('start_at, service_name, appointments!inner(id, customer_name, status)')
+      .eq('tech_id', techId)
+      .gte('start_at', new Date().toISOString())
+      .in('appointments.status', ['pending', 'booked', 'arrived', 'started'])
+      .order('start_at')
+      .limit(50)
+    if (error) throw error
+    return data ?? []
+  },
+
   // ── Services ───────────────────────────────────────────────────────────────
   async getServices() {
     const { data } = await supabase.from('service_catalog').select('*').order('category').order('name')
