@@ -96,7 +96,7 @@ export function CreateAccountForm({ token, code, email, onCreated, title = 'Crea
     return (
       <div className="bg-green-50 border border-green-200 rounded-2xl p-4 text-sm text-green-900 flex items-start gap-2">
         <UserCheck size={18} className="mt-0.5 shrink-0" />
-        <span>Your account is ready. You can see all your appointments and visit history under <b>My appointments</b>.</span>
+        <span>Your account is ready. You can see all your appointments and visit history under <b>My Appointments</b>.</span>
       </div>
     )
   }

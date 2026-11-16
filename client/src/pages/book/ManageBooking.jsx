@@ -194,7 +194,7 @@ function ChangeRequest({ booking, cutoffHours, needsCode = false }) {
     <div className="mt-3">
       <p className="text-xs text-gray-500">
         {needsCode
-          ? 'To cancel or reschedule online, look up this booking with its booking ID (shown when you booked), or log in to My appointments.'
+          ? 'To cancel or reschedule online, look up this booking with its booking ID (shown when you booked), or log in to My Appointments.'
           : `Changes can only be made online up to ${cutoffHours} hours before.`}
         {canRequest ? ' You can also send the salon a request and they will call you to confirm.' : ' Please call the salon.'}
       </p>

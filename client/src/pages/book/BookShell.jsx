@@ -26,7 +26,7 @@ export default function BookShell({ salonName, title, onBack, children, footer }
           <nav className="flex items-center gap-3 shrink-0">
             <Link to="/book/manage" className="text-xs font-medium text-gray-500 hover:text-pink-600 whitespace-nowrap">Manage booking</Link>
             <Link to="/book/account" className="flex items-center gap-1 text-xs font-semibold text-pink-600 hover:text-pink-700 whitespace-nowrap">
-              <UserRound size={15} /> {getSession() ? 'My appointments' : 'Log in'}
+              <UserRound size={15} /> {getSession() ? 'My Appointments' : 'Log in'}
             </Link>
           </nav>
         </div>

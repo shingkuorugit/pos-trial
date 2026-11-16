@@ -211,7 +211,7 @@ export const db = {
     for (let i = 0; i < clients.length; i += CHUNK) {
       const chunk = clients.slice(i, i + CHUNK).map(c => ({
         ...c,
-        visit_count: 0,
+        visit_count: c.visit_count ?? 0, // Fresha import can carry past visits
         visit_dates: [],
       }))
       const { error } = await supabase.from('clients').insert(chunk)

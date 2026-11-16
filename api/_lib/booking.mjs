@@ -280,7 +280,7 @@ function sameName(a, b) {
  * Same phone (or same email) AND same first + last name → that client.
  * Otherwise a NEW client, even if the phone/email is already on file: families
  * often share a number, and mixing two people would put one person's bookings
- * in the other's "My appointments". Staff see clients sharing a phone/email
+ * in the other's "My Appointments". Staff see clients sharing a phone/email
  * under Clients → duplicates and can merge them if it's really one person.
  */
 async function findOrCreateClient(admin, { name, phone, email }) {
@@ -408,7 +408,7 @@ async function loadByToken(admin, token) {
  * Cancel / reschedule need the booking ID as well as the manage token.
  * Phone + last name lookups (easy for others to know) only get the token, so
  * they can view and send a change request, but not change the booking.
- * Clients signed in to "My appointments" and booking-ID lookups have the ID.
+ * Clients signed in to "My Appointments" and booking-ID lookups have the ID.
  */
 async function loadForChange(admin, body) {
   const appt = await loadByToken(admin, body.token)
@@ -627,7 +627,7 @@ const actions = {
         if (body.code == null) s.code = null
         return s
       })
-    // Visit history is only for signed-in clients ("My appointments")
+    // Visit history is only for signed-in clients ("My Appointments")
     const clientId = mine.find(a => a.client_id)?.client_id ?? null
     return {
       upcoming, past: [], cutoffHours: settings.cutoffHours,

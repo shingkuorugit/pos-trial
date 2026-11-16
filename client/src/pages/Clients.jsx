@@ -17,6 +17,49 @@ function parseClientId(str) {
   return isNaN(n) || n <= 0 ? null : n
 }
 
+// ── Fresha client-list import ──
+// Fresha's "Clients" export columns: Client, Gender, Age, Mobile number, Email,
+// Added on, First appt., Last appt., Loyalty points balance, Loyalty tier,
+// Client source, Referred by. Dates are day/month/year ("21/09/26 00:00:00").
+
+// Accents/case ignored; first and last word must match (same rule as online booking).
+function nameKey(name) {
+  const w = String(name ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean)
+  return w.length ? `${w[0]}|${w[w.length - 1]}` : ''
+}
+
+// Fresha writes mobile numbers with the country code and no "+":
+// 14165550101 → 4165550101 (Canada/US); other countries keep "+".
+function freshaPhone(raw) {
+  const d = String(raw ?? '').replace(/\D/g, '')
+  if (!d) return ''
+  if (d.length === 11 && d[0] === '1') return d.slice(1)
+  if (d.length <= 10) return d
+  return '+' + d
+}
+
+// Returns 'YYYY-MM-DD' or null. Accepts a real date cell, a sheet serial
+// number, or text in day/month/year order (2- or 4-digit year).
+function freshaDate(v) {
+  if (v === '' || v == null) return null
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  if (v instanceof Date) return isNaN(v) ? null : iso(v)
+  if (typeof v === 'number') {
+    const p = XLSX.SSF.parse_date_code(v)
+    return p ? `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}` : null
+  }
+  const m = String(v).trim().match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})\b/)
+  if (m) {
+    const [, d, mo, y] = m
+    const year = y.length === 2 ? 2000 + Number(y) : Number(y)
+    if (Number(mo) < 1 || Number(mo) > 12 || Number(d) < 1 || Number(d) > 31) return null
+    return `${year}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`
+  }
+  const m2 = String(v).trim().match(/^(\d{4})-(\d{2})-(\d{2})/)
+  return m2 ? `${m2[1]}-${m2[2]}-${m2[3]}` : null
+}
+
 function formatDate(dateStr) {
   if (!dateStr) return ''
   const d = new Date(dateStr + 'T00:00:00')
@@ -65,7 +108,7 @@ function VisitDetail({ clientId, date }) {
 }
 
 /**
- * Client's online "My appointments" account (migration 031). There's no email
+ * Client's online "My Appointments" account (migration 031). There's no email
  * reset yet, so a client who forgot their password calls the salon; staff
  * check it's them and reset it here. They then create a new password from
  * their next booking, or from Manage booking with a booking ID.
@@ -130,7 +173,7 @@ function OnlineAccount({ clientId }) {
 }
 
 /**
- * Set by the client on "My appointments" (migration 032): favourite techs and
+ * Set by the client on "My Appointments" (migration 032): favourite techs and
  * marketing consent. Staff can record consent given in person (CASL keeps
  * when + where).
  */
@@ -438,7 +481,9 @@ export default function Clients() {
   const [expandedGroups, setExpandedGroups] = useState(new Set())
   const [sortBy,         setSortBy]         = useState('name')
   const [filterBy,       setFilterBy]       = useState(null)
+  const [showImportMenu, setShowImportMenu] = useState(false)
   const fileRef = useRef(null)
+  const importTypeRef = useRef('pos')
 
   useEffect(() => {
     db.getClients().then(data => {
@@ -472,8 +517,15 @@ export default function Clients() {
     XLSX.writeFile(wb, 'client_import_template.xlsx')
   }
 
+  function pickImport(type) {
+    importTypeRef.current = type
+    setShowImportMenu(false)
+    fileRef.current?.click()
+  }
+
   async function handleImport(file) {
     if (!file) return
+    if (importTypeRef.current === 'fresha') return handleFreshaImport(file)
     setImportLoading(true)
     setImportStatus(null)
     try {
@@ -525,6 +577,111 @@ export default function Clients() {
       setImportStatus({ added, skipped, errors })
     } catch {
       setImportStatus({ error: 'Could not read the file. Make sure it is a valid .xlsx file.' })
+    }
+    setImportLoading(false)
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  // Fresha "Clients" export (.xlsx or .csv, e.g. downloaded from Google Sheets).
+  // Clients already in the list (same first + last name AND same phone or
+  // email) are skipped, so the same export can be uploaded again safely.
+  async function handleFreshaImport(file) {
+    setImportLoading(true)
+    setImportStatus(null)
+    try {
+      const buf  = await file.arrayBuffer()
+      // raw: keep CSV text as-is (Fresha dates are day/month/year, which
+      // automatic parsing would read as month/day). CSV is decoded as UTF-8
+      // so non-Latin names (e.g. Japanese) survive.
+      const isCsv = /\.csv$/i.test(file.name)
+      const wb   = isCsv
+        ? XLSX.read(new TextDecoder('utf-8').decode(buf).replace(/^﻿/, ''), { type: 'string', raw: true })
+        : XLSX.read(buf, { type: 'array', cellDates: true, raw: true })
+      const ws   = wb.Sheets[wb.SheetNames[0]]
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' })
+
+      const norm = h => String(h).trim().toLowerCase().replace(/\.$/, '')
+      const headerIdx = rows.findIndex(r => {
+        const h = r.map(norm)
+        return h.includes('client') && (h.includes('mobile number') || h.includes('email'))
+      })
+      if (headerIdx === -1) {
+        setImportStatus({ error: 'This doesn\'t look like a Fresha client export — no "Client" and "Mobile number" columns found. Choose "POS template" for the POS sheet.' })
+        setImportLoading(false)
+        return
+      }
+      const headers = rows[headerIdx].map(norm)
+      const get = (row, key) => { const i = headers.indexOf(key); return i === -1 ? '' : row[i] }
+      const text = (row, key) => String(get(row, key) ?? '').trim()
+
+      // Keys of clients already in the system (and of rows earlier in this file)
+      const seen = new Set()
+      const addKeys = (name, phone, email) => {
+        const n = nameKey(name)
+        if (!n) return
+        const p = phoneDigits(phone), e = String(email ?? '').trim().toLowerCase()
+        if (p) seen.add(`${n}#p${p}`)
+        if (e) seen.add(`${n}#e${e}`)
+        if (!p && !e) seen.add(`${n}#none`)
+      }
+      const isKnown = (name, phone, email) => {
+        const n = nameKey(name)
+        const p = phoneDigits(phone), e = email.toLowerCase()
+        if (!p && !e) return seen.has(`${n}#none`)
+        return (p && seen.has(`${n}#p${p}`)) || (e && seen.has(`${n}#e${e}`))
+      }
+      clients.forEach(c => addKeys(c.name, c.phone, c.email))
+
+      const today = torontoToday()
+      const errors = []
+      const toInsert = []
+      let existing = 0
+      let nextAutoId = await db.getNextClientId()
+
+      for (const row of rows.slice(headerIdx + 1)) {
+        if (!row.some(cell => String(cell).trim() !== '')) continue
+        const name = text(row, 'client').replace(/\s+/g, ' ')
+        if (!name) { errors.push('Skipped row — missing client name'); continue }
+        const phone = freshaPhone(get(row, 'mobile number'))
+        const email = text(row, 'email')
+        if (isKnown(name, phone, email)) { existing++; continue }
+        addKeys(name, phone, email)
+
+        const added = freshaDate(get(row, 'added on'))
+        const first = freshaDate(get(row, 'first appt'))
+        const last  = freshaDate(get(row, 'last appt'))
+        // Optional visits column — Fresha's wording varies by export, so accept a few.
+        const visitsRaw = ['visits', 'total visits', 'appointments', 'total appointments', 'completed appointments', 'no. of visits', 'number of visits']
+          .map(k => text(row, k)).find(v => v !== '')
+        const visits = visitsRaw ? parseInt(visitsRaw.replace(/[,\s]/g, ''), 10) : NaN
+        const notes = ['Imported from Fresha']
+        if (first) notes.push(`First appt: ${first}`)
+        if (last)  notes.push(`Last appt: ${last}`)
+        const extra = [
+          ['Gender', text(row, 'gender')], ['Source', text(row, 'client source')],
+          ['Referred by', text(row, 'referred by')], ['Loyalty tier', text(row, 'loyalty tier')],
+          ['Loyalty points', text(row, 'loyalty points balance')],
+        ]
+        for (const [label, v] of extra) if (v && v.toLowerCase() !== 'not specified') notes.push(`${label}: ${v}`)
+
+        toInsert.push({
+          name,
+          phone,
+          email,
+          notes: notes.join(' · '),
+          client_id_number: nextAutoId++,
+          ...(Number.isInteger(visits) && visits >= 0 && visits < 100000 ? { visit_count: visits } : {}),
+          ...(added && added <= today ? { created_at: `${added}T12:00:00Z` } : {}),
+          ...(last && last <= today ? { last_visit_date: last } : {}),
+        })
+      }
+
+      const { added, skipped, failed } = await db.bulkAddClients(toInsert)
+      failed.forEach(name => errors.push(`Failed to add: ${name}`))
+      await refresh()
+      setImportStatus({ added, skipped: 0, existing: existing + skipped, errors })
+    } catch {
+      setImportStatus({ error: 'Could not read the file. Download the client list from Fresha (or Google Sheets) as .xlsx or .csv and try again.' })
     }
     setImportLoading(false)
     if (fileRef.current) fileRef.current.value = ''
@@ -643,13 +800,33 @@ export default function Clients() {
           >
             <Download size={16} /> {t.template}
           </button>
-          <button
-            onClick={() => fileRef.current?.click()}
-            disabled={importLoading}
-            className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-40"
-          >
-            <Upload size={16} /> {importLoading ? t.clients_importing : t.import}
-          </button>
+          <div className="relative">
+            <button
+              onClick={() => setShowImportMenu(o => !o)}
+              disabled={importLoading}
+              aria-haspopup="menu"
+              aria-expanded={showImportMenu}
+              className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-40"
+            >
+              <Upload size={16} /> {importLoading ? t.clients_importing : t.import}
+              <ChevronDown size={14} className="opacity-60" />
+            </button>
+            {showImportMenu && (
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setShowImportMenu(false)} />
+                <div role="menu" className="absolute right-0 mt-1 w-64 bg-white border border-gray-200 rounded-lg shadow-lg z-20 py-1">
+                  <button role="menuitem" onClick={() => pickImport('pos')} className="w-full text-left px-3 py-2 hover:bg-gray-50">
+                    <div className="text-sm font-medium text-gray-800">{t.clients_importPos}</div>
+                    <div className="text-xs text-gray-500">{t.clients_importPosHint}</div>
+                  </button>
+                  <button role="menuitem" onClick={() => pickImport('fresha')} className="w-full text-left px-3 py-2 hover:bg-gray-50">
+                    <div className="text-sm font-medium text-gray-800">{t.clients_importFresha}</div>
+                    <div className="text-xs text-gray-500">{t.clients_importFreshaHint}</div>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
           <ExportButton onExport={handleExport} label={t.export} disabled={clients.length === 0} />
           <button
             onClick={() => setShowAdd(o => !o)}
@@ -658,7 +835,7 @@ export default function Clients() {
             <UserPlus size={16} /> {t.clients_add}
           </button>
           <input
-            ref={fileRef} type="file" accept=".xlsx,.xls" className="hidden"
+            ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden"
             onChange={e => { handleImport(e.target.files[0]); e.target.value = '' }}
           />
         </div>
@@ -672,6 +849,9 @@ export default function Clients() {
               : <><span className="font-medium">{importStatus.added} {importStatus.added !== 1 ? t.clients_addedCount : t.clients_addedCount1}</span>
                   {importStatus.skipped > 0 && (
                     <p className="text-xs mt-0.5 opacity-80">{importStatus.skipped} {t.clients_skippedDupe}</p>
+                  )}
+                  {importStatus.existing > 0 && (
+                    <p className="text-xs mt-0.5 opacity-80">{importStatus.existing} {t.clients_skippedExisting}</p>
                   )}
                   {importStatus.errors.length > 0 && (
                     <ul className="mt-1 list-disc list-inside text-xs opacity-80">
