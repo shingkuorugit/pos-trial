@@ -6,8 +6,10 @@ const WINDOW = 14
 
 /**
  * Date strip + start times. fetchSlots(from, days) → { slots: {date: [min]}, nextAvailable, lastDate }
+ * `afterDates` (optional): rendered between the date strip and the times grid
+ * — used by the booking page's merged tech+time step to list techs there.
  */
-export default function DateTimePicker({ today, lastDate, fetchSlots, selected, onSelect, refreshKey = 0 }) {
+export default function DateTimePicker({ today, lastDate, fetchSlots, selected, onSelect, refreshKey = 0, afterDates = null }) {
   const [from, setFrom] = useState(today)
   const [data, setData] = useState(null)
   const [date, setDate] = useState(selected?.date ?? null)
@@ -81,6 +83,8 @@ export default function DateTimePicker({ today, lastDate, fetchSlots, selected, 
           )
         })}
       </div>
+
+      {afterDates && <div className="mt-3">{afterDates}</div>}
 
       <div className="mt-4 min-h-[160px]">
         {loading && (

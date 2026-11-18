@@ -35,6 +35,9 @@ export default function BookingPage() {
   // The service preview window: picture, description and add-ons for one main,
   // for the active guest. Nothing is added to the cart until "Continue".
   const [preview, setPreview] = useState(null) // { mainId, draftAddonIds, isNew } | null
+  // Solo booking only: one requested tech (or null = Any) for the whole visit,
+  // chosen on the merged time step instead of a separate Professionals step.
+  const [soloTechId, setSoloTechId] = useState(null)
   const [slot, setSlot] = useState(null)
   const [slotRefresh, setSlotRefresh] = useState(0)
   const [timeError, setTimeError] = useState('')
@@ -72,11 +75,30 @@ export default function BookingPage() {
   const priceVaries = guests.some(g => allIds(g).some(id => !(serviceMap.get(id)?.price > 0)))
   const allGuestsHaveServices = guests.every(g => g.items.length > 0)
 
+  // Solo only: techs qualified for every one of the guest's main services (add-ons
+  // don't need their own qualification — they ride on their main's tech). This
+  // caps which named techs can even be offered on the merged time step.
+  const soloTechIds = useMemo(() => {
+    if (guests.length !== 1) return []
+    const mainIds = guests[0].items.map(it => it.mainId)
+    if (!mainIds.length) return []
+    return (config?.techs ?? []).filter(t => mainIds.every(id => t.serviceIds.includes(id))).map(t => t.id)
+  }, [guests, config])
+  // Favourites first, same ordering as the group Professionals step.
+  const soloTechOptions = useMemo(() => {
+    const favs = getSession() ? loadFavouriteTechs() : []
+    return (config?.techs ?? []).filter(t => soloTechIds.includes(t.id))
+      .sort((a, b) => (favs.includes(b.id) ? 1 : 0) - (favs.includes(a.id) ? 1 : 0))
+  }, [config, soloTechIds])
+  // Falls back to "Any" if the chosen tech no longer qualifies (e.g. the guest
+  // went back and added a service that tech can't do).
+  const effectiveSoloTechId = soloTechIds.includes(soloTechId) ? soloTechId : null
+
   // Each item becomes a main line immediately followed by its add-on lines, all on the main's tech.
   const payloadGuests = guests.map(g => ({
     name: g.name,
     lines: g.items.flatMap(it => {
-      const techId = g.techs[it.mainId] ?? null
+      const techId = guests.length === 1 ? effectiveSoloTechId : (g.techs[it.mainId] ?? null)
       return [{ serviceId: it.mainId, techId }, ...it.addonIds.map(aid => ({ serviceId: aid, techId }))]
     }),
   }))
@@ -129,6 +151,14 @@ export default function BookingPage() {
     setTimeError('')
     if (guests.length > 1 && sharedTech && maxStay === 0) setMaxStay(DEFAULT_STAY)
     setStep('time')
+  }
+
+  // Solo only — a second guest uses the full per-service Professionals step instead.
+  function chooseSoloTech(techId) {
+    setSoloTechId(techId)
+    setSlot(null)
+    setTimeError('')
+    setSlotRefresh(k => k + 1)
   }
 
   // ── Guest / service editing ──
@@ -187,6 +217,7 @@ export default function BookingPage() {
     setActiveGuest(guests.length)
     setPreview(null)
     setSlot(null)
+    setSoloTechId(null) // moving to the group flow — per-service tech choice takes over
   }
 
   function removeGuest(i) {
@@ -194,6 +225,7 @@ export default function BookingPage() {
     setActiveGuest(0)
     setPreview(null)
     setSlot(null)
+    setSoloTechId(null)
   }
 
   function setTech(gi, mainId, techId) {
@@ -201,9 +233,12 @@ export default function BookingPage() {
     setGuests(gs => gs.map((g, i) => (i === gi ? { ...g, techs: { ...g.techs, [mainId]: techId } } : g)))
   }
 
+  // Solo skips the separate Professionals step — tech is chosen on the time step instead.
+  const activeSteps = guests.length > 1 ? STEPS : STEPS.filter(s => s !== 'techs')
+
   function back() {
-    const i = STEPS.indexOf(step)
-    if (i > 0) setStep(STEPS[i - 1])
+    const i = activeSteps.indexOf(step)
+    if (i > 0) setStep(activeSteps[i - 1])
   }
 
   // ── Submit ──
@@ -239,7 +274,7 @@ export default function BookingPage() {
   }
 
   function startOver() {
-    setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0); setPreview(null)
+    setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0); setPreview(null); setSoloTechId(null)
     setCustomer(c => ({ ...c, notes: '' }))
     setStep('services')
     loadConfig()
@@ -282,7 +317,7 @@ export default function BookingPage() {
       <FooterBar
         left={serviceCount ? <><span className="font-bold text-gray-900">{totalText(total, priceVaries)}</span><span className="text-xs text-gray-500 block">{serviceCount} service{serviceCount === 1 ? '' : 's'}{guests.length > 1 ? ` · ${guests.length} people` : ''}</span></> : <span className="text-sm text-gray-500">Choose a service</span>}
         disabled={!allGuestsHaveServices}
-        onClick={() => setStep('techs')}
+        onClick={() => (guests.length > 1 ? setStep('techs') : goToTime())}
         label="Continue"
       />
     )
@@ -301,7 +336,7 @@ export default function BookingPage() {
 
   return (
     <BookShell salonName={config.salonName} title={TITLES[step]} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
-      {step !== 'done' && <Progress step={step} />}
+      {step !== 'done' && <Progress step={step} steps={activeSteps} />}
 
       {/* ── 1. Services ── */}
       {step === 'services' && (
@@ -451,6 +486,23 @@ export default function BookingPage() {
       {/* ── 3. Time ── */}
       {step === 'time' && (
         <div className="flex flex-col gap-4">
+          {guests.length === 1 && guests[0].items.length > 0 && (
+            <div className="bg-white rounded-2xl border border-gray-200 p-4">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Your services</p>
+              <div className="flex flex-col gap-1">
+                {guests[0].items.map(it => {
+                  const m = serviceMap.get(it.mainId)
+                  if (!m) return null
+                  const addonNames = it.addonIds.map(id => serviceMap.get(id)?.name).filter(Boolean)
+                  return (
+                    <p key={it.mainId} className="text-sm text-gray-800">
+                      {m.name}{addonNames.length > 0 && <span className="text-gray-400"> + {addonNames.join(', ')}</span>}
+                    </p>
+                  )
+                })}
+              </div>
+            </div>
+          )}
           {guests.length > 1 && (
             <GroupTiming count={guests.length} maxStay={maxStay} onChange={changeStay}
               sharedTechName={sharedTech ? techMap.get(sharedTech)?.name : null} />
@@ -465,6 +517,23 @@ export default function BookingPage() {
               selected={slot}
               onSelect={selectSlot}
               fetchSlots={(from, days) => bookingApi('availability', { guests: payloadGuests, from, days, maxStay: stay })}
+              afterDates={guests.length === 1 && (
+                <div>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Professional</p>
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    <button type="button" onClick={() => chooseSoloTech(null)} aria-pressed={effectiveSoloTechId === null}
+                      className={`shrink-0 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium border ${effectiveSoloTechId === null ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
+                      <Sparkles size={13} /> Any
+                    </button>
+                    {soloTechOptions.map(t => (
+                      <button key={t.id} type="button" onClick={() => chooseSoloTech(t.id)} aria-pressed={effectiveSoloTechId === t.id}
+                        className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium border ${effectiveSoloTechId === t.id ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
+                        {t.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             />
           </div>
           {slot && (
@@ -584,11 +653,12 @@ export default function BookingPage() {
   )
 }
 
-function Progress({ step }) {
-  const idx = STEPS.indexOf(step)
+function Progress({ step, steps }) {
+  const idx = steps.indexOf(step)
+  const segs = steps.filter(s => s !== 'done')
   return (
     <div className="flex gap-1.5 mb-5">
-      {STEPS.slice(0, 4).map((s, i) => (
+      {segs.map((s, i) => (
         <div key={s} className={`h-1 flex-1 rounded-full ${i <= idx ? 'bg-pink-600' : 'bg-gray-200'}`} />
       ))}
     </div>
