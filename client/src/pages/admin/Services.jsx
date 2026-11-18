@@ -9,7 +9,7 @@ import { fill } from '../../utils/adminTranslations.js'
 import * as XLSX from 'xlsx'
 import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 
-const EMPTY = { name: '', category: '', price: '', is_active: true, is_addon: false, exclusive_group: '' }
+const EMPTY = { name: '', category: '', price: '', is_active: true, is_addon: false, exclusive_group: '', description: '' }
 
 /** "5, 10, 15" → [5, 10, 15] (positive, unique, sorted) */
 function parseQuick(text) {
@@ -62,6 +62,7 @@ export default function Services() {
       price: String(d ? d.price : svc.price), is_active: d ? d.is_active : svc.is_active,
       is_addon: false,
       exclusive_group: (d ? d.exclusive_group : svc.exclusive_group) ?? '',
+      description: (d ? d.description : svc.description) ?? '',
     })
     setQuickText((d ? d.quick : quickPricesOf(svc)).join(', '))
     setQuickError('')
@@ -76,6 +77,7 @@ export default function Services() {
     return {
       name: svc.name, category: svc.category, price: Number(svc.price) || 0,
       is_active: svc.is_active, exclusive_group: svc.exclusive_group ?? null, quick: quickPricesOf(svc),
+      description: svc.description ?? null,
     }
   }
 
@@ -92,6 +94,7 @@ export default function Services() {
         // Add-on status is category-driven; add-on categories carry no conflict group.
         exclusive_group: isAddon ? null : (form.exclusive_group.trim() || null),
         quick: price > 0 ? [] : parseQuick(quickText),
+        description: form.description.trim() || null,
       },
     }))
     cancel()
@@ -102,7 +105,7 @@ export default function Services() {
     e.preventDefault()
     await db.addService({
       name: form.name.trim(), category: form.category.trim(), price: parseFloat(form.price) || 0,
-      is_active: form.is_active,
+      is_active: form.is_active, description: form.description.trim() || null,
     })
     await db.ensureCategories([form.category.trim()])
     cancel()
@@ -121,7 +124,7 @@ export default function Services() {
       for (const [id, d] of Object.entries(drafts)) {
         await db.updateService(id, {
           name: d.name, category: d.category, price: d.price,
-          is_active: d.is_active, exclusive_group: d.exclusive_group,
+          is_active: d.is_active, exclusive_group: d.exclusive_group, description: d.description,
         })
         touchedCats.add(d.category)
         const svc = services.find(s => s.id === id)
@@ -232,7 +235,7 @@ export default function Services() {
   // Each service merged with its pending draft, so the list shows unsaved edits.
   const draftView = svc => {
     const d = drafts[svc.id]
-    return d ? { ...svc, name: d.name, category: d.category, price: d.price, is_active: d.is_active, exclusive_group: d.exclusive_group, quick_prices: d.quick } : svc
+    return d ? { ...svc, name: d.name, category: d.category, price: d.price, is_active: d.is_active, exclusive_group: d.exclusive_group, quick_prices: d.quick, description: d.description } : svc
   }
   const servicesView = services.map(draftView)
   const catOrder = name => (catByName.get(name)?.sort_order ?? 9999)
@@ -412,6 +415,13 @@ export default function Services() {
                         <p className="text-[11px] text-gray-400 mt-0.5">{t.qp_hint}</p>
                       </div>
                     )}
+                  </div>
+                  <div className="border-t border-gray-200 pt-3 mb-2">
+                    <label className="block text-xs font-medium text-gray-600 mb-1">{t.sv_description}</label>
+                    <textarea rows={2} maxLength={300} value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+                      placeholder={t.sv_descriptionPh}
+                      className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+                    <p className="text-[11px] text-gray-400 mt-0.5">{t.sv_descriptionHint}</p>
                   </div>
                   <ServicePhotoEditor svc={svc} t={t} onChanged={refresh} />
                   {formIsAddon ? (
