@@ -192,6 +192,23 @@ export const db = {
     return error ? error.message : null
   },
 
+  // ── Service add-on links (migration 035) ───────────────────────────────────
+  /** All main→add-on links: [{ main_service_id, addon_service_id, sort_order }]. */
+  async getServiceAddons() {
+    const { data } = await supabase.from('service_addons').select('*').order('sort_order')
+    return data ?? []
+  },
+
+  /** Replace the add-ons offered by one main service (ordered). */
+  async setServiceAddons(mainId, addonIds) {
+    await supabase.from('service_addons').delete().eq('main_service_id', mainId)
+    if (addonIds.length) {
+      const rows = addonIds.map((id, i) => ({ main_service_id: mainId, addon_service_id: id, sort_order: i }))
+      const { error } = await supabase.from('service_addons').insert(rows)
+      if (error) throw new Error(error.message)
+    }
+  },
+
   async deleteService(id) {
     await supabase.from('service_catalog').delete().eq('id', id)
   },

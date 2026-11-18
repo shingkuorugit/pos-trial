@@ -7,7 +7,7 @@ import { quickPricesOf } from '../../utils/fairDay.js'
 import * as XLSX from 'xlsx'
 import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 
-const EMPTY = { name: '', category: '', price: '', is_active: true }
+const EMPTY = { name: '', category: '', price: '', is_active: true, is_addon: false, exclusive_group: '' }
 
 /** "5, 10, 15" → [5, 10, 15] (positive, unique, sorted) */
 function parseQuick(text) {
@@ -25,25 +25,31 @@ export default function Services() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [quickText, setQuickText] = useState('')
   const [quickError, setQuickError] = useState('')
+  const [addons, setAddons] = useState([])       // all main→add-on links
+  const [addonSel, setAddonSel] = useState(new Set()) // selected add-on ids while editing a main
   const fileInputRef = useRef(null)
 
   useEffect(() => {
-    db.getServices().then(data => {
+    Promise.all([db.getServices(), db.getServiceAddons()]).then(([data, links]) => {
       setServices(data)
+      setAddons(links)
       setLoading(false)
     })
   }, [])
 
   async function refresh() {
-    const data = await db.getServices()
+    const [data, links] = await Promise.all([db.getServices(), db.getServiceAddons()])
     setServices(data)
+    setAddons(links)
   }
 
   function startAdd() { setEditing(null); setForm(EMPTY); setShowForm(true) }
   function startEdit(svc) {
     setEditing(svc.id)
-    setForm({ name: svc.name, category: svc.category, price: String(svc.price), is_active: svc.is_active })
+    setForm({ name: svc.name, category: svc.category, price: String(svc.price), is_active: svc.is_active,
+      is_addon: svc.is_addon ?? false, exclusive_group: svc.exclusive_group ?? '' })
     setQuickText(quickPricesOf(svc).join(', '))
+    setAddonSel(new Set(addons.filter(a => a.main_service_id === svc.id).map(a => a.addon_service_id)))
     setQuickError('')
     setShowForm(false) // edit is inline, not the top form
   }
@@ -51,7 +57,13 @@ export default function Services() {
 
   async function handleSave(e) {
     e.preventDefault()
-    const payload = { ...form, price: parseFloat(form.price) }
+    const isAddon = !!form.is_addon
+    const payload = {
+      name: form.name, category: form.category, price: parseFloat(form.price), is_active: form.is_active,
+      is_addon: isAddon,
+      // An add-on is never a main, so it carries no conflict group.
+      exclusive_group: isAddon ? null : (form.exclusive_group.trim() || null),
+    }
     if (editing) {
       await db.updateService(editing, payload)
       const svc = services.find(x => x.id === editing)
@@ -59,6 +71,11 @@ export default function Services() {
       if (next.join(',') !== quickPricesOf(svc).join(',')) {
         const err = await db.setQuickPrices(editing, next)
         if (err) { setQuickError(t.qp_saveError); await refresh(); return }
+      }
+      // Save which add-ons this main offers (only mains have add-ons).
+      if (!isAddon) {
+        const ordered = addonServices.filter(a => addonSel.has(a.id)).map(a => a.id)
+        try { await db.setServiceAddons(editing, ordered) } catch { /* surfaced on refresh */ }
       }
     } else {
       await db.addService(payload)
@@ -153,6 +170,12 @@ export default function Services() {
   }
 
   const categories = [...new Set(services.map(s => s.category))].sort()
+  const addonServices = services.filter(s => s.is_addon).sort((a, b) => a.name.localeCompare(b.name))
+  const groups = [...new Set(services.map(s => s.exclusive_group).filter(Boolean))].sort()
+  const addonCountFor = id => addons.filter(a => a.main_service_id === id).length
+  function toggleAddonSel(id) {
+    setAddonSel(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
+  }
 
   if (loading) {
     return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
@@ -302,6 +325,47 @@ export default function Services() {
                       </div>
                     )}
                   </div>
+                  <div className="border-t border-gray-200 pt-3 mb-2 space-y-3">
+                    <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                      <input type="checkbox" checked={form.is_addon} onChange={e => setForm(f => ({ ...f, is_addon: e.target.checked }))} className="rounded" />
+                      <span className="font-medium">{t.sv_isAddon}</span>
+                    </label>
+                    <p className="text-[11px] text-gray-400 -mt-2 ml-6">{t.sv_isAddonHint}</p>
+
+                    {!form.is_addon && (
+                      <>
+                        <div>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">{t.sv_group}</label>
+                          <input value={form.exclusive_group} onChange={e => setForm(f => ({ ...f, exclusive_group: e.target.value }))}
+                            list="svc-groups" placeholder={t.sv_groupNone}
+                            className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+                          <datalist id="svc-groups">{groups.map(g => <option key={g} value={g} />)}</datalist>
+                          <p className="text-[11px] text-gray-400 mt-0.5">{t.sv_groupHint}</p>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">{t.sv_addons}</label>
+                          {addonServices.length === 0 ? (
+                            <p className="text-[11px] text-gray-400">{t.sv_noAddons}</p>
+                          ) : (
+                            <>
+                              <div className="flex flex-wrap gap-1.5">
+                                {addonServices.map(a => {
+                                  const on = addonSel.has(a.id)
+                                  return (
+                                    <button key={a.id} type="button" onClick={() => toggleAddonSel(a.id)} aria-pressed={on}
+                                      className={`rounded-full px-3 py-1 text-xs border ${on ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-300 text-gray-700 hover:border-pink-300'}`}>
+                                      {a.name}
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                              <p className="text-[11px] text-gray-400 mt-1">{t.sv_addonsHint}</p>
+                            </>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
                   {quickError && <p className="text-xs text-red-600 mb-2">{quickError}</p>}
                   <div className="flex gap-2">
                     <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-1.5 text-sm hover:bg-gray-50">{t.services_cancel}</button>
@@ -314,7 +378,21 @@ export default function Services() {
                   className={`flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0 ${!svc.is_active ? 'opacity-50' : ''}`}
                 >
                   <div>
-                    <p className="font-medium text-gray-900 text-sm">{svc.name}</p>
+                    <p className="font-medium text-gray-900 text-sm flex items-center gap-1.5 flex-wrap">
+                      {svc.name}
+                      {svc.is_addon
+                        ? <span className="text-[10px] font-semibold uppercase tracking-wide text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded">{t.sv_addonBadge}</span>
+                        : <>
+                            {addonCountFor(svc.id) > 0 && (
+                              <span className="text-[10px] font-medium text-pink-700 bg-pink-50 px-1.5 py-0.5 rounded">
+                                {addonCountFor(svc.id)} {addonCountFor(svc.id) === 1 ? t.sv_addonCount : t.sv_addonCountPl}
+                              </span>
+                            )}
+                            {svc.exclusive_group && (
+                              <span className="text-[10px] font-medium text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">{svc.exclusive_group}</span>
+                            )}
+                          </>}
+                    </p>
                     {!(svc.price > 0) && quickPricesOf(svc).length > 0 && (
                       <p className="text-[11px] text-gray-400">{t.qp_label}: {quickPricesOf(svc).map(p => fmt(p)).join(' · ')}</p>
                     )}

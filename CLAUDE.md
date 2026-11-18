@@ -453,6 +453,11 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - Daily Close shows `components/EndOfDayCheck.jsx`: today's appointments not checked out + (owner) flagged staff actions.
 - Custom-price services can have `service_catalog.quick_prices` (one-tap amounts) — used in the TBD price box, appointment form and slip form.
 
+## Booking menu: add-ons & pick-one groups (migration 035)
+
+- Owner setup on Admin → Services (Stage 1, built): `service_catalog.is_addon` (add-on-only service, hidden from the main menu), `service_catalog.exclusive_group` (mains sharing a non-null label block each other for one guest, e.g. "Hands" = Bio Gel / Acrylic / Dip), and `service_addons (main_service_id, addon_service_id, sort_order)` — many-to-many, so one add-on (Nail art) attaches to many mains. RLS: everyone reads, owner writes. db helpers `getServiceAddons` / `setServiceAddons`.
+- **Stage 2 (not built yet):** the customer `/book` guided flow — pick a main → that main's add-on screen (multi-select, skippable) → "Add another service / Done" per guest; mains in the same `exclusive_group` are greyed; add-ons inherit the main's tech and schedule contiguously. Needs changes to `BookingPage.jsx` and the booking API `config`/validation/scheduling (`api/_lib/booking.mjs`). Staff calendar flow is unchanged (customer portal only).
+
 ## Importing from a previous booking system
 
 - **Clients**: Clients → Import → "Fresha client list" (`handleClientListImport` in `pages/Clients.jsx`). Skips clients already on file (same first + last name and phone or email).
