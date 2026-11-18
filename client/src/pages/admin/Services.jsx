@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import { fmt } from '../../utils/calculations.js'
-import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2, Loader2 } from 'lucide-react'
+import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2, Loader2, Settings2, EyeOff, Check } from 'lucide-react'
 import { quickPricesOf } from '../../utils/fairDay.js'
 import { isAddonCategory } from '../../utils/serviceOrder.mjs'
 import { fill } from '../../utils/adminTranslations.js'
@@ -27,26 +27,31 @@ export default function Services() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [quickText, setQuickText] = useState('')
   const [quickError, setQuickError] = useState('')
-  const [addons, setAddons] = useState([])       // all main→add-on links
-  const [addonSel, setAddonSel] = useState(new Set()) // selected add-on ids while editing a main
+  const [cats, setCats] = useState([])           // service_categories rows
+  const [offers, setOffers] = useState([])       // main_category_addons rows
+  const [exclusions, setExclusions] = useState([]) // main_category_addon_exclusions rows
+  const [editingCat, setEditingCat] = useState(null) // category name being edited
   const [drafts, setDrafts] = useState({})       // serviceId → pending edit, saved all at once
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const fileInputRef = useRef(null)
 
-  useEffect(() => {
-    Promise.all([db.getServices(), db.getServiceAddons()]).then(([data, links]) => {
-      setServices(data)
-      setAddons(links)
-      setLoading(false)
-    })
-  }, [])
-
-  async function refresh() {
-    const [data, links] = await Promise.all([db.getServices(), db.getServiceAddons()])
-    setServices(data)
-    setAddons(links)
+  async function load() {
+    let [data, categories, off, excl] = await Promise.all([
+      db.getServices(), db.getServiceCategories(), db.getMainCategoryAddons(), db.getCategoryAddonExclusions(),
+    ])
+    // Make sure every category used by a service has a row (so it can carry attributes).
+    const missing = [...new Set(data.map(s => s.category).filter(Boolean))].filter(n => !categories.some(c => c.name === n))
+    if (missing.length) { await db.ensureCategories(missing); categories = await db.getServiceCategories() }
+    setServices(data); setCats(categories); setOffers(off); setExclusions(excl)
   }
+
+  useEffect(() => {
+    let alive = true
+    ;(async () => { try { await load() } finally { if (alive) setLoading(false) } })()
+    return () => { alive = false }
+  }, [])
+  async function refresh() { await load() }
 
   function startAdd() { setEditing(null); setForm(EMPTY); setShowForm(true) }
   function startEdit(svc) {
@@ -55,11 +60,10 @@ export default function Services() {
     setForm({
       name: d?.name ?? svc.name, category: d?.category ?? svc.category,
       price: String(d ? d.price : svc.price), is_active: d ? d.is_active : svc.is_active,
-      is_addon: d ? d.is_addon : (svc.is_addon ?? false),
+      is_addon: false,
       exclusive_group: (d ? d.exclusive_group : svc.exclusive_group) ?? '',
     })
     setQuickText((d ? d.quick : quickPricesOf(svc)).join(', '))
-    setAddonSel(new Set(d?.addonIds ?? addons.filter(a => a.main_service_id === svc.id).map(a => a.addon_service_id)))
     setQuickError('')
     setShowForm(false) // edit is inline, not the top form
   }
@@ -71,25 +75,23 @@ export default function Services() {
     const svc = services.find(s => s.id === id)
     return {
       name: svc.name, category: svc.category, price: Number(svc.price) || 0,
-      is_active: svc.is_active, is_addon: !!svc.is_addon || isAddonCategory(svc.category),
-      exclusive_group: svc.exclusive_group ?? null, quick: quickPricesOf(svc),
-      addonIds: addons.filter(a => a.main_service_id === id).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)).map(a => a.addon_service_id),
+      is_active: svc.is_active, exclusive_group: svc.exclusive_group ?? null, quick: quickPricesOf(svc),
     }
   }
 
   // Edit form → stash into drafts (saved later with "Save all changes").
   function applyEdit(e) {
     e.preventDefault()
-    const isAddon = form.is_addon || isAddonCategory(form.category)
     const price = parseFloat(form.price) || 0
+    const isAddon = categoryIsAddon(form.category)
     setDrafts(d => ({
       ...d,
       [editing]: {
         name: form.name.trim(), category: form.category.trim(), price,
-        is_active: form.is_active, is_addon: isAddon,
+        is_active: form.is_active,
+        // Add-on status is category-driven; add-on categories carry no conflict group.
         exclusive_group: isAddon ? null : (form.exclusive_group.trim() || null),
         quick: price > 0 ? [] : parseQuick(quickText),
-        addonIds: isAddon ? [] : addonServices.filter(a => addonSel.has(a.id)).map(a => a.id),
       },
     }))
     cancel()
@@ -98,12 +100,11 @@ export default function Services() {
   // Adding a brand-new service writes immediately (not batched).
   async function handleAddNew(e) {
     e.preventDefault()
-    const isAddon = form.is_addon || isAddonCategory(form.category)
     await db.addService({
       name: form.name.trim(), category: form.category.trim(), price: parseFloat(form.price) || 0,
-      is_active: form.is_active, is_addon: isAddon,
-      exclusive_group: isAddon ? null : (form.exclusive_group.trim() || null),
+      is_active: form.is_active,
     })
+    await db.ensureCategories([form.category.trim()])
     cancel()
     await refresh()
   }
@@ -116,24 +117,20 @@ export default function Services() {
   async function saveAll() {
     setSaving(true); setSaveError('')
     try {
+      const touchedCats = new Set()
       for (const [id, d] of Object.entries(drafts)) {
         await db.updateService(id, {
           name: d.name, category: d.category, price: d.price,
-          is_active: d.is_active, is_addon: d.is_addon, exclusive_group: d.exclusive_group,
+          is_active: d.is_active, exclusive_group: d.exclusive_group,
         })
+        touchedCats.add(d.category)
         const svc = services.find(s => s.id === id)
         if ((d.quick ?? []).join(',') !== quickPricesOf(svc).join(',')) {
           const err = await db.setQuickPrices(id, d.quick ?? [])
           if (err) { setSaveError(t.qp_saveError); setSaving(false); await refresh(); return }
         }
-        if (!d.is_addon) {
-          const current = addons.filter(a => a.main_service_id === id)
-            .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)).map(a => a.addon_service_id)
-          if ((d.addonIds ?? []).join(',') !== current.join(',')) {
-            try { await db.setServiceAddons(id, d.addonIds ?? []) } catch (err) { setSaveError(err.message) }
-          }
-        }
       }
+      await db.ensureCategories([...touchedCats])
       setDrafts({})
       await refresh()
     } finally {
@@ -224,24 +221,24 @@ export default function Services() {
     }
   }
 
-  // A service is an add-on if flagged, or if it sits in the "Add ons" category.
-  const effAddon = s => !!s.is_addon || isAddonCategory(s.category)
-  const formIsAddon = form.is_addon || isAddonCategory(form.category)
+  // Category attributes (migration 036). A category with no row yet reads as a
+  // main unless its name looks like an add-ons category.
+  const catByName = new Map(cats.map(c => [c.name, c]))
+  const categoryIsAddon = name => (catByName.has(name) ? catByName.get(name).is_addon : isAddonCategory(name))
+  const categoryHidden = name => catByName.get(name)?.hidden_online === true
+  const offersCountFor = catId => offers.filter(o => o.main_category_id === catId).length
+  const effAddon = s => categoryIsAddon(s.category)
+  const formIsAddon = categoryIsAddon(form.category)
   // Each service merged with its pending draft, so the list shows unsaved edits.
   const draftView = svc => {
     const d = drafts[svc.id]
-    return d ? { ...svc, name: d.name, category: d.category, price: d.price, is_active: d.is_active, is_addon: d.is_addon, exclusive_group: d.exclusive_group, quick_prices: d.quick } : svc
+    return d ? { ...svc, name: d.name, category: d.category, price: d.price, is_active: d.is_active, exclusive_group: d.exclusive_group, quick_prices: d.quick } : svc
   }
   const servicesView = services.map(draftView)
-  const categories = [...new Set(servicesView.map(s => s.category))].sort()
-  const addonServices = servicesView.filter(effAddon).sort((a, b) => a.name.localeCompare(b.name))
+  const catOrder = name => (catByName.get(name)?.sort_order ?? 9999)
+  const categories = [...new Set(servicesView.map(s => s.category))].sort((a, b) => catOrder(a) - catOrder(b) || a.localeCompare(b))
   const groups = [...new Set(servicesView.map(s => s.exclusive_group).filter(Boolean))].sort()
-  const addonCountFor = id => (drafts[id]?.addonIds ? drafts[id].addonIds.length : addons.filter(a => a.main_service_id === id).length)
-  const editCategoryIsAddon = isAddonCategory(form.category)
   const dirtyCount = Object.keys(drafts).length
-  function toggleAddonSel(id) {
-    setAddonSel(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
-  }
 
   // Warn before leaving with unsaved edits.
   useEffect(() => {
@@ -356,9 +353,26 @@ export default function Services() {
         )}
         {categories.map(cat => (
           <div key={cat} className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            <div className="px-5 py-2 bg-gray-50 border-b border-gray-100">
-              <h2 className="font-semibold text-gray-700 text-sm">{cat}</h2>
+            <div className="px-5 py-2 bg-gray-50 border-b border-gray-100 flex items-center justify-between gap-2">
+              <h2 className="font-semibold text-gray-700 text-sm flex items-center gap-1.5 flex-wrap">
+                {cat}
+                {categoryIsAddon(cat) && <span className="text-[10px] font-semibold uppercase tracking-wide text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded">{t.sv_addonBadge}</span>}
+                {categoryHidden(cat) && <span className="text-[10px] font-medium text-gray-600 bg-gray-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1"><EyeOff size={10} />{t.cat_hidden}</span>}
+                {!categoryIsAddon(cat) && catByName.get(cat) && offersCountFor(catByName.get(cat).id) > 0 && (
+                  <span className="text-[10px] font-medium text-pink-700 bg-pink-50 px-1.5 py-0.5 rounded">{fill(t.cat_offersN, { n: offersCountFor(catByName.get(cat).id) })}</span>
+                )}
+              </h2>
+              {catByName.get(cat) && (
+                <button onClick={() => setEditingCat(editingCat === cat ? null : cat)} className="p-1 rounded hover:bg-gray-200 text-gray-500" title={t.cat_edit}>
+                  <Settings2 size={15} />
+                </button>
+              )}
             </div>
+            {editingCat === cat && catByName.get(cat) && (
+              <CategoryEditor cat={catByName.get(cat)} allCats={cats} services={servicesView}
+                offers={offers} exclusions={exclusions} t={t}
+                onClose={() => setEditingCat(null)} onSaved={refresh} />
+            )}
             {servicesView.filter(s => s.category === cat).map(svc => (
               editing === svc.id ? (
                 <form key={svc.id} onSubmit={applyEdit} className="px-5 py-3 border-b border-gray-100 last:border-0 bg-pink-50">
@@ -399,50 +413,18 @@ export default function Services() {
                       </div>
                     )}
                   </div>
-                  <div className="border-t border-gray-200 pt-3 mb-2 space-y-3">
-                    <label className={`flex items-center gap-2 text-sm text-gray-700 ${editCategoryIsAddon ? 'cursor-default' : 'cursor-pointer'}`}>
-                      <input type="checkbox" checked={formIsAddon} disabled={editCategoryIsAddon}
-                        onChange={e => setForm(f => ({ ...f, is_addon: e.target.checked }))} className="rounded" />
-                      <span className="font-medium">{t.sv_isAddon}</span>
-                    </label>
-                    <p className="text-[11px] text-gray-400 -mt-2 ml-6">
-                      {editCategoryIsAddon ? fill(t.sv_isAddonAuto, { category: form.category.trim() }) : t.sv_isAddonHint}
-                    </p>
-
-                    {!formIsAddon && (
-                      <>
-                        <div>
-                          <label className="block text-xs font-medium text-gray-600 mb-1">{t.sv_group}</label>
-                          <input value={form.exclusive_group} onChange={e => setForm(f => ({ ...f, exclusive_group: e.target.value }))}
-                            list="svc-groups" placeholder={t.sv_groupNone}
-                            className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
-                          <datalist id="svc-groups">{groups.map(g => <option key={g} value={g} />)}</datalist>
-                          <p className="text-[11px] text-gray-400 mt-0.5">{t.sv_groupHint}</p>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-gray-600 mb-1">{t.sv_addons}</label>
-                          {addonServices.length === 0 ? (
-                            <p className="text-[11px] text-gray-400">{t.sv_noAddons}</p>
-                          ) : (
-                            <>
-                              <div className="flex flex-wrap gap-1.5">
-                                {addonServices.map(a => {
-                                  const on = addonSel.has(a.id)
-                                  return (
-                                    <button key={a.id} type="button" onClick={() => toggleAddonSel(a.id)} aria-pressed={on}
-                                      className={`rounded-full px-3 py-1 text-xs border ${on ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-300 text-gray-700 hover:border-pink-300'}`}>
-                                      {a.name}
-                                    </button>
-                                  )
-                                })}
-                              </div>
-                              <p className="text-[11px] text-gray-400 mt-1">{t.sv_addonsHint}</p>
-                            </>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
+                  {formIsAddon ? (
+                    <p className="border-t border-gray-200 pt-3 mb-2 text-[11px] text-gray-500">{fill(t.sv_isAddonAuto, { category: form.category.trim() })}</p>
+                  ) : (
+                    <div className="border-t border-gray-200 pt-3 mb-2">
+                      <label className="block text-xs font-medium text-gray-600 mb-1">{t.sv_group}</label>
+                      <input value={form.exclusive_group} onChange={e => setForm(f => ({ ...f, exclusive_group: e.target.value }))}
+                        list="svc-groups" placeholder={t.sv_groupNone}
+                        className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+                      <datalist id="svc-groups">{groups.map(g => <option key={g} value={g} />)}</datalist>
+                      <p className="text-[11px] text-gray-400 mt-0.5">{t.sv_groupHint}</p>
+                    </div>
+                  )}
                   {quickError && <p className="text-xs text-red-600 mb-2">{quickError}</p>}
                   <div className="flex gap-2">
                     <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-1.5 text-sm hover:bg-gray-50">{t.services_cancel}</button>
@@ -460,16 +442,9 @@ export default function Services() {
                       {svc.name}
                       {effAddon(svc)
                         ? <span className="text-[10px] font-semibold uppercase tracking-wide text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded">{t.sv_addonBadge}</span>
-                        : <>
-                            {addonCountFor(svc.id) > 0 && (
-                              <span className="text-[10px] font-medium text-pink-700 bg-pink-50 px-1.5 py-0.5 rounded">
-                                {addonCountFor(svc.id)} {addonCountFor(svc.id) === 1 ? t.sv_addonCount : t.sv_addonCountPl}
-                              </span>
-                            )}
-                            {svc.exclusive_group && (
-                              <span className="text-[10px] font-medium text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">{svc.exclusive_group}</span>
-                            )}
-                          </>}
+                        : svc.exclusive_group && (
+                            <span className="text-[10px] font-medium text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">{svc.exclusive_group}</span>
+                          )}
                     </p>
                     {!(svc.price > 0) && quickPricesOf(svc).length > 0 && (
                       <p className="text-[11px] text-gray-400">{t.qp_label}: {quickPricesOf(svc).map(p => fmt(p)).join(' · ')}</p>
@@ -530,6 +505,116 @@ export default function Services() {
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+// ── Category editor: attributes + which add-on categories this main offers ──
+function CategoryEditor({ cat, allCats, services, offers, exclusions, onClose, onSaved, t }) {
+  const [name, setName] = useState(cat.name)
+  const [isAddon, setIsAddon] = useState(cat.is_addon)
+  const [hidden, setHidden] = useState(cat.hidden_online)
+  const [order, setOrder] = useState(String(cat.sort_order ?? 0))
+  const [offered, setOffered] = useState(new Set(offers.filter(o => o.main_category_id === cat.id).map(o => o.addon_category_id)))
+  const [excluded, setExcluded] = useState(new Set(exclusions.filter(e => e.main_category_id === cat.id).map(e => e.addon_service_id)))
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  const addonCats = allCats.filter(c => c.is_addon && c.id !== cat.id).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name))
+  const idByName = new Map(allCats.map(c => [c.name, c.id]))
+  const offeredServices = services.filter(s => { const id = idByName.get(s.category); return id && offered.has(id) })
+
+  const toggle = (setter) => (id) => setter(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
+
+  async function save() {
+    setBusy(true); setErr('')
+    try {
+      const nm = name.trim() || cat.name
+      if (nm !== cat.name) await db.renameCategory(cat.name, nm)
+      await db.saveCategory(cat.id, { name: nm, is_addon: isAddon, hidden_online: hidden, sort_order: Number(order) || 0 })
+      if (isAddon) {
+        await db.setMainCategoryAddons(cat.id, [])
+        await db.setCategoryExclusions(cat.id, [])
+      } else {
+        await db.setMainCategoryAddons(cat.id, [...offered])
+        await db.setCategoryExclusions(cat.id, [...excluded].filter(id => offeredServices.some(s => s.id === id)))
+      }
+      await onSaved()
+      onClose()
+    } catch (e) { setErr(e.message); setBusy(false) }
+  }
+
+  const FIELD = 'w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500'
+  return (
+    <div className="px-5 py-4 bg-pink-50 border-b border-gray-100 space-y-3">
+      <div className="grid grid-cols-3 gap-2">
+        <div className="col-span-2">
+          <label className="block text-xs font-medium text-gray-600 mb-1">{t.cat_name}</label>
+          <input value={name} onChange={e => setName(e.target.value)} className={FIELD} />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-gray-600 mb-1">{t.cat_order}</label>
+          <input type="number" value={order} onChange={e => setOrder(e.target.value)} className={FIELD} />
+        </div>
+      </div>
+      <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+        <input type="checkbox" checked={isAddon} onChange={e => setIsAddon(e.target.checked)} className="rounded" />
+        <span className="font-medium">{t.cat_isAddon}</span>
+      </label>
+      <p className="text-[11px] text-gray-500 -mt-2 ml-6">{t.cat_isAddonHint}</p>
+      <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+        <input type="checkbox" checked={hidden} onChange={e => setHidden(e.target.checked)} className="rounded" />
+        <span className="font-medium">{t.cat_hiddenOnline}</span>
+      </label>
+
+      {!isAddon && (
+        <div className="border-t border-pink-200 pt-3">
+          <label className="block text-xs font-semibold text-gray-700 mb-1">{t.cat_offers}</label>
+          <p className="text-[11px] text-gray-500 mb-2">{t.cat_offersHint}</p>
+          {addonCats.length === 0 ? (
+            <p className="text-[11px] text-gray-400">{t.cat_noAddonCats}</p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {addonCats.map(c => {
+                const on = offered.has(c.id)
+                return (
+                  <button key={c.id} type="button" onClick={() => toggle(setOffered)(c.id)} aria-pressed={on}
+                    className={`rounded-full px-3 py-1 text-xs border ${on ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-300 text-gray-700 hover:border-pink-300'}`}>
+                    {c.name}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {offeredServices.length > 0 && (
+            <div className="mt-3">
+              <label className="block text-xs font-semibold text-gray-700 mb-1">{t.cat_exclude}</label>
+              <p className="text-[11px] text-gray-500 mb-2">{t.cat_excludeHint}</p>
+              <div className="flex flex-col gap-1">
+                {offeredServices.map(s => {
+                  const shown = !excluded.has(s.id)
+                  return (
+                    <label key={s.id} className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                      <input type="checkbox" checked={shown} onChange={() => toggle(setExcluded)(s.id)} className="rounded" />
+                      <span className={shown ? '' : 'line-through text-gray-400'}>{s.name}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {err && <p className="text-xs text-red-600">{err}</p>}
+      <div className="flex gap-2 pt-1">
+        <button type="button" onClick={onClose} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-1.5 text-sm hover:bg-white">{t.services_cancel}</button>
+        <button type="button" onClick={save} disabled={busy}
+          className="flex-1 flex items-center justify-center gap-1.5 bg-pink-600 text-white rounded-lg py-1.5 text-sm font-medium hover:bg-pink-700 disabled:opacity-60">
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {t.cat_save}
+        </button>
+      </div>
     </div>
   )
 }

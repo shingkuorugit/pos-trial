@@ -192,6 +192,58 @@ export const db = {
     return error ? error.message : null
   },
 
+  // ── Categories & category-level add-ons (migration 036) ────────────────────
+  async getServiceCategories() {
+    const { data } = await supabase.from('service_categories').select('*').order('sort_order').order('name')
+    return data ?? []
+  },
+  async getMainCategoryAddons() {
+    const { data } = await supabase.from('main_category_addons').select('*')
+    return data ?? []
+  },
+  async getCategoryAddonExclusions() {
+    const { data } = await supabase.from('main_category_addon_exclusions').select('*')
+    return data ?? []
+  },
+  /** Create any category rows missing for the given names (defaults, appended). */
+  async ensureCategories(names) {
+    const list = [...new Set(names.filter(Boolean))]
+    if (!list.length) return
+    const rows = list.map(name => ({ name }))
+    await supabase.from('service_categories').upsert(rows, { onConflict: 'name', ignoreDuplicates: true })
+  },
+  async saveCategory(id, patch) {
+    const { error } = await supabase.from('service_categories').update(patch).eq('id', id)
+    if (error) throw new Error(error.message)
+  },
+  /** Rename a category everywhere (its services + the category row). */
+  async renameCategory(oldName, newName) {
+    const to = newName.trim()
+    if (!to || to === oldName) return
+    let { error } = await supabase.from('service_catalog').update({ category: to }).eq('category', oldName)
+    if (error) throw new Error(error.message)
+    ;({ error } = await supabase.from('service_categories').update({ name: to }).eq('name', oldName))
+    if (error) throw new Error(error.message)
+  },
+  /** Replace which add-on categories a main category offers. */
+  async setMainCategoryAddons(mainCatId, addonCatIds) {
+    await supabase.from('main_category_addons').delete().eq('main_category_id', mainCatId)
+    if (addonCatIds.length) {
+      const rows = addonCatIds.map(id => ({ main_category_id: mainCatId, addon_category_id: id }))
+      const { error } = await supabase.from('main_category_addons').insert(rows)
+      if (error) throw new Error(error.message)
+    }
+  },
+  /** Replace which add-on services a main category excludes. */
+  async setCategoryExclusions(mainCatId, serviceIds) {
+    await supabase.from('main_category_addon_exclusions').delete().eq('main_category_id', mainCatId)
+    if (serviceIds.length) {
+      const rows = serviceIds.map(id => ({ main_category_id: mainCatId, addon_service_id: id }))
+      const { error } = await supabase.from('main_category_addon_exclusions').insert(rows)
+      if (error) throw new Error(error.message)
+    }
+  },
+
   // ── Service add-on links (migration 035) ───────────────────────────────────
   /** All main→add-on links: [{ main_service_id, addon_service_id, sort_order }]. */
   async getServiceAddons() {
