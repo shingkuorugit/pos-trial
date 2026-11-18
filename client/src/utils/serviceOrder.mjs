@@ -8,6 +8,13 @@
 
 const ADDON_RE = /add[\s-]?ons?\b|extras?\b/i
 
+// A category whose services are add-ons by default (no need to tick each one).
+// Matches "Add ons", "Add-on", "Addons", "ADD ON" — the whole name, not "Extras".
+const ADDON_CATEGORY_RE = /^\s*add[\s_-]?ons?\s*$/i
+export function isAddonCategory(category) {
+  return ADDON_CATEGORY_RE.test(String(category ?? ''))
+}
+
 export function parseCategoryOrder(raw) {
   try {
     const arr = typeof raw === 'string' ? JSON.parse(raw) : raw

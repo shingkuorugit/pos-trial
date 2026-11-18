@@ -2,8 +2,10 @@ import { useState, useEffect, useRef } from 'react'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import { fmt } from '../../utils/calculations.js'
-import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2 } from 'lucide-react'
+import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2, Loader2 } from 'lucide-react'
 import { quickPricesOf } from '../../utils/fairDay.js'
+import { isAddonCategory } from '../../utils/serviceOrder.mjs'
+import { fill } from '../../utils/adminTranslations.js'
 import * as XLSX from 'xlsx'
 import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 
@@ -27,6 +29,9 @@ export default function Services() {
   const [quickError, setQuickError] = useState('')
   const [addons, setAddons] = useState([])       // all main→add-on links
   const [addonSel, setAddonSel] = useState(new Set()) // selected add-on ids while editing a main
+  const [drafts, setDrafts] = useState({})       // serviceId → pending edit, saved all at once
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const fileInputRef = useRef(null)
 
   useEffect(() => {
@@ -45,53 +50,103 @@ export default function Services() {
 
   function startAdd() { setEditing(null); setForm(EMPTY); setShowForm(true) }
   function startEdit(svc) {
+    const d = drafts[svc.id]
     setEditing(svc.id)
-    setForm({ name: svc.name, category: svc.category, price: String(svc.price), is_active: svc.is_active,
-      is_addon: svc.is_addon ?? false, exclusive_group: svc.exclusive_group ?? '' })
-    setQuickText(quickPricesOf(svc).join(', '))
-    setAddonSel(new Set(addons.filter(a => a.main_service_id === svc.id).map(a => a.addon_service_id)))
+    setForm({
+      name: d?.name ?? svc.name, category: d?.category ?? svc.category,
+      price: String(d ? d.price : svc.price), is_active: d ? d.is_active : svc.is_active,
+      is_addon: d ? d.is_addon : (svc.is_addon ?? false),
+      exclusive_group: (d ? d.exclusive_group : svc.exclusive_group) ?? '',
+    })
+    setQuickText((d ? d.quick : quickPricesOf(svc)).join(', '))
+    setAddonSel(new Set(d?.addonIds ?? addons.filter(a => a.main_service_id === svc.id).map(a => a.addon_service_id)))
     setQuickError('')
     setShowForm(false) // edit is inline, not the top form
   }
   function cancel() { setShowForm(false); setEditing(null); setForm(EMPTY) }
 
-  async function handleSave(e) {
+  // A full snapshot of a service's current (draft-or-saved) editable state.
+  function snapshotFor(id) {
+    if (drafts[id]) return drafts[id]
+    const svc = services.find(s => s.id === id)
+    return {
+      name: svc.name, category: svc.category, price: Number(svc.price) || 0,
+      is_active: svc.is_active, is_addon: !!svc.is_addon || isAddonCategory(svc.category),
+      exclusive_group: svc.exclusive_group ?? null, quick: quickPricesOf(svc),
+      addonIds: addons.filter(a => a.main_service_id === id).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)).map(a => a.addon_service_id),
+    }
+  }
+
+  // Edit form → stash into drafts (saved later with "Save all changes").
+  function applyEdit(e) {
     e.preventDefault()
-    const isAddon = !!form.is_addon
-    const payload = {
-      name: form.name, category: form.category, price: parseFloat(form.price), is_active: form.is_active,
-      is_addon: isAddon,
-      // An add-on is never a main, so it carries no conflict group.
+    const isAddon = form.is_addon || isAddonCategory(form.category)
+    const price = parseFloat(form.price) || 0
+    setDrafts(d => ({
+      ...d,
+      [editing]: {
+        name: form.name.trim(), category: form.category.trim(), price,
+        is_active: form.is_active, is_addon: isAddon,
+        exclusive_group: isAddon ? null : (form.exclusive_group.trim() || null),
+        quick: price > 0 ? [] : parseQuick(quickText),
+        addonIds: isAddon ? [] : addonServices.filter(a => addonSel.has(a.id)).map(a => a.id),
+      },
+    }))
+    cancel()
+  }
+
+  // Adding a brand-new service writes immediately (not batched).
+  async function handleAddNew(e) {
+    e.preventDefault()
+    const isAddon = form.is_addon || isAddonCategory(form.category)
+    await db.addService({
+      name: form.name.trim(), category: form.category.trim(), price: parseFloat(form.price) || 0,
+      is_active: form.is_active, is_addon: isAddon,
       exclusive_group: isAddon ? null : (form.exclusive_group.trim() || null),
-    }
-    if (editing) {
-      await db.updateService(editing, payload)
-      const svc = services.find(x => x.id === editing)
-      const next = payload.price > 0 ? [] : parseQuick(quickText)
-      if (next.join(',') !== quickPricesOf(svc).join(',')) {
-        const err = await db.setQuickPrices(editing, next)
-        if (err) { setQuickError(t.qp_saveError); await refresh(); return }
-      }
-      // Save which add-ons this main offers (only mains have add-ons).
-      if (!isAddon) {
-        const ordered = addonServices.filter(a => addonSel.has(a.id)).map(a => a.id)
-        try { await db.setServiceAddons(editing, ordered) } catch { /* surfaced on refresh */ }
-      }
-    } else {
-      await db.addService(payload)
-    }
+    })
     cancel()
     await refresh()
   }
 
-  async function toggleActive(svc) {
-    await db.updateService(svc.id, { is_active: !svc.is_active })
-    await refresh()
+  function toggleActive(svc) {
+    const snap = snapshotFor(svc.id)
+    setDrafts(d => ({ ...d, [svc.id]: { ...snap, is_active: !snap.is_active } }))
   }
+
+  async function saveAll() {
+    setSaving(true); setSaveError('')
+    try {
+      for (const [id, d] of Object.entries(drafts)) {
+        await db.updateService(id, {
+          name: d.name, category: d.category, price: d.price,
+          is_active: d.is_active, is_addon: d.is_addon, exclusive_group: d.exclusive_group,
+        })
+        const svc = services.find(s => s.id === id)
+        if ((d.quick ?? []).join(',') !== quickPricesOf(svc).join(',')) {
+          const err = await db.setQuickPrices(id, d.quick ?? [])
+          if (err) { setSaveError(t.qp_saveError); setSaving(false); await refresh(); return }
+        }
+        if (!d.is_addon) {
+          const current = addons.filter(a => a.main_service_id === id)
+            .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)).map(a => a.addon_service_id)
+          if ((d.addonIds ?? []).join(',') !== current.join(',')) {
+            try { await db.setServiceAddons(id, d.addonIds ?? []) } catch (err) { setSaveError(err.message) }
+          }
+        }
+      }
+      setDrafts({})
+      await refresh()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function discardAll() { setDrafts({}); cancel() }
 
   async function handleDelete(id) {
     await db.deleteService(id)
     setConfirmDelete(null)
+    setDrafts(d => { const n = { ...d }; delete n[id]; return n })
     await refresh()
   }
 
@@ -169,13 +224,32 @@ export default function Services() {
     }
   }
 
-  const categories = [...new Set(services.map(s => s.category))].sort()
-  const addonServices = services.filter(s => s.is_addon).sort((a, b) => a.name.localeCompare(b.name))
-  const groups = [...new Set(services.map(s => s.exclusive_group).filter(Boolean))].sort()
-  const addonCountFor = id => addons.filter(a => a.main_service_id === id).length
+  // A service is an add-on if flagged, or if it sits in the "Add ons" category.
+  const effAddon = s => !!s.is_addon || isAddonCategory(s.category)
+  const formIsAddon = form.is_addon || isAddonCategory(form.category)
+  // Each service merged with its pending draft, so the list shows unsaved edits.
+  const draftView = svc => {
+    const d = drafts[svc.id]
+    return d ? { ...svc, name: d.name, category: d.category, price: d.price, is_active: d.is_active, is_addon: d.is_addon, exclusive_group: d.exclusive_group, quick_prices: d.quick } : svc
+  }
+  const servicesView = services.map(draftView)
+  const categories = [...new Set(servicesView.map(s => s.category))].sort()
+  const addonServices = servicesView.filter(effAddon).sort((a, b) => a.name.localeCompare(b.name))
+  const groups = [...new Set(servicesView.map(s => s.exclusive_group).filter(Boolean))].sort()
+  const addonCountFor = id => (drafts[id]?.addonIds ? drafts[id].addonIds.length : addons.filter(a => a.main_service_id === id).length)
+  const editCategoryIsAddon = isAddonCategory(form.category)
+  const dirtyCount = Object.keys(drafts).length
   function toggleAddonSel(id) {
     setAddonSel(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
   }
+
+  // Warn before leaving with unsaved edits.
+  useEffect(() => {
+    if (!dirtyCount) return
+    const warn = e => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirtyCount])
 
   if (loading) {
     return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
@@ -227,7 +301,7 @@ export default function Services() {
       )}
 
       {showForm && (
-        <form onSubmit={handleSave} className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
+        <form onSubmit={handleAddNew} className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
           <h2 className="font-semibold text-gray-800 mb-4">{editing ? t.services_editService : t.services_newService}</h2>
           <div className="grid grid-cols-2 gap-3 mb-4">
             <div className="col-span-2">
@@ -285,9 +359,9 @@ export default function Services() {
             <div className="px-5 py-2 bg-gray-50 border-b border-gray-100">
               <h2 className="font-semibold text-gray-700 text-sm">{cat}</h2>
             </div>
-            {services.filter(s => s.category === cat).map(svc => (
+            {servicesView.filter(s => s.category === cat).map(svc => (
               editing === svc.id ? (
-                <form key={svc.id} onSubmit={handleSave} className="px-5 py-3 border-b border-gray-100 last:border-0 bg-pink-50">
+                <form key={svc.id} onSubmit={applyEdit} className="px-5 py-3 border-b border-gray-100 last:border-0 bg-pink-50">
                   <div className="grid grid-cols-2 gap-2 mb-2">
                     <div className="col-span-2">
                       <input
@@ -326,13 +400,16 @@ export default function Services() {
                     )}
                   </div>
                   <div className="border-t border-gray-200 pt-3 mb-2 space-y-3">
-                    <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
-                      <input type="checkbox" checked={form.is_addon} onChange={e => setForm(f => ({ ...f, is_addon: e.target.checked }))} className="rounded" />
+                    <label className={`flex items-center gap-2 text-sm text-gray-700 ${editCategoryIsAddon ? 'cursor-default' : 'cursor-pointer'}`}>
+                      <input type="checkbox" checked={formIsAddon} disabled={editCategoryIsAddon}
+                        onChange={e => setForm(f => ({ ...f, is_addon: e.target.checked }))} className="rounded" />
                       <span className="font-medium">{t.sv_isAddon}</span>
                     </label>
-                    <p className="text-[11px] text-gray-400 -mt-2 ml-6">{t.sv_isAddonHint}</p>
+                    <p className="text-[11px] text-gray-400 -mt-2 ml-6">
+                      {editCategoryIsAddon ? fill(t.sv_isAddonAuto, { category: form.category.trim() }) : t.sv_isAddonHint}
+                    </p>
 
-                    {!form.is_addon && (
+                    {!formIsAddon && (
                       <>
                         <div>
                           <label className="block text-xs font-medium text-gray-600 mb-1">{t.sv_group}</label>
@@ -369,7 +446,7 @@ export default function Services() {
                   {quickError && <p className="text-xs text-red-600 mb-2">{quickError}</p>}
                   <div className="flex gap-2">
                     <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-1.5 text-sm hover:bg-gray-50">{t.services_cancel}</button>
-                    <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-1.5 text-sm font-medium hover:bg-pink-700">{t.services_save}</button>
+                    <button type="submit" className="flex-1 bg-pink-600 text-white rounded-lg py-1.5 text-sm font-medium hover:bg-pink-700">{t.sv_apply}</button>
                   </div>
                 </form>
               ) : (
@@ -379,8 +456,9 @@ export default function Services() {
                 >
                   <div>
                     <p className="font-medium text-gray-900 text-sm flex items-center gap-1.5 flex-wrap">
+                      {drafts[svc.id] && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title={t.sv_edited} />}
                       {svc.name}
-                      {svc.is_addon
+                      {effAddon(svc)
                         ? <span className="text-[10px] font-semibold uppercase tracking-wide text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded">{t.sv_addonBadge}</span>
                         : <>
                             {addonCountFor(svc.id) > 0 && (
@@ -426,6 +504,32 @@ export default function Services() {
           </div>
         ))}
       </div>
+
+      {dirtyCount > 0 && (
+        <>
+          <div className="h-20" />
+          <div className="fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-gray-200 shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
+            <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-gray-900">
+                  {dirtyCount} {dirtyCount === 1 ? t.sv_unsaved1 : t.sv_unsaved}
+                </p>
+                {saveError && <p className="text-xs text-red-600">{saveError}</p>}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button onClick={discardAll} disabled={saving}
+                  className="border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-50">
+                  {t.sv_discard}
+                </button>
+                <button onClick={saveAll} disabled={saving}
+                  className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-pink-700 disabled:opacity-60">
+                  {saving && <Loader2 size={15} className="animate-spin" />} {t.sv_saveAll}
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   )
 }
