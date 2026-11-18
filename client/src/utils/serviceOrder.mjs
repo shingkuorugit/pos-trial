@@ -15,6 +15,17 @@ export function isAddonCategory(category) {
   return ADDON_CATEGORY_RE.test(String(category ?? ''))
 }
 
+// A looser signal than isAddonCategory: the name merely contains "add" (e.g.
+// "Nail Art Add-Ons", "Add-On Services", "Addon Menu") — not confident enough
+// to apply automatically (could be a false positive like "Additional"), but
+// worth asking the owner to confirm. Used by the Fresha appointment import
+// wizard to flag categories isAddonCategory's exact match would miss.
+const LOOSE_ADD_RE = /add/i
+export function looksLikeAddonCategory(category) {
+  const name = String(category ?? '')
+  return LOOSE_ADD_RE.test(name) && !isAddonCategory(name)
+}
+
 export function parseCategoryOrder(raw) {
   try {
     const arr = typeof raw === 'string' ? JSON.parse(raw) : raw

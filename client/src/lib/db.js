@@ -2,6 +2,7 @@ import { supabase } from './supabase.js'
 import { torontoToday } from '../utils/calculations.js'
 import { addDays, salonToUtc } from '../utils/schedule.mjs'
 import { isAddonCategory } from '../utils/serviceOrder.mjs'
+import { resizeImageForUpload } from '../utils/imageResize.mjs'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
 // Supabase returns snake_case. Pages use camelCase for nested objects.
@@ -187,6 +188,29 @@ export const db = {
     await supabase.from('service_catalog').update(data).eq('id', id)
   },
 
+  /**
+   * Resize + upload a photo for one service (migration 037) and point
+   * service_catalog.image_url at it. Owner only — enforced by storage RLS.
+   * A fresh timestamped path each time, so an old cached copy of the public
+   * URL never shows a stale photo after a replace.
+   */
+  async uploadServiceImage(serviceId, file) {
+    const blob = await resizeImageForUpload(file)
+    const path = `${serviceId}/${Date.now()}.jpg`
+    const { error: upErr } = await supabase.storage.from('service-images')
+      .upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' })
+    if (upErr) throw new Error(upErr.message)
+    const { data: pub } = supabase.storage.from('service-images').getPublicUrl(path)
+    const { error } = await supabase.from('service_catalog').update({ image_url: pub.publicUrl }).eq('id', serviceId)
+    if (error) throw new Error(error.message)
+    return pub.publicUrl
+  },
+
+  async removeServiceImage(serviceId) {
+    const { error } = await supabase.from('service_catalog').update({ image_url: null }).eq('id', serviceId)
+    if (error) throw new Error(error.message)
+  },
+
   /** Like updateService, but returns the error message (or null) instead of swallowing it. */
   async updateServiceStrict(id, data) {
     const { error } = await supabase.from('service_catalog').update(data).eq('id', id)
@@ -222,6 +246,22 @@ export const db = {
   async saveCategory(id, patch) {
     const { error } = await supabase.from('service_categories').update(patch).eq('id', id)
     if (error) throw new Error(error.message)
+  },
+  /**
+   * Create category rows for `names` if missing (seeded is_addon from the name,
+   * see ensureCategories), then force is_addon for any name in `overrides` —
+   * used by the appointment import wizard once the owner has confirmed which
+   * loosely "add-on-looking" categories (e.g. "Nail Art Add-Ons") really are.
+   */
+  async setCategoryAddonFlags(names, overrides = {}) {
+    await db.ensureCategories(names)
+    const entries = Object.entries(overrides)
+    if (!entries.length) return
+    const cats = await db.getServiceCategories()
+    for (const [name, isAddon] of entries) {
+      const cat = cats.find(c => c.name === name)
+      if (cat && cat.is_addon !== isAddon) await db.saveCategory(cat.id, { is_addon: isAddon })
+    }
   },
   /** Rename a category everywhere (its services + the category row). */
   async renameCategory(oldName, newName) {

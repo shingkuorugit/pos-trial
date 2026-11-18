@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, Clock, Sparkles, Users, ArrowDownUp, AlertTriangle } from 'lucide-react'
+import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, Clock, Sparkles, Users, ArrowDownUp, AlertTriangle, Image as ImageIcon, Trash2 } from 'lucide-react'
 import { fmt, formatPhone } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
 import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession, loadFavouriteTechs } from './bookingApi.js'
@@ -32,7 +32,9 @@ export default function BookingPage() {
   const [guests, setGuests] = useState([newGuest()])
   const [activeGuest, setActiveGuest] = useState(0)
   const [category, setCategory] = useState(null)
-  const [addonFor, setAddonFor] = useState(null) // main id whose add-on screen is open (for the active guest)
+  // The service preview window: picture, description and add-ons for one main,
+  // for the active guest. Nothing is added to the cart until "Continue".
+  const [preview, setPreview] = useState(null) // { mainId, draftAddonIds, isNew } | null
   const [slot, setSlot] = useState(null)
   const [slotRefresh, setSlotRefresh] = useState(0)
   const [timeError, setTimeError] = useState('')
@@ -139,17 +141,36 @@ export default function BookingPage() {
     return clash ? serviceMap.get(clash.mainId) : null
   }
 
-  // Tap a main in the menu: open its add-ons if already chosen, else add it (and open add-ons if it has any).
-  function pickMain(main) {
-    setSlot(null)
+  // Tap a main anywhere (menu, or already in the cart) → open its preview
+  // window. Nothing is added/changed until the window's Continue is pressed.
+  function openPreview(main) {
     const g = guests[activeGuest]
-    if (g.items.some(it => it.mainId === main.id)) {
-      if (main.addonIds?.length) setAddonFor(main.id)
-      return
-    }
-    if (blockedGroup(g, main)) return
-    updateActive(gg => ({ ...gg, items: [...gg.items, { mainId: main.id, addonIds: [] }] }))
-    if (main.addonIds?.length) setAddonFor(main.id)
+    const existing = g.items.find(it => it.mainId === main.id)
+    if (!existing && blockedGroup(g, main)) return
+    setPreview({ mainId: main.id, draftAddonIds: existing ? [...existing.addonIds] : [], isNew: !existing })
+  }
+
+  function closePreview() { setPreview(null) }
+
+  function togglePreviewAddon(addonId) {
+    setPreview(p => p && {
+      ...p,
+      draftAddonIds: p.draftAddonIds.includes(addonId) ? p.draftAddonIds.filter(x => x !== addonId) : [...p.draftAddonIds, addonId],
+    })
+  }
+
+  // Commit the preview window's picks into the active guest's cart.
+  function confirmPreview() {
+    if (!preview) return
+    setSlot(null)
+    updateActive(g => {
+      const exists = g.items.some(it => it.mainId === preview.mainId)
+      const items = exists
+        ? g.items.map(it => (it.mainId === preview.mainId ? { ...it, addonIds: preview.draftAddonIds } : it))
+        : [...g.items, { mainId: preview.mainId, addonIds: preview.draftAddonIds }]
+      return { ...g, items }
+    })
+    setPreview(null)
   }
 
   function removeItem(mainId) {
@@ -158,29 +179,20 @@ export default function BookingPage() {
       const techs = { ...g.techs }; delete techs[mainId]
       return { ...g, items: g.items.filter(it => it.mainId !== mainId), techs }
     })
-    if (addonFor === mainId) setAddonFor(null)
-  }
-
-  function toggleAddon(mainId, addonId) {
-    setSlot(null)
-    updateActive(g => ({
-      ...g,
-      items: g.items.map(it => it.mainId !== mainId ? it
-        : { ...it, addonIds: it.addonIds.includes(addonId) ? it.addonIds.filter(x => x !== addonId) : [...it.addonIds, addonId] }),
-    }))
+    if (preview?.mainId === mainId) setPreview(null)
   }
 
   function addGuest() {
     setGuests(gs => [...gs, newGuest()])
     setActiveGuest(guests.length)
-    setAddonFor(null)
+    setPreview(null)
     setSlot(null)
   }
 
   function removeGuest(i) {
     setGuests(gs => gs.filter((_, idx) => idx !== i))
     setActiveGuest(0)
-    setAddonFor(null)
+    setPreview(null)
     setSlot(null)
   }
 
@@ -227,7 +239,7 @@ export default function BookingPage() {
   }
 
   function startOver() {
-    setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0); setAddonFor(null)
+    setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0); setPreview(null)
     setCustomer(c => ({ ...c, notes: '' }))
     setStep('services')
     loadConfig()
@@ -266,13 +278,7 @@ export default function BookingPage() {
   // ── Footer per step ──
   let footer = null
   if (step === 'services') {
-    footer = addonFor ? (
-      <FooterBar
-        left={<span className="text-sm text-gray-500">Optional add-ons</span>}
-        onClick={() => setAddonFor(null)}
-        label="Done"
-      />
-    ) : (
+    footer = (
       <FooterBar
         left={serviceCount ? <><span className="font-bold text-gray-900">{totalText(total, priceVaries)}</span><span className="text-xs text-gray-500 block">{serviceCount} service{serviceCount === 1 ? '' : 's'}{guests.length > 1 ? ` · ${guests.length} people` : ''}</span></> : <span className="text-sm text-gray-500">Choose a service</span>}
         disabled={!allGuestsHaveServices}
@@ -304,7 +310,7 @@ export default function BookingPage() {
             <div className="flex gap-2 overflow-x-auto pb-3 -mx-4 px-4">
               {guests.map((g, i) => (
                 <div key={i} className={`flex items-center shrink-0 rounded-full border text-sm font-medium ${i === activeGuest ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-200 text-gray-700'}`}>
-                  <button type="button" onClick={() => { setActiveGuest(i); setAddonFor(null) }} className="pl-3 pr-2 py-1.5">
+                  <button type="button" onClick={() => { setActiveGuest(i); setPreview(null) }} className="pl-3 pr-2 py-1.5">
                     {i === 0 ? 'Me' : `Guest ${i + 1}`}
                     {g.items.length > 0 && <span className="opacity-70"> · {guestServiceIds(g).length}</span>}
                   </button>
@@ -325,48 +331,6 @@ export default function BookingPage() {
 
           {(() => {
             const g = guests[activeGuest]
-            const addonMain = addonFor ? serviceMap.get(addonFor) : null
-
-            // ── Add-on screen: choosing add-ons for the main just picked ──
-            if (addonMain) {
-              const item = g.items.find(it => it.mainId === addonMain.id)
-              const addonList = (addonMain.addonIds ?? []).map(id => serviceMap.get(id)).filter(Boolean)
-              return (
-                <div>
-                  <div className="bg-white rounded-2xl border border-gray-200 p-4 mb-4">
-                    <p className="text-xs font-semibold text-pink-600 uppercase tracking-wide">Add-ons for</p>
-                    <p className="font-semibold text-gray-900">{addonMain.name}</p>
-                    <p className="text-xs text-gray-500">Optional — done by the same professional.</p>
-                  </div>
-                  <div className="bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100 overflow-hidden">
-                    {addonList.map(a => {
-                      const on = item?.addonIds.includes(a.id)
-                      return (
-                        <button key={a.id} type="button" onClick={() => toggleAddon(addonMain.id, a.id)} aria-pressed={on}
-                          className={`w-full text-left px-3.5 py-2.5 flex items-center gap-3 transition-colors ${on ? 'bg-pink-50' : 'hover:bg-gray-50'}`}>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-[15px] font-medium text-gray-900 leading-snug">{a.name}</p>
-                            <p className="text-[13px] text-gray-500 leading-snug">
-                              {formatDuration(a.duration)} · <span className="font-medium text-gray-800">{priceText(a.price)}</span>
-                            </p>
-                            {a.description && <p className={`text-[12px] text-gray-500 leading-snug mt-0.5 whitespace-pre-line ${on ? '' : 'line-clamp-2'}`}>{a.description}</p>}
-                          </div>
-                          <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-pink-600 text-white' : 'border border-gray-300 text-gray-500'}`}>
-                            {on ? <Check size={15} /> : <Plus size={15} />}
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <button type="button" onClick={() => setAddonFor(null)}
-                    className="mt-4 w-full bg-gray-900 text-white rounded-xl py-3 text-sm font-semibold hover:bg-black">
-                    Done{item?.addonIds.length ? ` · ${item.addonIds.length} add-on${item.addonIds.length === 1 ? '' : 's'}` : ''}
-                  </button>
-                </div>
-              )
-            }
-
-            // ── Main menu: current picks, category tabs, mains with conflict greying ──
             return (
               <div>
                 {g.items.length > 0 && (
@@ -376,17 +340,12 @@ export default function BookingPage() {
                       if (!m) return null
                       return (
                         <div key={it.mainId} className="flex items-start gap-2">
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium text-gray-900">{m.name}</p>
+                          <button type="button" onClick={() => openPreview(m)} className="flex-1 min-w-0 text-left">
+                            <p className="text-sm font-medium text-gray-900 hover:underline">{m.name}</p>
                             {it.addonIds.length > 0 && (
                               <p className="text-xs text-gray-500">+ {it.addonIds.map(id => serviceMap.get(id)?.name).filter(Boolean).join(', ')}</p>
                             )}
-                          </div>
-                          {m.addonIds?.length > 0 && (
-                            <button type="button" onClick={() => setAddonFor(m.id)} className="text-xs font-medium text-pink-600 hover:underline shrink-0 py-0.5">
-                              {it.addonIds.length ? 'Edit add-ons' : 'Add-ons'}
-                            </button>
-                          )}
+                          </button>
                           <button type="button" onClick={() => removeItem(m.id)} className="text-gray-400 hover:text-red-500 shrink-0" aria-label="Remove">
                             <X size={16} />
                           </button>
@@ -410,8 +369,11 @@ export default function BookingPage() {
                     const on = g.items.some(it => it.mainId === s.id)
                     const blockedBy = !on ? blockedGroup(g, s) : null
                     return (
-                      <button key={s.id} type="button" disabled={!!blockedBy} onClick={() => pickMain(s)} aria-pressed={on}
+                      <button key={s.id} type="button" disabled={!!blockedBy} onClick={() => openPreview(s)} aria-pressed={on}
                         className={`w-full text-left px-3.5 py-2.5 flex items-center gap-3 transition-colors ${on ? 'bg-pink-50' : blockedBy ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-50'}`}>
+                        {s.imageUrl && (
+                          <img src={s.imageUrl} alt="" className="w-12 h-12 rounded-lg object-cover shrink-0 border border-gray-100" />
+                        )}
                         <div className="flex-1 min-w-0">
                           <p className="text-[15px] font-medium text-gray-900 leading-snug">{s.name}</p>
                           <p className="text-[13px] text-gray-500 leading-snug">
@@ -433,6 +395,20 @@ export default function BookingPage() {
             )
           })()}
         </div>
+      )}
+
+      {/* ── Service preview window: picture, description, add-ons — nothing is
+           added to the cart until "Continue". ── */}
+      {preview && (
+        <ServicePreviewModal
+          main={serviceMap.get(preview.mainId)}
+          preview={preview}
+          serviceMap={serviceMap}
+          onToggleAddon={togglePreviewAddon}
+          onCancel={closePreview}
+          onConfirm={confirmPreview}
+          onRemove={() => removeItem(preview.mainId)}
+        />
       )}
 
       {/* ── 2. Professionals ── */}
@@ -719,6 +695,99 @@ function TechChoice({ active, onClick, name, sub, color, icon }) {
       <span className="block text-sm font-semibold text-gray-900 truncate">{name}</span>
       {sub && <span className="block text-[11px] text-gray-500 leading-tight line-clamp-2">{sub}</span>}
     </button>
+  )
+}
+
+/**
+ * Picture, description and add-ons for one main. Nothing is added to (or
+ * changed in) the cart until Continue — Cancel/backdrop/X discards any
+ * add-on changes made here.
+ */
+function ServicePreviewModal({ main, preview, serviceMap, onToggleAddon, onCancel, onConfirm, onRemove }) {
+  if (!main) return null
+  const addonList = (main.addonIds ?? []).map(id => serviceMap.get(id)).filter(Boolean)
+  const n = preview.draftAddonIds.length
+  return (
+    <div className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center" onClick={onCancel}>
+      <div className="bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-2xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="sticky top-0 bg-white border-b border-gray-100 px-4 py-3 flex items-center justify-between">
+          <p className="font-semibold text-gray-900 truncate pr-2">{main.name}</p>
+          <button type="button" onClick={onCancel} className="text-gray-400 hover:text-gray-700 shrink-0" aria-label="Close"><X size={18} /></button>
+        </div>
+
+        <div className="p-4 flex flex-col gap-4">
+          {main.imageUrl && (
+            <img src={main.imageUrl} alt="" className="w-full aspect-video object-cover rounded-xl border border-gray-100" />
+          )}
+          <div>
+            <p className="text-sm text-gray-700">
+              {formatDuration(main.duration)} · <span className="font-semibold text-gray-900">{priceText(main.price)}</span>
+            </p>
+            {main.description && <p className="text-sm text-gray-600 mt-1 whitespace-pre-line">{main.description}</p>}
+          </div>
+
+          {addonList.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Add-ons (optional)</p>
+              <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden">
+                {addonList.map(a => {
+                  const on = preview.draftAddonIds.includes(a.id)
+                  return (
+                    <div key={a.id} className={`flex items-center gap-2 px-3 py-2.5 ${on ? 'bg-pink-50' : ''}`}>
+                      <button type="button" onClick={() => onToggleAddon(a.id)} aria-pressed={on}
+                        className="flex-1 min-w-0 flex items-center gap-3 text-left">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-gray-900 leading-snug">{a.name}</p>
+                          <p className="text-xs text-gray-500 leading-snug">
+                            {formatDuration(a.duration)} · <span className="font-medium text-gray-700">{priceText(a.price)}</span>
+                          </p>
+                          {a.description && <p className="text-[11px] text-gray-400 leading-snug mt-0.5 line-clamp-2 whitespace-pre-line">{a.description}</p>}
+                        </div>
+                        <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-pink-600 text-white' : 'border border-gray-300 text-gray-500'}`}>
+                          {on ? <Check size={13} /> : <Plus size={13} />}
+                        </span>
+                      </button>
+                      {a.imageUrl && <AddonPhotoPeek url={a.imageUrl} />}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="sticky bottom-0 bg-white border-t border-gray-100 p-4 flex flex-col gap-2">
+          <button type="button" onClick={onConfirm}
+            className="w-full bg-pink-600 text-white rounded-xl py-3 text-sm font-semibold hover:bg-pink-700">
+            Continue{n > 0 ? ` · ${n} add-on${n === 1 ? '' : 's'}` : ''}
+          </button>
+          {!preview.isNew && (
+            <button type="button" onClick={onRemove} className="text-xs text-red-500 hover:underline self-center flex items-center gap-1">
+              <Trash2 size={12} /> Remove this service
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Small photo-on-demand for an add-on row: click or hover to peek at its picture. */
+function AddonPhotoPeek({ url }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <span className="relative inline-flex shrink-0">
+      <button type="button" onClick={e => { e.stopPropagation(); setOpen(o => !o) }}
+        onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}
+        className="text-gray-400 hover:text-pink-600 p-1" aria-label="View photo">
+        <ImageIcon size={15} />
+      </button>
+      {open && (
+        <span className="absolute z-20 bottom-full right-0 mb-1 shadow-lg rounded-lg overflow-hidden border border-gray-200 bg-white">
+          <img src={url} alt="" className="w-28 h-28 object-cover" />
+        </span>
+      )}
+    </span>
   )
 }
 

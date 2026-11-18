@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import { fmt } from '../../utils/calculations.js'
-import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2, Loader2, Settings2, EyeOff, Check } from 'lucide-react'
+import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2, Loader2, Settings2, EyeOff, Check, Image as ImageIcon } from 'lucide-react'
 import { quickPricesOf } from '../../utils/fairDay.js'
 import { isAddonCategory } from '../../utils/serviceOrder.mjs'
 import { fill } from '../../utils/adminTranslations.js'
@@ -413,6 +413,7 @@ export default function Services() {
                       </div>
                     )}
                   </div>
+                  <ServicePhotoEditor svc={svc} t={t} onChanged={refresh} />
                   {formIsAddon ? (
                     <p className="border-t border-gray-200 pt-3 mb-2 text-[11px] text-gray-500">{fill(t.sv_isAddonAuto, { category: form.category.trim() })}</p>
                   ) : (
@@ -614,6 +615,61 @@ function CategoryEditor({ cat, allCats, services, offers, exclusions, onClose, o
           className="flex-1 flex items-center justify-center gap-1.5 bg-pink-600 text-white rounded-lg py-1.5 text-sm font-medium hover:bg-pink-700 disabled:opacity-60">
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {t.cat_save}
         </button>
+      </div>
+    </div>
+  )
+}
+
+// ── Service photo: any service (main or add-on). Uploads/removes immediately
+// — not part of the batched "Save all changes" draft, since a file upload is
+// its own network action, not a plain field edit.
+function ServicePhotoEditor({ svc, t, onChanged }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const inputRef = useRef(null)
+
+  async function pick(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy(true); setErr('')
+    try {
+      await db.uploadServiceImage(svc.id, file)
+      await onChanged()
+    } catch (ex) { setErr(ex.message) }
+    setBusy(false)
+  }
+
+  async function remove() {
+    setBusy(true); setErr('')
+    try {
+      await db.removeServiceImage(svc.id)
+      await onChanged()
+    } catch (ex) { setErr(ex.message) }
+    setBusy(false)
+  }
+
+  return (
+    <div className="border-t border-gray-200 pt-3 mb-2">
+      <label className="block text-xs font-medium text-gray-600 mb-1">{t.sv_photo}</label>
+      <div className="flex items-center gap-3">
+        {svc.image_url
+          ? <img src={svc.image_url} alt="" className="w-16 h-16 rounded-lg object-cover border border-gray-200" />
+          : <div className="w-16 h-16 rounded-lg bg-gray-100 border border-dashed border-gray-300 flex items-center justify-center text-gray-300"><ImageIcon size={20} /></div>}
+        <div className="flex flex-col gap-1 min-w-0">
+          <div className="flex gap-2">
+            <button type="button" onClick={() => inputRef.current?.click()} disabled={busy}
+              className="flex items-center gap-1.5 text-xs border border-gray-300 rounded-lg px-2.5 py-1.5 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+              {busy ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} {svc.image_url ? t.sv_photoChange : t.sv_photoAdd}
+            </button>
+            {svc.image_url && (
+              <button type="button" onClick={remove} disabled={busy} className="text-xs text-red-500 hover:underline disabled:opacity-50">{t.sv_photoRemove}</button>
+            )}
+          </div>
+          <p className="text-[11px] text-gray-400">{t.sv_photoHint}</p>
+          {err && <p className="text-[11px] text-red-600">{err}</p>}
+        </div>
+        <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={pick} className="hidden" />
       </div>
     </div>
   )

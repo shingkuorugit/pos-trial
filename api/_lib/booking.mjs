@@ -539,6 +539,7 @@ const actions = {
       services: sortServices(catalog.services, settings.categoryOrder).map(s => ({
         id: s.id, name: s.name, category: s.category, price: Number(s.price) || 0, duration: s.duration_min ?? 30,
         description: typeof s.description === 'string' ? s.description.slice(0, 300) : '',
+        imageUrl: typeof s.image_url === 'string' && s.image_url ? s.image_url : null,
         isAddon: catalog.isAddon(s),
         exclusiveGroup: catalog.isAddon(s) ? null : (s.exclusive_group || null),
         addonIds: catalog.addonIdsFor(s),

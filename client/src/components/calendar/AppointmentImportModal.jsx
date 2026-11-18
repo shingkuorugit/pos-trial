@@ -9,6 +9,7 @@ import {
   parseAppointmentRows, groupAppointments, serviceVariants, weeklyHours, findOverlaps,
   suggestInterval, suggestStation, normName,
 } from '../../utils/appointmentImport.mjs'
+import { looksLikeAddonCategory } from '../../utils/serviceOrder.mjs'
 import { notifySetupReviewChanged } from '../../hooks/useSetupReview.js'
 
 /**
@@ -62,6 +63,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
   const [step, setStep] = useState(null)
   const [techPlan, setTechPlan] = useState({})     // sourceName → { choice: 'new'|techId|'', name, commission, station, setHours }
   const [svcPlan, setSvcPlan] = useState({})       // serviceKey → { pick: index|'custom', price, duration }
+  const [addonCatConfirm, setAddonCatConfirm] = useState({}) // category name → is it an add-on category? (owner-confirmed, ambiguous names only)
   const [clientPlan, setClientPlan] = useState({}) // normName → clientId | 'new' | ''
   const [setInterval_, setSetInterval] = useState(true)
   const [overlapChoice, setOverlapChoice] = useState('') // 'allow' | 'skip'
@@ -131,6 +133,13 @@ export default function AppointmentImportModal({ onClose, onDone }) {
     const sp = {}
     for (const s of serviceVariants(rows)) sp[s.key] = { pick: 0, price: String(s.variants[0].price), duration: String(s.variants[0].duration) }
     setSvcPlan(sp)
+    // Category names that merely look add-on-ish ("Nail Art Add-Ons") — ask, don't guess.
+    // Pre-checked as add-on; the owner unchecks any that are really their own main category.
+    const acc = {}
+    for (const cat of new Set(serviceVariants(rows).map(s => s.category))) {
+      if (looksLikeAddonCategory(cat)) acc[cat] = true
+    }
+    setAddonCatConfirm(acc)
     // Clients
     const cp = {}
     for (const name of [...new Set(rows.map(r => r.client))]) {
@@ -278,6 +287,18 @@ export default function AppointmentImportModal({ onClose, onDone }) {
         if (chosenNotMostCommon.length) review.services.push(`These had several prices/lengths in Fresha. Check the one you chose: ${chosenNotMostCommon.join('; ')}.`)
         review.services.push('Check which services should be bookable online and add descriptions or quick prices if you use them.')
       }
+
+      // 2b. Category attributes: create a row per category, with add-on status
+      // the owner confirmed for ambiguous names ("Nail Art Add-Ons" etc.).
+      setProgress('Setting up categories…')
+      try {
+        const allCatNames = [...new Set(services.map(sv => sv.category))]
+        await db.setCategoryAddonFlags(allCatNames, addonCatConfirm)
+        const addonCats = Object.entries(addonCatConfirm).filter(([, v]) => v).map(([k]) => k)
+        if (addonCats.length) {
+          review.services.push(`Marked as add-on categories: ${addonCats.join(', ')} — hidden from the main booking menu. Attach them under a main category's "Offers these add-on categories" in Admin → Services so they show there.`)
+        }
+      } catch (err) { failed.push(`Setting up categories: ${err.message}`) }
 
       // 3. Who can do what: new techs → every service; every tech → new services
       setProgress('Linking techs to services…')
@@ -558,6 +579,23 @@ export default function AppointmentImportModal({ onClose, onDone }) {
           {step === 'services' && !saving && !result && (
             <>
               <p className="text-sm text-gray-600">Your system keeps <b>one price and one length per service</b>. When Fresha had several, choose which to use. Each imported appointment still keeps its exact Fresha price and time.</p>
+              {Object.keys(addonCatConfirm).length > 0 && (
+                <Section title="Possible add-on categories — please confirm">
+                  <p className="text-sm text-gray-600 mb-2">
+                    These category names look like they might be <b>add-ons</b> (shown only attached to a main service on the booking page, not in the main menu). Uncheck any that are really their own main category.
+                  </p>
+                  <div className="flex flex-col gap-1.5">
+                    {Object.keys(addonCatConfirm).sort().map(cat => (
+                      <label key={cat} className="flex items-center gap-2 text-sm cursor-pointer">
+                        <input type="checkbox" checked={addonCatConfirm[cat]} className="accent-pink-600"
+                          onChange={e => setAddonCatConfirm(ac => ({ ...ac, [cat]: e.target.checked }))} />
+                        <span className="font-medium">{cat}</span>
+                        <span className="text-xs text-gray-400">is an add-on category</span>
+                      </label>
+                    ))}
+                  </div>
+                </Section>
+              )}
               {services.filter(s => s.variants.length > 1).map(sv => {
                 const p = svcPlan[sv.key]
                 const set = patch => setSvcPlan(sp => ({ ...sp, [sv.key]: { ...sp[sv.key], ...patch } }))
@@ -729,6 +767,9 @@ export default function AppointmentImportModal({ onClose, onDone }) {
                   <ul className="text-sm space-y-1.5">
                     <li><b>{newTechs}</b> new tech{newTechs !== 1 ? 's' : ''}{sourceTechs.length - newTechs > 0 ? `, ${sourceTechs.length - newTechs} linked to existing` : ''}</li>
                     <li><b>{newSvcs}</b> new service{newSvcs !== 1 ? 's' : ''}{services.length - newSvcs > 0 ? `, ${services.length - newSvcs} existing updated` : ''}</li>
+                    {Object.values(addonCatConfirm).some(Boolean) && (
+                      <li>Add-on categories: <b>{Object.entries(addonCatConfirm).filter(([, v]) => v).map(([k]) => k).join(', ')}</b></li>
+                    )}
                     <li>Regular hours for <b>{sourceTechs.filter(n => techPlan[n].setHours).length}</b> tech(s){setInterval_ ? `, booking times every ${interval} min` : ''}</li>
                     <li><b>{newClients}</b> new client{newClients !== 1 ? 's' : ''}</li>
                     <li><b>{appts.length}</b> appointments: <b>{past}</b> past (saved as <i>completed</i>, no slip, so not in daily close or payroll) and <b>{appts.length - past}</b> upcoming (<i>booked</i>)</li>
