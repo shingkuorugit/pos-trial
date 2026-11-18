@@ -717,7 +717,7 @@ function ServicePreviewModal({ main, preview, serviceMap, onToggleAddon, onCance
 
         <div className="p-4 flex flex-col gap-4">
           {main.imageUrl && (
-            <img src={main.imageUrl} alt="" className="w-full aspect-video object-cover rounded-xl border border-gray-100" />
+            <img src={main.imageUrl} alt="" className="w-full max-h-80 object-contain rounded-xl border border-gray-100 bg-gray-50" />
           )}
           <div>
             <p className="text-sm text-gray-700">
