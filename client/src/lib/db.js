@@ -1,6 +1,7 @@
 import { supabase } from './supabase.js'
 import { torontoToday } from '../utils/calculations.js'
 import { addDays, salonToUtc } from '../utils/schedule.mjs'
+import { isAddonCategory } from '../utils/serviceOrder.mjs'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
 // Supabase returns snake_case. Pages use camelCase for nested objects.
@@ -205,11 +206,17 @@ export const db = {
     const { data } = await supabase.from('main_category_addon_exclusions').select('*')
     return data ?? []
   },
-  /** Create any category rows missing for the given names (defaults, appended). */
+  /**
+   * Create any category rows missing for the given names (e.g. categories a
+   * Fresha import or a manual add just created with no service_categories row
+   * yet). Seeds is_addon from the name (isAddonCategory) so a category like
+   * "Add Ons" keeps working as an add-on category the moment its row is
+   * created — not silently flipped to a main because the row defaults false.
+   */
   async ensureCategories(names) {
     const list = [...new Set(names.filter(Boolean))]
     if (!list.length) return
-    const rows = list.map(name => ({ name }))
+    const rows = list.map(name => ({ name, is_addon: isAddonCategory(name) }))
     await supabase.from('service_categories').upsert(rows, { onConflict: 'name', ignoreDuplicates: true })
   },
   async saveCategory(id, patch) {
