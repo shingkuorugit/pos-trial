@@ -67,6 +67,12 @@ function techFree(day, techId, iv, tentative) {
  * this booking already gives them), then least booked time.
  */
 function candidatesFor(day, line, prev, tentative) {
+  // An add-on is always done by the same tech as the service before it (its main),
+  // so it inherits that tech and skips the per-service tech_services check.
+  if (line.isAddon) {
+    if (prev) return [prev]
+    if (line.techId) return [line.techId]
+  }
   if (line.techId) return day.qualified.has(`${line.techId}:${line.serviceId}`) ? [line.techId] : []
   const score = id => {
     const ctx = day.byTech.get(id)

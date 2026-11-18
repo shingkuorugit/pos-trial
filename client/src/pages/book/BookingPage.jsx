@@ -12,7 +12,10 @@ const STEPS = ['services', 'techs', 'time', 'details', 'done']
 const TITLES = { services: 'Select services', techs: 'Select professional', time: 'Select time', details: 'Review & confirm', done: 'Booking confirmed' }
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
-const newGuest = () => ({ name: '', serviceIds: [], techs: {} })
+// A guest's picks are a list of items: each a main service + its chosen add-ons.
+// Add-ons are done by the main's tech, so `techs` is keyed by the main's id only.
+const newGuest = () => ({ name: '', items: [], techs: {} })
+const guestServiceIds = g => g.items.flatMap(it => [it.mainId, ...it.addonIds])
 
 // "Take turns" — how long a group is willing to stay, in minutes.
 const STAY_OPTIONS = [120, 180, 240, 300, 360]
@@ -29,6 +32,7 @@ export default function BookingPage() {
   const [guests, setGuests] = useState([newGuest()])
   const [activeGuest, setActiveGuest] = useState(0)
   const [category, setCategory] = useState(null)
+  const [addonFor, setAddonFor] = useState(null) // main id whose add-on screen is open (for the active guest)
   const [slot, setSlot] = useState(null)
   const [slotRefresh, setSlotRefresh] = useState(0)
   const [timeError, setTimeError] = useState('')
@@ -55,17 +59,24 @@ export default function BookingPage() {
   const services = useMemo(() => config?.services ?? [], [config])
   const serviceMap = useMemo(() => new Map(services.map(s => [s.id, s])), [services])
   const techMap = useMemo(() => new Map((config?.techs ?? []).map(t => [t.id, t])), [config])
-  const categories = useMemo(() => [...new Set(services.map(s => s.category))], [services])
+  // Only main services appear in the menu; add-ons show attached to their main.
+  const mains = useMemo(() => services.filter(s => !s.isAddon), [services])
+  const categories = useMemo(() => [...new Set(mains.map(s => s.category))], [mains])
   const currentCategory = category ?? categories[0]
 
-  const total = guests.reduce((s, g) => s + g.serviceIds.reduce((x, id) => x + (serviceMap.get(id)?.price ?? 0), 0), 0)
-  const serviceCount = guests.reduce((s, g) => s + g.serviceIds.length, 0)
-  const priceVaries = guests.some(g => g.serviceIds.some(id => !(serviceMap.get(id)?.price > 0)))
-  const allGuestsHaveServices = guests.every(g => g.serviceIds.length > 0)
+  const allIds = g => guestServiceIds(g)
+  const total = guests.reduce((s, g) => s + allIds(g).reduce((x, id) => x + (serviceMap.get(id)?.price ?? 0), 0), 0)
+  const serviceCount = guests.reduce((s, g) => s + allIds(g).length, 0)
+  const priceVaries = guests.some(g => allIds(g).some(id => !(serviceMap.get(id)?.price > 0)))
+  const allGuestsHaveServices = guests.every(g => g.items.length > 0)
 
+  // Each item becomes a main line immediately followed by its add-on lines, all on the main's tech.
   const payloadGuests = guests.map(g => ({
     name: g.name,
-    lines: g.serviceIds.map(id => ({ serviceId: id, techId: g.techs[id] ?? null })),
+    lines: g.items.flatMap(it => {
+      const techId = g.techs[it.mainId] ?? null
+      return [{ serviceId: it.mainId, techId }, ...it.addonIds.map(aid => ({ serviceId: aid, techId }))]
+    }),
   }))
   const stay = guests.length > 1 ? maxStay : 0
 
@@ -119,32 +130,63 @@ export default function BookingPage() {
   }
 
   // ── Guest / service editing ──
-  function toggleService(id) {
+  const updateActive = fn => setGuests(gs => gs.map((g, i) => (i === activeGuest ? fn(g) : g)))
+
+  // A main is blocked if the guest already picked a different main in the same conflict group.
+  function blockedGroup(g, main) {
+    if (!main.exclusiveGroup) return null
+    const clash = g.items.find(it => it.mainId !== main.id && serviceMap.get(it.mainId)?.exclusiveGroup === main.exclusiveGroup)
+    return clash ? serviceMap.get(clash.mainId) : null
+  }
+
+  // Tap a main in the menu: open its add-ons if already chosen, else add it (and open add-ons if it has any).
+  function pickMain(main) {
     setSlot(null)
-    setGuests(gs => gs.map((g, i) => {
-      if (i !== activeGuest) return g
-      const has = g.serviceIds.includes(id)
-      const techs = { ...g.techs }
-      if (has) delete techs[id]
-      return { ...g, serviceIds: has ? g.serviceIds.filter(x => x !== id) : [...g.serviceIds, id], techs }
+    const g = guests[activeGuest]
+    if (g.items.some(it => it.mainId === main.id)) {
+      if (main.addonIds?.length) setAddonFor(main.id)
+      return
+    }
+    if (blockedGroup(g, main)) return
+    updateActive(gg => ({ ...gg, items: [...gg.items, { mainId: main.id, addonIds: [] }] }))
+    if (main.addonIds?.length) setAddonFor(main.id)
+  }
+
+  function removeItem(mainId) {
+    setSlot(null)
+    updateActive(g => {
+      const techs = { ...g.techs }; delete techs[mainId]
+      return { ...g, items: g.items.filter(it => it.mainId !== mainId), techs }
+    })
+    if (addonFor === mainId) setAddonFor(null)
+  }
+
+  function toggleAddon(mainId, addonId) {
+    setSlot(null)
+    updateActive(g => ({
+      ...g,
+      items: g.items.map(it => it.mainId !== mainId ? it
+        : { ...it, addonIds: it.addonIds.includes(addonId) ? it.addonIds.filter(x => x !== addonId) : [...it.addonIds, addonId] }),
     }))
   }
 
   function addGuest() {
     setGuests(gs => [...gs, newGuest()])
     setActiveGuest(guests.length)
+    setAddonFor(null)
     setSlot(null)
   }
 
   function removeGuest(i) {
     setGuests(gs => gs.filter((_, idx) => idx !== i))
     setActiveGuest(0)
+    setAddonFor(null)
     setSlot(null)
   }
 
-  function setTech(gi, serviceId, techId) {
+  function setTech(gi, mainId, techId) {
     setSlot(null)
-    setGuests(gs => gs.map((g, i) => (i === gi ? { ...g, techs: { ...g.techs, [serviceId]: techId } } : g)))
+    setGuests(gs => gs.map((g, i) => (i === gi ? { ...g, techs: { ...g.techs, [mainId]: techId } } : g)))
   }
 
   function back() {
@@ -185,7 +227,7 @@ export default function BookingPage() {
   }
 
   function startOver() {
-    setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0)
+    setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0); setAddonFor(null)
     setCustomer(c => ({ ...c, notes: '' }))
     setStep('services')
     loadConfig()
@@ -224,7 +266,13 @@ export default function BookingPage() {
   // ── Footer per step ──
   let footer = null
   if (step === 'services') {
-    footer = (
+    footer = addonFor ? (
+      <FooterBar
+        left={<span className="text-sm text-gray-500">Optional add-ons</span>}
+        onClick={() => setAddonFor(null)}
+        label="Done"
+      />
+    ) : (
       <FooterBar
         left={serviceCount ? <><span className="font-bold text-gray-900">{totalText(total, priceVaries)}</span><span className="text-xs text-gray-500 block">{serviceCount} service{serviceCount === 1 ? '' : 's'}{guests.length > 1 ? ` · ${guests.length} people` : ''}</span></> : <span className="text-sm text-gray-500">Choose a service</span>}
         disabled={!allGuestsHaveServices}
@@ -256,9 +304,9 @@ export default function BookingPage() {
             <div className="flex gap-2 overflow-x-auto pb-3 -mx-4 px-4">
               {guests.map((g, i) => (
                 <div key={i} className={`flex items-center shrink-0 rounded-full border text-sm font-medium ${i === activeGuest ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-200 text-gray-700'}`}>
-                  <button type="button" onClick={() => setActiveGuest(i)} className="pl-3 pr-2 py-1.5">
+                  <button type="button" onClick={() => { setActiveGuest(i); setAddonFor(null) }} className="pl-3 pr-2 py-1.5">
                     {i === 0 ? 'Me' : `Guest ${i + 1}`}
-                    {g.serviceIds.length > 0 && <span className="opacity-70"> · {g.serviceIds.length}</span>}
+                    {g.items.length > 0 && <span className="opacity-70"> · {guestServiceIds(g).length}</span>}
                   </button>
                   {i > 0 && <button type="button" onClick={() => removeGuest(i)} className="pr-2 opacity-70 hover:opacity-100" aria-label="Remove guest"><X size={14} /></button>}
                   {i === 0 && <span className="pr-1" />}
@@ -275,39 +323,115 @@ export default function BookingPage() {
             <p className="text-xs text-gray-500 mb-3">Choosing for <strong>{activeGuest === 0 ? 'you' : `guest ${activeGuest + 1}`}</strong>. You can choose to start together or take turns when you pick a time.</p>
           )}
 
-          <div className="flex gap-2 overflow-x-auto pb-3 -mx-4 px-4 sticky top-14 bg-gray-50 z-10 pt-1">
-            {categories.map(c => (
-              <button key={c} type="button" onClick={() => setCategory(c)}
-                className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium border ${c === currentCategory ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
-                {c}
-              </button>
-            ))}
-          </div>
+          {(() => {
+            const g = guests[activeGuest]
+            const addonMain = addonFor ? serviceMap.get(addonFor) : null
 
-          <div className="bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100 overflow-hidden">
-            {services.filter(s => s.category === currentCategory).map(s => {
-              const on = guests[activeGuest].serviceIds.includes(s.id)
+            // ── Add-on screen: choosing add-ons for the main just picked ──
+            if (addonMain) {
+              const item = g.items.find(it => it.mainId === addonMain.id)
+              const addonList = (addonMain.addonIds ?? []).map(id => serviceMap.get(id)).filter(Boolean)
               return (
-                <button key={s.id} type="button" onClick={() => toggleService(s.id)} aria-pressed={on}
-                  className={`w-full text-left px-3.5 py-2.5 flex items-center gap-3 transition-colors ${on ? 'bg-pink-50' : 'hover:bg-gray-50'}`}>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[15px] font-medium text-gray-900 leading-snug">{s.name}</p>
-                    <p className="text-[13px] text-gray-500 leading-snug">
-                      {formatDuration(s.duration)} · <span className="font-medium text-gray-800">{priceText(s.price)}</span>
-                    </p>
-                    {s.description && (
-                      <p className={`text-[12px] text-gray-500 leading-snug mt-0.5 whitespace-pre-line ${on ? '' : 'line-clamp-2'}`}>
-                        {s.description}
-                      </p>
-                    )}
+                <div>
+                  <div className="bg-white rounded-2xl border border-gray-200 p-4 mb-4">
+                    <p className="text-xs font-semibold text-pink-600 uppercase tracking-wide">Add-ons for</p>
+                    <p className="font-semibold text-gray-900">{addonMain.name}</p>
+                    <p className="text-xs text-gray-500">Optional — done by the same professional.</p>
                   </div>
-                  <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-pink-600 text-white' : 'border border-gray-300 text-gray-500'}`}>
-                    {on ? <Check size={15} /> : <Plus size={15} />}
-                  </span>
-                </button>
+                  <div className="bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100 overflow-hidden">
+                    {addonList.map(a => {
+                      const on = item?.addonIds.includes(a.id)
+                      return (
+                        <button key={a.id} type="button" onClick={() => toggleAddon(addonMain.id, a.id)} aria-pressed={on}
+                          className={`w-full text-left px-3.5 py-2.5 flex items-center gap-3 transition-colors ${on ? 'bg-pink-50' : 'hover:bg-gray-50'}`}>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-[15px] font-medium text-gray-900 leading-snug">{a.name}</p>
+                            <p className="text-[13px] text-gray-500 leading-snug">
+                              {formatDuration(a.duration)} · <span className="font-medium text-gray-800">{priceText(a.price)}</span>
+                            </p>
+                            {a.description && <p className={`text-[12px] text-gray-500 leading-snug mt-0.5 whitespace-pre-line ${on ? '' : 'line-clamp-2'}`}>{a.description}</p>}
+                          </div>
+                          <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-pink-600 text-white' : 'border border-gray-300 text-gray-500'}`}>
+                            {on ? <Check size={15} /> : <Plus size={15} />}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <button type="button" onClick={() => setAddonFor(null)}
+                    className="mt-4 w-full bg-gray-900 text-white rounded-xl py-3 text-sm font-semibold hover:bg-black">
+                    Done{item?.addonIds.length ? ` · ${item.addonIds.length} add-on${item.addonIds.length === 1 ? '' : 's'}` : ''}
+                  </button>
+                </div>
               )
-            })}
-          </div>
+            }
+
+            // ── Main menu: current picks, category tabs, mains with conflict greying ──
+            return (
+              <div>
+                {g.items.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-gray-200 p-3 mb-4 flex flex-col gap-2">
+                    {g.items.map(it => {
+                      const m = serviceMap.get(it.mainId)
+                      if (!m) return null
+                      return (
+                        <div key={it.mainId} className="flex items-start gap-2">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-gray-900">{m.name}</p>
+                            {it.addonIds.length > 0 && (
+                              <p className="text-xs text-gray-500">+ {it.addonIds.map(id => serviceMap.get(id)?.name).filter(Boolean).join(', ')}</p>
+                            )}
+                          </div>
+                          {m.addonIds?.length > 0 && (
+                            <button type="button" onClick={() => setAddonFor(m.id)} className="text-xs font-medium text-pink-600 hover:underline shrink-0 py-0.5">
+                              {it.addonIds.length ? 'Edit add-ons' : 'Add-ons'}
+                            </button>
+                          )}
+                          <button type="button" onClick={() => removeItem(m.id)} className="text-gray-400 hover:text-red-500 shrink-0" aria-label="Remove">
+                            <X size={16} />
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+
+                <div className="flex gap-2 overflow-x-auto pb-3 -mx-4 px-4 sticky top-14 bg-gray-50 z-10 pt-1">
+                  {categories.map(c => (
+                    <button key={c} type="button" onClick={() => setCategory(c)}
+                      className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium border ${c === currentCategory ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
+                      {c}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100 overflow-hidden">
+                  {mains.filter(s => s.category === currentCategory).map(s => {
+                    const on = g.items.some(it => it.mainId === s.id)
+                    const blockedBy = !on ? blockedGroup(g, s) : null
+                    return (
+                      <button key={s.id} type="button" disabled={!!blockedBy} onClick={() => pickMain(s)} aria-pressed={on}
+                        className={`w-full text-left px-3.5 py-2.5 flex items-center gap-3 transition-colors ${on ? 'bg-pink-50' : blockedBy ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-50'}`}>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[15px] font-medium text-gray-900 leading-snug">{s.name}</p>
+                          <p className="text-[13px] text-gray-500 leading-snug">
+                            {formatDuration(s.duration)} · <span className="font-medium text-gray-800">{priceText(s.price)}</span>
+                            {s.addonIds?.length > 0 && <span className="text-gray-400"> · add-ons available</span>}
+                          </p>
+                          {blockedBy
+                            ? <p className="text-[12px] text-amber-600 leading-snug mt-0.5">Can't combine with {blockedBy.name} for one person</p>
+                            : s.description && <p className={`text-[12px] text-gray-500 leading-snug mt-0.5 whitespace-pre-line ${on ? '' : 'line-clamp-2'}`}>{s.description}</p>}
+                        </div>
+                        <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-pink-600 text-white' : 'border border-gray-300 text-gray-500'}`}>
+                          {on ? <Check size={15} /> : <Plus size={15} />}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })()}
         </div>
       )}
 
@@ -318,21 +442,25 @@ export default function BookingPage() {
             <div key={gi}>
               {guests.length > 1 && <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{gi === 0 ? 'You' : `Guest ${gi + 1}`}</p>}
               <div className="flex flex-col gap-4">
-                {g.serviceIds.map(id => {
-                  const svc = serviceMap.get(id)
+                {g.items.map(it => {
+                  const svc = serviceMap.get(it.mainId)
                   // Signed-in client's favourites first
                   const favs = getSession() ? loadFavouriteTechs() : []
-                  const options = (config.techs ?? []).filter(t => t.serviceIds.includes(id))
+                  const options = (config.techs ?? []).filter(t => t.serviceIds.includes(it.mainId))
                     .sort((a, b) => (favs.includes(b.id) ? 1 : 0) - (favs.includes(a.id) ? 1 : 0))
-                  const chosen = g.techs[id] ?? null
+                  const chosen = g.techs[it.mainId] ?? null
+                  const addonNames = it.addonIds.map(id => serviceMap.get(id)?.name).filter(Boolean)
                   return (
-                    <div key={id} className="bg-white rounded-2xl border border-gray-200 p-4">
+                    <div key={it.mainId} className="bg-white rounded-2xl border border-gray-200 p-4">
                       <p className="font-semibold text-gray-900">{svc?.name}</p>
-                      <p className="text-xs text-gray-500 mb-3">{formatDuration(svc?.duration ?? 30)}</p>
+                      <p className="text-xs text-gray-500 mb-3">
+                        {formatDuration(svc?.duration ?? 30)}
+                        {addonNames.length > 0 && <span className="text-gray-400"> · with {addonNames.join(', ')} (same professional)</span>}
+                      </p>
                       <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                        <TechChoice active={chosen === null} onClick={() => setTech(gi, id, null)} name="Any" sub="Most availability" icon={<Sparkles size={18} />} />
+                        <TechChoice active={chosen === null} onClick={() => setTech(gi, it.mainId, null)} name="Any" sub="Most availability" icon={<Sparkles size={18} />} />
                         {options.map(t => (
-                          <TechChoice key={t.id} active={chosen === t.id} onClick={() => setTech(gi, id, t.id)} name={t.name} sub={favs.includes(t.id) ? '★ Your favourite' : t.bio} color={t.color} />
+                          <TechChoice key={t.id} active={chosen === t.id} onClick={() => setTech(gi, it.mainId, t.id)} name={t.name} sub={favs.includes(t.id) ? '★ Your favourite' : t.bio} color={t.color} />
                         ))}
                       </div>
                     </div>

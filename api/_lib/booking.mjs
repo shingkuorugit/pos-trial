@@ -128,23 +128,33 @@ async function loadSettings(admin) {
 }
 
 async function loadCatalog(admin) {
-  const [svc, techs, ts] = await Promise.all([
+  const [svc, techs, ts, links] = await Promise.all([
     admin.from('service_catalog').select('*'),
     admin.from('nail_techs').select('id, name, bio, calendar_color, is_active, bookable_online, sort_order, commission_pct'),
     admin.from('tech_services').select('tech_id, service_id'),
+    admin.from('service_addons').select('main_service_id, addon_service_id, sort_order'),
   ])
   const bookableTechs = check(techs, 'techs')
     .filter(t => t.is_active && t.bookable_online !== false)
     .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name))
   const techIds = new Set(bookableTechs.map(t => t.id))
   const qualified = new Set(check(ts, 'tech_services').filter(r => techIds.has(r.tech_id)).map(r => `${r.tech_id}:${r.service_id}`))
+  // Add-ons are done by the main's tech, so they don't need their own tech_services row.
   const services = check(svc, 'services')
     .filter(s => s.is_active && s.bookable_online !== false)
-    .filter(s => bookableTechs.some(t => qualified.has(`${t.id}:${s.id}`)))
+    .filter(s => s.is_addon || bookableTechs.some(t => qualified.has(`${t.id}:${s.id}`)))
     .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
   const serviceMap = new Map(services.map(s => [s.id, s]))
   const techMap = new Map(bookableTechs.map(t => [t.id, t]))
-  return { services, serviceMap, techs: bookableTechs, techMap, qualified }
+  // main id → ordered add-on ids that are themselves available add-on services
+  const addonsByMain = new Map()
+  for (const r of (check(links, 'service_addons') ?? []).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))) {
+    const addon = serviceMap.get(r.addon_service_id)
+    if (!addon?.is_addon || !serviceMap.has(r.main_service_id)) continue
+    if (!addonsByMain.has(r.main_service_id)) addonsByMain.set(r.main_service_id, [])
+    addonsByMain.get(r.main_service_id).push(r.addon_service_id)
+  }
+  return { services, serviceMap, techs: bookableTechs, techMap, qualified, addonsByMain }
 }
 
 /**
@@ -235,10 +245,14 @@ function normalizeGuests(raw, catalog, settings) {
         const svc = catalog.serviceMap.get(l?.serviceId)
         if (!svc) throw new PublicError(400, 'One of the services is no longer available. Please start again.', 'STALE')
         let techId = l.techId || null
-        if (techId && (!catalog.techMap.has(techId) || !catalog.qualified.has(`${techId}:${svc.id}`))) {
+        // Add-ons ride on their main's tech, so they skip the per-service qualification check.
+        if (techId && !catalog.techMap.has(techId)) {
+          throw new PublicError(400, 'That team member is no longer available. Please choose again.', 'STALE')
+        }
+        if (techId && !svc.is_addon && !catalog.qualified.has(`${techId}:${svc.id}`)) {
           throw new PublicError(400, 'That team member is no longer available for this service. Please choose again.', 'STALE')
         }
-        return { serviceId: svc.id, techId, duration: svc.duration_min ?? 30, price: Number(svc.price) || 0, name: svc.name }
+        return { serviceId: svc.id, techId, duration: svc.duration_min ?? 30, price: Number(svc.price) || 0, name: svc.name, isAddon: !!svc.is_addon }
       }),
     }
   })
@@ -496,6 +510,9 @@ const actions = {
       services: sortServices(catalog.services, settings.categoryOrder).map(s => ({
         id: s.id, name: s.name, category: s.category, price: Number(s.price) || 0, duration: s.duration_min ?? 30,
         description: typeof s.description === 'string' ? s.description.slice(0, 300) : '',
+        isAddon: !!s.is_addon,
+        exclusiveGroup: s.is_addon ? null : (s.exclusive_group || null),
+        addonIds: s.is_addon ? [] : (catalog.addonsByMain.get(s.id) ?? []),
       })),
       techs: catalog.techs.map(t => ({
         id: t.id, name: t.name, bio: t.bio ?? '', color: techColor(t),
