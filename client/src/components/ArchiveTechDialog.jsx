@@ -7,9 +7,10 @@ import { fill } from '../utils/adminTranslations.js'
 import { utcToSalon, formatDateLabel, fromMinutes, formatTime } from '../utils/schedule.mjs'
 
 /**
- * Confirm archiving a tech. Archiving = is_active false: hidden from the calendar,
- * slip form, booking and schedules; slips/payroll/reports are kept.
- * Blocked while the tech still has upcoming bookings (they'd vanish from the calendar).
+ * Confirm marking a tech inactive. Shown to the owner as "inactive" (is_active
+ * false internally): hidden from the calendar, slip form, booking and
+ * schedules; slips/payroll/reports are kept. Blocked while the tech still has
+ * upcoming bookings (they'd vanish from the calendar).
  */
 export default function ArchiveTechDialog({ tech, onClose, onDone }) {
   const { t } = useLanguage()
@@ -22,7 +23,7 @@ export default function ArchiveTechDialog({ tech, onClose, onDone }) {
     db.getTechUpcomingItems(tech.id).then(setUpcoming).catch(err => setError(err.message))
   }, [tech.id])
 
-  async function archive() {
+  async function markInactive() {
     setSaving(true); setError('')
     try {
       await db.setTechArchived(tech.id, true)
@@ -80,7 +81,7 @@ export default function ArchiveTechDialog({ tech, onClose, onDone }) {
 
         <div className="flex gap-2 mt-5">
           <button onClick={onClose} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.ad_cancel}</button>
-          <button onClick={archive} disabled={upcoming === null || blocked || saving}
+          <button onClick={markInactive} disabled={upcoming === null || blocked || saving}
             className="flex-1 flex items-center justify-center gap-1.5 bg-gray-800 text-white rounded-lg py-2 text-sm font-medium hover:bg-gray-900 disabled:opacity-40">
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />} {t.ar_archive}
           </button>

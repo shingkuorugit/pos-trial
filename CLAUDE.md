@@ -478,10 +478,10 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - Each salon has its own Supabase DB, so a reset only ever hits the project it's run in — never core or another salon. Arming the wrong salon shows no banner in the intended salon (the owner's cue IT missed) and a rejectable one in the wrong salon.
 - `arm_salon_reset` execute is revoked from `authenticated` (SQL-editor/operator only). The commented **total wipe** block in `reset.sql` is the IT-only, immediate, no-approval path for decommissioning (also name-guarded).
 
-## Archiving staff
+## Inactive staff
 
-- Techs are never deleted (slips, payroll and reports point at them). "Archive" = `nail_techs.is_active = false` via `components/ArchiveTechDialog.jsx` (Techs list, Staff & logins, tech profile); blocked while they have upcoming pending/booked/arrived/started bookings. Restore any time. The on-screen control is a `components/Switch.jsx` toggle, not an instant flip: switching it off opens `ArchiveTechDialog` (same safety check) before anything is written; switching it on calls `db.setTechArchived(id, false)` immediately since restoring has nothing to confirm.
-- Archived techs are hidden from the calendar, slip form, booking, shifts and fair share, but: Calendar still shows their column (read-only) on days they have bookings, and Payroll payslips still list them (all-payslips includes them only if they worked in the range). Their login is separate: remove it in Staff & logins.
+- Techs are never deleted (slips, payroll and reports point at them). Shown to the owner as **"Inactive"** (internally still `nail_techs.is_active = false`, `components/ArchiveTechDialog.jsx`, db helper `setTechArchived`) — on the Techs list, Staff & logins, and the tech profile; blocked while they have upcoming pending/booked/arrived/started bookings. Switch back to active any time. The on-screen control is a `components/Switch.jsx` toggle, not an instant flip: switching it off opens the confirmation dialog (same safety check) before anything is written; switching it on calls `db.setTechArchived(id, false)` immediately since reactivating has nothing to confirm.
+- Inactive techs are hidden from the calendar, slip form, booking, shifts and fair share, but: Calendar still shows their column (read-only) on days they have bookings, and Payroll payslips still list them (all-payslips includes them only if they worked in the range). Their login is separate: remove it in Staff & logins.
 
 ## Staff activity log (owner only)
 

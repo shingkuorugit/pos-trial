@@ -243,19 +243,19 @@ export const adminEn = {
   tc_deactivate:   'Deactivate',
   tc_activate:     'Activate',
 
-  // Archive staff
-  ar_archive:      'Archive',
-  ar_restore:      'Restore',
+  // Inactive staff
+  ar_archive:      'Mark inactive',
+  ar_restore:      'Make active',
   ar_restoreT:     'Bring back to the calendar, slip form and booking',
-  ar_archived:     'Archived',
-  ar_archivedList: 'Archived staff ({n})',
-  ar_archivedNote: 'Archived: hidden from the calendar, slips and booking. Past slips, payroll and reports are kept.',
-  ar_title:        'Archive {name}?',
-  ar_body:         '{name} will be hidden from the calendar, slip form, online booking and schedules. Their past slips, payroll and reports are kept, and you can restore them any time.',
+  ar_archived:     'Inactive',
+  ar_archivedList: 'Inactive staff ({n})',
+  ar_archivedNote: "Inactive: hidden from the calendar, slip form and online booking, and can't be scheduled. Past slips, payroll and reports are kept.",
+  ar_title:        'Mark {name} as inactive?',
+  ar_body:         "They won't show on the calendar, the slip form or the booking page, and can't be scheduled for new appointments. Nothing is deleted — their past slips, payroll and reports stay exactly as they are, and you can switch them back to active any time.",
   ar_checking:     'Checking upcoming bookings…',
-  ar_blocked:      '{name} still has {n} upcoming booking(s). Move them to another tech or cancel them on the calendar first.',
+  ar_blocked:      'Before you can mark {name} inactive, move their {n} upcoming booking(s) to another tech or cancel them on the calendar.',
   ar_openCal:      'Open calendar',
-  ar_login:        '{name} still has a staff login. Remove it in Staff & logins if they should no longer sign in.',
+  ar_login:        "This won't remove {name}'s staff login. If they should no longer be able to sign in, remove it in Staff & logins.",
 
   // Staff & logins
   role_tech:          'Nail Tech',
@@ -514,19 +514,19 @@ export const adminVi = {
   tc_deactivate:   'Tắt',
   tc_activate:     'Bật',
 
-  // Archive staff
-  ar_archive:      'Lưu trữ',
-  ar_restore:      'Khôi phục',
+  // Inactive staff
+  ar_archive:      'Ngừng hoạt động',
+  ar_restore:      'Kích hoạt lại',
   ar_restoreT:     'Đưa trở lại lịch, phiếu dịch vụ và đặt lịch',
-  ar_archived:     'Đã lưu trữ',
-  ar_archivedList: 'Nhân viên đã lưu trữ ({n})',
-  ar_archivedNote: 'Đã lưu trữ: ẩn khỏi lịch, phiếu và đặt lịch. Phiếu cũ, lương và báo cáo vẫn được giữ.',
-  ar_title:        'Lưu trữ {name}?',
-  ar_body:         '{name} sẽ bị ẩn khỏi lịch, phiếu dịch vụ, đặt lịch trực tuyến và lịch làm việc. Phiếu cũ, lương và báo cáo vẫn được giữ, và bạn có thể khôi phục bất cứ lúc nào.',
+  ar_archived:     'Ngừng hoạt động',
+  ar_archivedList: 'Nhân viên ngừng hoạt động ({n})',
+  ar_archivedNote: 'Ngừng hoạt động: ẩn khỏi lịch, phiếu dịch vụ và đặt lịch trực tuyến, không thể được lên lịch. Phiếu cũ, lương và báo cáo vẫn được giữ.',
+  ar_title:        'Đánh dấu {name} ngừng hoạt động?',
+  ar_body:         '{name} sẽ không hiển thị trên lịch, phiếu dịch vụ hoặc trang đặt lịch, và không thể được lên lịch hẹn mới. Không có gì bị xóa — phiếu cũ, lương và báo cáo của họ vẫn được giữ nguyên, và bạn có thể kích hoạt lại bất cứ lúc nào.',
   ar_checking:     'Đang kiểm tra lịch hẹn sắp tới…',
-  ar_blocked:      '{name} vẫn còn {n} lịch hẹn sắp tới. Hãy chuyển cho thợ khác hoặc hủy trên lịch trước.',
+  ar_blocked:      'Trước khi đánh dấu {name} ngừng hoạt động, hãy chuyển {n} lịch hẹn sắp tới của họ cho thợ khác hoặc hủy trên lịch.',
   ar_openCal:      'Mở lịch',
-  ar_login:        '{name} vẫn còn tài khoản đăng nhập. Xóa trong Nhân viên & đăng nhập nếu họ không nên đăng nhập nữa.',
+  ar_login:        'Việc này không xóa tài khoản đăng nhập của {name}. Nếu họ không nên đăng nhập được nữa, hãy xóa trong Nhân viên & đăng nhập.',
 
   // Staff & logins
   role_tech:          'Thợ Nail',

@@ -153,7 +153,7 @@ export const db = {
     await supabase.from('nail_techs').update(data).eq('id', id)
   },
 
-  /** Archive / restore a tech (is_active). Throws on error. */
+  /** Mark a tech inactive / active again (is_active). Throws on error. */
   async setTechArchived(id, archived) {
     const { error } = await supabase.from('nail_techs').update({ is_active: !archived }).eq('id', id)
     if (error) throw error
