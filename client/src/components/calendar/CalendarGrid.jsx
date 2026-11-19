@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Globe, Heart, Clock, Ban, AlertCircle, Utensils } from 'lucide-react'
+import { Globe, Heart, Clock, Ban, AlertCircle, AlertTriangle, Utensils } from 'lucide-react'
 import { formatMinutes, salonNowMinutes } from '../../utils/schedule.mjs'
 import { STATUS_STYLE, BLOCK_STYLE, CLEANUP_HATCH, layoutLanes, formatRange, needsPrice } from '../../utils/calendar.js'
 
@@ -269,6 +269,7 @@ function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPo
   const icons = (
     <>
       {tbd && <AlertCircle size={12} className="shrink-0 text-white fill-red-600" aria-label={priceTbdLabel} />}
+      {!isBlock && ev.techInactive && <AlertTriangle size={11} className="shrink-0 text-white fill-amber-600" aria-label="Staff inactive — reassign this appointment" />}
       {!isBlock && ev.appt.source === 'online' && <Globe size={10} className="shrink-0" />}
       {!isBlock && ev.item?.tech_requested && <Heart size={10} className="shrink-0 fill-current" />}
       {!isBlock && status === 'pending' && <Clock size={10} className="shrink-0" />}
@@ -299,7 +300,7 @@ function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPo
         color: '#1f2937',
         touchAction: 'manipulation',
       }}
-      title={`${range} ${ev.label}${ev.sublabel ? ' · ' + ev.sublabel : ''}${tbd ? ` · ⚠ ${priceTbdLabel}` : ''}`}
+      title={`${range} ${ev.label}${ev.sublabel ? ' · ' + ev.sublabel : ''}${tbd ? ` · ⚠ ${priceTbdLabel}` : ''}${ev.techInactive ? ' · ⚠ Staff inactive — reassign this appointment' : ''}`}
     >
       {lines === 3 && (
         <>

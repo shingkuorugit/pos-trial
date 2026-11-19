@@ -20,6 +20,9 @@ import { isFrontDesk } from '../utils/roles.js'
 import { quickPricesOf } from '../utils/fairDay.js'
 
 const POLL_MS = 60000
+// Still-live statuses — flag an appointment stuck on an inactive tech if it's one
+// of these; a completed/cancelled/no-show one is just history, nothing to fix.
+const LIVE_STATUSES = ['pending', 'booked', 'arrived', 'started']
 
 function readPref(key, fallback) {
   try { return localStorage.getItem(key) ?? fallback } catch { return fallback }
@@ -145,8 +148,17 @@ export default function Calendar() {
     [isManager, myTechId],
   )
 
+  // Active + inactive, for looking up / showing who's on an EXISTING appointment
+  // (an inactive tech can still have one sitting on their calendar). Never used
+  // as the options list for picking a tech for a NEW line — that stays `techs`.
+  const allTechs = useMemo(() => [...techs, ...archivedTechs], [techs, archivedTechs])
+
   // ── Columns ──
-  const weekTech = techs.find(x => x.id === weekTechId) ?? techs.find(x => x.id === myTechId) ?? techs[0]
+  // weekTechId can point at an inactive tech (e.g. clicked over from their day-view
+  // column) — look them up in allTechs so week view doesn't silently jump to someone else.
+  const weekTechActive = techs.find(x => x.id === weekTechId)
+  const weekTechInactive = !weekTechActive ? archivedTechs.find(x => x.id === weekTechId) : null
+  const weekTech = weekTechActive ?? weekTechInactive ?? techs.find(x => x.id === myTechId) ?? techs[0]
 
   const dayEventsByTech = useMemo(() => {
     const set = new Set()
@@ -169,7 +181,10 @@ export default function Calendar() {
     }
     if (view === 'week') {
       if (!weekTech) return []
-      return rangeDates.map(d => toCol(weekTech, d, d, formatDateLabel(d, { weekday: 'short', day: 'numeric' })))
+      return rangeDates.map(d => {
+        const col = toCol(weekTech, d, d, formatDateLabel(d, { weekday: 'short', day: 'numeric' }))
+        return weekTech.is_active ? col : { ...col, shifts: [], muted: t.ar_archived, subtitle: t.ar_archived }
+      })
     }
     let list = techs
     if (!showAll) {
@@ -183,6 +198,7 @@ export default function Calendar() {
 
   // ── Events ──
   const apptColors = useMemo(() => assignApptColors(cal.appointments), [cal])
+  const activeTechIds = useMemo(() => new Set(techs.map(x => x.id)), [techs])
 
   const events = useMemo(() => {
     const out = []
@@ -205,6 +221,7 @@ export default function Calendar() {
           draggable: canDragItem(appt, it),
           color: apptColors.get(appt.id),
           cleanupAfter: continues || appt.status === 'no_show' ? 0 : cleanup,
+          techInactive: !activeTechIds.has(it.tech_id) && LIVE_STATUSES.includes(appt.status),
         })
       }
     }
@@ -221,7 +238,7 @@ export default function Calendar() {
       })
     }
     return out
-  }, [cal, view, weekTech, rangeDates, date, canDragItem, isManager, myTechId, t, apptColors, cleanup])
+  }, [cal, view, weekTech, rangeDates, date, canDragItem, isManager, myTechId, t, apptColors, cleanup, activeTechIds])
 
   // Services on screen still waiting for a price (earliest first) — reception fills these in spare time
   const tbdEvents = useMemo(
@@ -394,6 +411,7 @@ export default function Calendar() {
         ) : (
           <select value={weekTech?.id ?? ''} onChange={e => { setWeekTechId(e.target.value); writePref('cal_week_tech', e.target.value) }}
             className="border border-gray-300 bg-white rounded-lg px-2 py-1.5 text-sm">
+            {weekTech && !weekTech.is_active && <option value={weekTech.id}>{weekTech.name} ({t.ar_archived})</option>}
             {techs.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
         )}
@@ -483,7 +501,7 @@ export default function Calendar() {
               <AppointmentDetails
                 t={t}
                 appt={panelAppt}
-                techs={techs}
+                techs={allTechs}
                 isManager={isManager}
                 canEdit={canEditAppt(panelAppt)}
                 onClose={() => setPanel(null)}
@@ -507,6 +525,7 @@ export default function Calendar() {
                 appt={panel.mode === 'edit' ? panel.appt : null}
                 defaults={panel.defaults ?? {}}
                 techs={techs}
+                archivedTechs={archivedTechs}
                 services={services}
                 techServices={techServices}
                 isManager={isManager}

@@ -64,9 +64,12 @@ function fromAppointment(appt) {
 }
 
 export default function AppointmentForm({
-  t, appt, defaults, techs, services, techServices, isManager, myTechId, maxGroupSize, cleanup = 5,
+  t, appt, defaults, techs, archivedTechs = [], services, techServices, isManager, myTechId, maxGroupSize, cleanup = 5,
   withOverlapConfirm, onSaved, onCancel,
 }) {
+  // For looking up/showing who's on an EXISTING line, even if now inactive —
+  // never used as the pick-list for a brand-new line (that stays `techs`).
+  const allTechs = useMemo(() => [...techs, ...archivedTechs], [techs, archivedTechs])
   const isEdit = Boolean(appt)
   const initial = useMemo(() => (appt ? fromAppointment(appt) : null), [appt])
 
@@ -128,9 +131,17 @@ export default function AppointmentForm({
     }, others)
   }
 
-  const techOptionsFor = serviceId => {
+  const techOptionsFor = (serviceId, currentTechId) => {
     const list = isManager ? techs : techs.filter(x => x.id === myTechId)
-    return list.map(x => ({ id: x.id, label: qualified(x.id, serviceId) ? x.name : `${x.name} ${t.cal_notTrained}` }))
+    const options = list.map(x => ({ id: x.id, label: qualified(x.id, serviceId) ? x.name : `${x.name} ${t.cal_notTrained}` }))
+    // This line's current tech went inactive since it was booked — show them
+    // (clearly marked) so the dropdown doesn't just look blank, and so picking
+    // anyone else from the normal (active-only) list above still works.
+    if (currentTechId && !list.some(x => x.id === currentTechId)) {
+      const inactiveTech = archivedTechs.find(x => x.id === currentTechId)
+      if (inactiveTech) options.unshift({ id: inactiveTech.id, label: `${inactiveTech.name} (${t.ar_archived})` })
+    }
+    return options
   }
 
   const serviceOptions = useMemo(
@@ -362,7 +373,7 @@ export default function AppointmentForm({
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <SearchableSelect value={l.techId} onChange={v => updateLine(g.key, l.key, { techId: v })}
-                        options={techOptionsFor(l.serviceId)} placeholder={t.cal_tech} className="col-span-2 sm:col-span-1" />
+                        options={techOptionsFor(l.serviceId, l.techId)} placeholder={t.cal_tech} className="col-span-2 sm:col-span-1" />
                       <select value={l.startMin} onChange={e => updateLine(g.key, l.key, { startMin: +e.target.value })} className={SMALL} title={t.cal_start}>
                         {!TIME_OPTIONS.includes(l.startMin) && <option value={l.startMin}>{formatMinutes(l.startMin)}</option>}
                         {TIME_OPTIONS.map(m => <option key={m} value={m}>{formatMinutes(m)}</option>)}
@@ -386,7 +397,7 @@ export default function AppointmentForm({
                         {t.cal_requested}
                       </label>
                     </div>
-                    {warn && <p className="text-xs text-amber-700">{techs.find(x => x.id === l.techId)?.name} {t.cal_notTrained}</p>}
+                    {warn && <p className="text-xs text-amber-700">{allTechs.find(x => x.id === l.techId)?.name} {t.cal_notTrained}</p>}
                     {fairDay && l.serviceId && <FairPick t={t} pick={fairPickFor(gi, l)} current={l.techId} techs={techs}
                       onUse={id => updateLine(g.key, l.key, { techId: id })} />}
                   </div>

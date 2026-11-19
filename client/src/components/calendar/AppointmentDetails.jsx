@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, MessageSquare } from 'lucide-react'
+import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, AlertTriangle, MessageSquare } from 'lucide-react'
 import { hasOpenChangeRequest } from '../../lib/db.js'
 import { fmt } from '../../utils/calculations.js'
 import { formatMinutes, formatDateLabel, formatDuration, utcToSalon, techColor } from '../../utils/schedule.mjs'
@@ -154,6 +154,11 @@ export default function AppointmentDetails({
                         {tech?.name ?? '—'}
                         {it.tech_requested && <Heart size={11} className="text-pink-500 fill-pink-500" />}
                       </p>
+                      {tech && !tech.is_active && !done && (
+                        <p className="text-xs text-amber-700 mt-0.5 flex items-center gap-1">
+                          <AlertTriangle size={11} className="shrink-0" /> {t.cal_techInactive}
+                        </p>
+                      )}
                     </div>
                     {needsPrice(appt, it) && canEdit && onSetPrice
                       ? <PriceInput t={t} quick={quickPricesFor(it.service_id)} onSave={p => onSetPrice(it.id, p)} />
