@@ -494,13 +494,19 @@ export default function BookingPage() {
                   const m = serviceMap.get(it.mainId)
                   if (!m) return null
                   const addonNames = it.addonIds.map(id => serviceMap.get(id)?.name).filter(Boolean)
+                  const itemPrice = [it.mainId, ...it.addonIds].reduce((x, id) => x + (serviceMap.get(id)?.price ?? 0), 0)
                   return (
-                    <p key={it.mainId} className="text-sm text-gray-800">
-                      {m.name}{addonNames.length > 0 && <span className="text-gray-400"> + {addonNames.join(', ')}</span>}
-                    </p>
+                    <div key={it.mainId} className="flex justify-between gap-3 text-sm text-gray-800">
+                      <span>{m.name}{addonNames.length > 0 && <span className="text-gray-400"> + {addonNames.join(', ')}</span>}</span>
+                      <span className="text-gray-900 font-medium whitespace-nowrap">{priceText(itemPrice)}</span>
+                    </div>
                   )
                 })}
               </div>
+              <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 font-semibold text-gray-900 text-sm">
+                <span>Subtotal</span><span>{totalText(total, priceVaries)}</span>
+              </div>
+              <p className="text-xs text-gray-400 mt-1">Plus tax.{priceVaries && ' TBD prices are set at the salon.'}</p>
             </div>
           )}
           {guests.length > 1 && (
@@ -629,11 +635,6 @@ export default function BookingPage() {
             )}
           </div>
           <BookingSummary summary={result} />
-          <div className="bg-pink-50 rounded-2xl p-4 text-sm text-pink-900">
-            Need to change something? Go to <Link to="/book/manage" className="font-semibold underline">Manage booking</Link> and
-            enter your booking ID{result.code ? <> (<span className="font-mono font-semibold">{result.code}</span>)</> : ''}, or
-            your phone number and last name. Take a screenshot to keep it handy.
-          </div>
           {accountOffer && (
             <CreateAccountForm token={accountOffer.token} code={accountOffer.code} email={accountOffer.email}
               title="Save your booking history"
@@ -647,6 +648,10 @@ export default function BookingPage() {
           <button onClick={startOver} className="w-full border border-gray-300 bg-white rounded-xl py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50">
             Book another appointment
           </button>
+          <div className="bg-pink-50 rounded-2xl p-4 text-sm text-pink-900">
+            Need to change something? Go to <Link to="/book/manage" className="font-semibold underline">Manage booking</Link> and
+            enter your booking ID{result.code ? <> (<span className="font-mono font-semibold">{result.code}</span>)</> : ''}.
+          </div>
         </div>
       )}
     </BookShell>
