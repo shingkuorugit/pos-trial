@@ -2,9 +2,10 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
-import { Plus, Edit2, Archive, ArchiveRestore, Check, X, ChevronDown, ChevronRight } from 'lucide-react'
+import { Plus, Edit2, Check, X, ChevronDown, ChevronRight } from 'lucide-react'
 import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 import ArchiveTechDialog from '../../components/ArchiveTechDialog.jsx'
+import Switch from '../../components/Switch.jsx'
 import { fill } from '../../utils/adminTranslations.js'
 
 const EMPTY = { name: '', commission_pct: '', is_active: true }
@@ -203,13 +204,7 @@ export default function Techs() {
               >
                 <Edit2 size={14} />
               </button>
-              <button
-                onClick={() => setArchiving(tech)}
-                className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700"
-                title={t.ar_archive}
-              >
-                <Archive size={16} />
-              </button>
+              <Switch on={true} title={t.ar_archive} onChange={() => setArchiving(tech)} />
             </div>
           </div>
         ))}
@@ -227,10 +222,7 @@ export default function Techs() {
               {techs.filter(x => !x.is_active).map(tech => (
                 <div key={tech.id} className="flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0">
                   <Link to={`/admin/techs/${tech.id}`} className="text-gray-500 hover:text-pink-700 hover:underline">{tech.name}</Link>
-                  <button onClick={() => restore(tech)} title={t.ar_restoreT}
-                    className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50">
-                    <ArchiveRestore size={14} /> {t.ar_restore}
-                  </button>
+                  <Switch on={false} title={t.ar_restoreT} onChange={() => restore(tech)} />
                 </div>
               ))}
             </div>

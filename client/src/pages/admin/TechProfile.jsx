@@ -9,8 +9,9 @@ import {
 import ShiftEditor from '../../components/booking/ShiftEditor.jsx'
 import { useLanguage } from '../../context/LanguageContext'
 import { fill } from '../../utils/adminTranslations.js'
-import { ChevronLeft, Check, User, Scissors, CalendarDays, Plane, Plus, Trash2, Copy, Archive, ArchiveRestore } from 'lucide-react'
+import { ChevronLeft, Check, User, Scissors, CalendarDays, Plane, Plus, Trash2, Copy } from 'lucide-react'
 import ArchiveTechDialog from '../../components/ArchiveTechDialog.jsx'
+import Switch from '../../components/Switch.jsx'
 
 const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
@@ -204,20 +205,11 @@ function DetailsCard({ tech, onSaved }) {
       </div>
       {state.error && <p className="text-sm text-red-600 mt-3">{state.error}</p>}
       <div className="border-t border-gray-100 mt-4 pt-4 flex flex-wrap items-center justify-between gap-2">
-        {tech.is_active ? (
-          <button type="button" onClick={() => setArchiving(true)}
-            className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50">
-            <Archive size={14} /> {t.ar_archive}
-          </button>
-        ) : (
-          <>
-            <p className="text-sm text-gray-500">{t.ar_archivedNote}</p>
-            <button type="button" onClick={restore} title={t.ar_restoreT}
-              className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50">
-              <ArchiveRestore size={14} /> {t.ar_restore}
-            </button>
-          </>
-        )}
+        <div className="flex items-center gap-2.5">
+          <Switch on={tech.is_active} title={tech.is_active ? t.ar_archive : t.ar_restoreT}
+            onChange={next => (next ? restore() : setArchiving(true))} />
+          <span className="text-sm text-gray-700">{tech.is_active ? t.staff_activeBadge : t.ar_archivedNote}</span>
+        </div>
       </div>
       {archiving && (
         <ArchiveTechDialog tech={tech} onClose={() => setArchiving(false)}

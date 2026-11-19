@@ -2,11 +2,12 @@ import { useState, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { supabase } from '../lib/supabase.js'
 import { useLanguage } from '../context/LanguageContext'
-import { Plus, Edit2, Archive, ArchiveRestore, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck } from 'lucide-react'
+import { Plus, Edit2, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck } from 'lucide-react'
 import { ROLES } from '../utils/roles.js'
 import SearchableSelect from '../components/SearchableSelect.jsx'
 import { useAuth } from '../context/AuthContext'
 import ArchiveTechDialog from '../components/ArchiveTechDialog.jsx'
+import Switch from '../components/Switch.jsx'
 
 
 const ROLE_COLORS = {
@@ -298,17 +299,9 @@ export default function StaffSettings() {
                 <button onClick={() => startEdit(tech)} disabled={editingId !== null} className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
                   <Edit2 size={13} /> {t.techs_edit}
                 </button>
-                {tech.is_active ? (
-                  <button onClick={() => setArchiving(tech)} disabled={editingId !== null} title={t.ar_archive}
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed">
-                    <Archive size={18} />
-                  </button>
-                ) : (
-                  <button onClick={() => restore(tech)} disabled={editingId !== null} title={t.ar_restoreT}
-                    className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
-                    <ArchiveRestore size={13} /> {t.ar_restore}
-                  </button>
-                )}
+                <Switch on={tech.is_active} disabled={editingId !== null}
+                  title={tech.is_active ? t.ar_archive : t.ar_restoreT}
+                  onChange={next => (next ? restore(tech) : setArchiving(tech))} />
               </div>
             </div>
           )

@@ -480,7 +480,7 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 
 ## Archiving staff
 
-- Techs are never deleted (slips, payroll and reports point at them). "Archive" = `nail_techs.is_active = false` via `components/ArchiveTechDialog.jsx` (Techs list, Staff & logins, tech profile); blocked while they have upcoming pending/booked/arrived/started bookings. Restore any time.
+- Techs are never deleted (slips, payroll and reports point at them). "Archive" = `nail_techs.is_active = false` via `components/ArchiveTechDialog.jsx` (Techs list, Staff & logins, tech profile); blocked while they have upcoming pending/booked/arrived/started bookings. Restore any time. The on-screen control is a `components/Switch.jsx` toggle, not an instant flip: switching it off opens `ArchiveTechDialog` (same safety check) before anything is written; switching it on calls `db.setTechArchived(id, false)` immediately since restoring has nothing to confirm.
 - Archived techs are hidden from the calendar, slip form, booking, shifts and fair share, but: Calendar still shows their column (read-only) on days they have bookings, and Payroll payslips still list them (all-payslips includes them only if they worked in the range). Their login is separate: remove it in Staff & logins.
 
 ## Staff activity log (owner only)
