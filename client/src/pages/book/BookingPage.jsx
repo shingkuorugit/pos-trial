@@ -24,6 +24,7 @@ const DEFAULT_STAY = 180
 // Services priced $0 in the catalog are "custom price" — set by staff at checkout.
 const priceText = p => (p > 0 ? fmt(p) : 'TBD')
 const totalText = (total, varies) => (!varies ? fmt(total) : total > 0 ? `${fmt(total)} + TBD` : 'TBD')
+const round2 = n => Math.round(n * 100) / 100
 
 // Group an ordered add-on list by category (already ordered by the API —
 // category sort_order, then service order/name — so this just clusters it,
@@ -516,10 +517,25 @@ export default function BookingPage() {
                   )
                 })}
               </div>
-              <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 font-semibold text-gray-900 text-sm">
-                <span>Subtotal</span><span>{totalText(total, priceVaries)}</span>
-              </div>
-              <p className="text-xs text-gray-400 mt-1">Plus tax.{priceVaries && ' TBD prices are set at the salon.'}</p>
+              {config.taxRate > 0 ? (
+                <>
+                  <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 text-sm text-gray-700">
+                    <span>Subtotal</span><span>{totalText(total, priceVaries)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm text-gray-700">
+                    <span>Tax ({(config.taxRate * 100).toFixed(2).replace(/\.?0+$/, '')}%)</span>
+                    <span>{priceVaries ? (total > 0 ? `${fmt(round2(total * config.taxRate))} + TBD` : 'TBD') : fmt(round2(total * config.taxRate))}</span>
+                  </div>
+                  <div className="flex justify-between pt-2 mt-1 border-t border-gray-100 font-semibold text-gray-900 text-sm">
+                    <span>Total</span><span>{totalText(round2(total + total * config.taxRate), priceVaries)}</span>
+                  </div>
+                </>
+              ) : (
+                <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 font-semibold text-gray-900 text-sm">
+                  <span>Subtotal</span><span>{totalText(total, priceVaries)}</span>
+                </div>
+              )}
+              {priceVaries && <p className="text-xs text-gray-400 mt-1">TBD prices are set at the salon.</p>}
             </div>
           )}
           {guests.length > 1 && (
@@ -571,7 +587,7 @@ export default function BookingPage() {
             guests: planData.guests.map(g => ({ ...g, name: g.index === 0 ? 'You' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
           }}>
             <p className="text-xs text-gray-400 mt-1">
-              Plus tax. Pay at the salon.{priceVaries && ' TBD prices are set at the salon.'}
+              Pay at the salon.{priceVaries && ' TBD prices are set at the salon.'}
             </p>
           </BookingSummary>
 
@@ -911,9 +927,34 @@ export function BookingSummary({ summary, children }) {
           ))}
         </div>
       ))}
-      <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 font-semibold text-gray-900 text-sm">
-        <span>Total</span><span>{totalText(summary.total, summary.guests.some(g => g.services.some(x => !(x.price > 0))))}</span>
-      </div>
+      {(() => {
+        const varies = summary.guests.some(g => g.services.some(x => !(x.price > 0)))
+        const subtotal = summary.subtotal ?? summary.total
+        const taxRate = summary.taxRate ?? 0
+        const taxAmount = summary.taxAmount ?? 0
+        if (taxRate <= 0) {
+          return (
+            <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 font-semibold text-gray-900 text-sm">
+              <span>Total</span><span>{totalText(summary.total, varies)}</span>
+            </div>
+          )
+        }
+        const pct = (taxRate * 100).toFixed(2).replace(/\.?0+$/, '')
+        return (
+          <>
+            <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 text-sm text-gray-700">
+              <span>Subtotal</span><span>{totalText(subtotal, varies)}</span>
+            </div>
+            <div className="flex justify-between text-sm text-gray-700">
+              <span>Tax ({pct}%)</span>
+              <span>{varies ? (taxAmount > 0 ? `${fmt(taxAmount)} + TBD` : 'TBD') : fmt(taxAmount)}</span>
+            </div>
+            <div className="flex justify-between pt-2 mt-1 border-t border-gray-100 font-semibold text-gray-900 text-sm">
+              <span>Total</span><span>{totalText(summary.total, varies)}</span>
+            </div>
+          </>
+        )
+      })()}
       {children}
     </div>
   )

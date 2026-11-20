@@ -381,7 +381,15 @@ export const db = {
   },
 
   async updateClient(id, data) {
-    await supabase.from('clients').update(data).eq('id', id)
+    const { error } = await supabase.from('clients').update(data).eq('id', id)
+    if (error) throw new Error(error.message)
+  },
+
+  /** Staff set a client's favourite techs on their behalf (migration 032) —
+   * same cap of 3 as the client's own picker on "My Appointments". */
+  async setPreferredTechs(clientId, techIds) {
+    const { error } = await supabase.from('clients').update({ preferred_tech_ids: techIds.slice(0, 3) }).eq('id', clientId)
+    if (error) throw new Error(error.message)
   },
 
   async getSlipCountByClient(clientId) {

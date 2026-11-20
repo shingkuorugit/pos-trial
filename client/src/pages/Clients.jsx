@@ -177,18 +177,42 @@ function OnlineAccount({ clientId }) {
  * marketing consent. Staff can record consent given in person (CASL keeps
  * when + where).
  */
-function ClientChoices({ client }) {
+const MAX_FAVOURITE_TECHS = 3
+
+function ClientChoices({ client, onUpdated }) {
   const [techs, setTechs] = useState([])
+  const [favBusy, setFavBusy] = useState(false)
+  const [favError, setFavError] = useState('')
   const [optIn, setOptIn] = useState(!!client.marketing_opt_in)
   const [consentAt, setConsentAt] = useState(client.marketing_consent_at ?? null)
   const [source, setSource] = useState(client.marketing_consent_source ?? null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => { db.getTechs().then(setTechs).catch(() => {}) }, [])
+  useEffect(() => { db.getTechs().then(ts => setTechs(ts.filter(t => t.is_active))).catch(() => {}) }, [])
   if (client.marketing_opt_in === undefined) return null // migration 032 not run yet
 
-  const favNames = (client.preferred_tech_ids ?? []).map(id => techs.find(t => t.id === id)?.name).filter(Boolean)
+  // The parent (ClientDetail) owns the up-to-date client record; onUpdated
+  // feeds a save straight back into it, so favIds always reflects what's saved.
+  const favIds = client.preferred_tech_ids ?? []
+
+  async function toggleFav(techId) {
+    const has = favIds.includes(techId)
+    if (!has && favIds.length >= MAX_FAVOURITE_TECHS) {
+      setFavError(`Up to ${MAX_FAVOURITE_TECHS} favourites.`)
+      return
+    }
+    const next = has ? favIds.filter(id => id !== techId) : [...favIds, techId]
+    setFavBusy(true); setFavError('')
+    try {
+      await db.setPreferredTechs(client.id, next)
+      onUpdated?.({ preferred_tech_ids: next })
+    } catch (err) {
+      setFavError(err.message)
+    } finally {
+      setFavBusy(false)
+    }
+  }
 
   async function toggle(next) {
     setBusy(true); setError('')
@@ -206,7 +230,23 @@ function ClientChoices({ client }) {
     <div className="text-sm border border-gray-200 rounded-xl p-3 flex flex-col gap-2.5">
       <div>
         <p className="font-medium text-gray-800">Favourite techs</p>
-        <p className="text-xs text-gray-500 mt-0.5">{favNames.length ? favNames.join(', ') : 'None chosen'}</p>
+        <p className="text-xs text-gray-400 mt-0.5 mb-1.5">Shown first when the client books online. Up to {MAX_FAVOURITE_TECHS}.</p>
+        {techs.length === 0 ? (
+          <p className="text-xs text-gray-400">No active techs.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {techs.map(t => {
+              const on = favIds.includes(t.id)
+              return (
+                <button key={t.id} type="button" disabled={favBusy} onClick={() => toggleFav(t.id)} aria-pressed={on}
+                  className={`rounded-full px-3 py-1 text-xs border disabled:opacity-50 ${on ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-300 text-gray-700 hover:border-pink-300'}`}>
+                  {t.name}
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {favError && <p className="text-xs text-red-600 mt-1">{favError}</p>}
       </div>
       <label className="flex items-start gap-2.5 cursor-pointer">
         <input type="checkbox" className="w-4 h-4 mt-0.5 accent-pink-600" checked={optIn} disabled={busy} onChange={e => toggle(e.target.checked)} />
@@ -224,15 +264,50 @@ function ClientChoices({ client }) {
   )
 }
 
-function ClientDetail({ client, onClose }) {
+function ClientDetail({ client: initialClient, onClose, onSaved }) {
   const loyaltyOn = useLoyaltyOn()
   const [expandedDate, setExpandedDate] = useState(null)
+  const [client, setClient] = useState(initialClient)
+  const [editing, setEditing] = useState(false)
+  const [form, setForm] = useState({ phone: client.phone ?? '', email: client.email ?? '', notes: client.notes ?? '' })
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const { t } = useLanguage()
 
   const visitDates = client.visit_dates ?? (client.last_visit_date ? [client.last_visit_date] : [])
 
   function toggleDate(date) {
     setExpandedDate(prev => prev === date ? null : date)
+  }
+
+  function startEdit() {
+    setForm({ phone: client.phone ?? '', email: client.email ?? '', notes: client.notes ?? '' })
+    setSaveError('')
+    setEditing(true)
+  }
+
+  function applyLocal(patch) {
+    setClient(c => ({ ...c, ...patch }))
+    onSaved?.(patch)
+  }
+
+  async function saveInfo(e) {
+    e.preventDefault()
+    setSaving(true); setSaveError('')
+    const patch = {
+      phone: form.phone.trim() || null,
+      email: form.email.trim() || null,
+      notes: form.notes.trim() || null,
+    }
+    try {
+      await db.updateClient(client.id, patch)
+      applyLocal(patch)
+      setEditing(false)
+    } catch (err) {
+      setSaveError(err.message)
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -257,34 +332,71 @@ function ClientDetail({ client, onClose }) {
         </div>
 
         <div className="overflow-y-auto px-6 pb-6 flex flex-col gap-5">
-          <div className="flex flex-col gap-1.5 text-sm">
-            {client.phone && (
-              <div className="flex gap-3">
-                <span className="text-gray-400 w-14 shrink-0">{t.clients_phone}</span>
-                <span className="text-gray-800">{formatPhone(client.phone)}</span>
+          {editing ? (
+            <form onSubmit={saveInfo} className="flex flex-col gap-3 text-sm bg-gray-50 border border-gray-200 rounded-xl p-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_phone}</label>
+                <input type="tel" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
+                  placeholder="1 416-555-0101"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
               </div>
-            )}
-            {client.email && (
-              <div className="flex gap-3">
-                <span className="text-gray-400 w-14 shrink-0">{t.clients_email}</span>
-                <span className="text-gray-800">{client.email}</span>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_email}</label>
+                <input type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
               </div>
-            )}
-            {client.notes && (
-              <div className="flex gap-3">
-                <span className="text-gray-400 w-14 shrink-0">{t.clients_notes}</span>
-                <span className="text-gray-700 italic">{client.notes}</span>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_notes}</label>
+                <textarea rows={2} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
               </div>
-            )}
-            {client.created_at && (
-              <div className="flex gap-3">
-                <span className="text-gray-400 w-14 shrink-0">{t.clients_since}</span>
-                <span className="text-gray-500">{formatDate(client.created_at.slice(0, 10))}</span>
+              {saveError && <p className="text-xs text-red-600">{saveError}</p>}
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setEditing(false)} disabled={saving}
+                  className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-1.5 text-sm hover:bg-white disabled:opacity-50">{t.clients_cancel}</button>
+                <button type="submit" disabled={saving}
+                  className="flex-1 bg-pink-600 text-white rounded-lg py-1.5 text-sm font-medium hover:bg-pink-700 disabled:opacity-60">
+                  {saving ? '…' : t.clients_save}
+                </button>
               </div>
-            )}
-          </div>
+            </form>
+          ) : (
+            <div className="flex flex-col gap-1.5 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Contact</span>
+                <button onClick={startEdit} className="text-xs font-semibold text-pink-600 hover:underline">{t.clients_edit}</button>
+              </div>
+              {client.phone && (
+                <div className="flex gap-3">
+                  <span className="text-gray-400 w-14 shrink-0">{t.clients_phone}</span>
+                  <span className="text-gray-800">{formatPhone(client.phone)}</span>
+                </div>
+              )}
+              {client.email && (
+                <div className="flex gap-3">
+                  <span className="text-gray-400 w-14 shrink-0">{t.clients_email}</span>
+                  <span className="text-gray-800">{client.email}</span>
+                </div>
+              )}
+              {client.notes && (
+                <div className="flex gap-3">
+                  <span className="text-gray-400 w-14 shrink-0">{t.clients_notes}</span>
+                  <span className="text-gray-700 italic">{client.notes}</span>
+                </div>
+              )}
+              {!client.phone && !client.email && !client.notes && (
+                <p className="text-xs text-gray-400">No phone, email or notes on file.</p>
+              )}
+              {client.created_at && (
+                <div className="flex gap-3">
+                  <span className="text-gray-400 w-14 shrink-0">{t.clients_since}</span>
+                  <span className="text-gray-500">{formatDate(client.created_at.slice(0, 10))}</span>
+                </div>
+              )}
+            </div>
+          )}
 
-          <ClientChoices client={client} />
+          <ClientChoices client={client} onUpdated={applyLocal} />
           <OnlineAccount clientId={client.id} />
 
           {visitDates.length > 0 && (
@@ -1084,7 +1196,16 @@ export default function Clients() {
         </div>
       )}
 
-      {selected && <ClientDetail client={selected} onClose={() => setSelected(null)} />}
+      {selected && (
+        <ClientDetail
+          client={selected}
+          onClose={() => setSelected(null)}
+          onSaved={patch => {
+            setSelected(c => ({ ...c, ...patch }))
+            setClients(cs => cs.map(c => (c.id === selected.id ? { ...c, ...patch } : c)))
+          }}
+        />
+      )}
 
       {mergeTarget && (
         <MergeModal

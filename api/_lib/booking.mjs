@@ -124,6 +124,7 @@ async function loadSettings(admin) {
     maxGroup: Math.min(10, Math.max(1, num(s.booking_max_group_size, 4))),
     cleanup: Math.min(60, Math.max(0, num(s.booking_cleanup_min, 5))),
     categoryOrder: parseCategoryOrder(s.booking_category_order),
+    taxRate: Math.max(0, Math.min(1, num(s.tax_rate, 0))),
   }
 }
 
@@ -410,7 +411,11 @@ function profileOf(acct) {
 }
 
 // ── Appointment helpers ─────────────────────────────────────────────────────
-function summarize(appt, techMap, allTechs) {
+const round2 = n => Math.round(n * 100) / 100
+
+/** taxRate: settings.taxRate at the time this is built — tax isn't stored
+ * per booking, so this always reflects the salon's current rate. */
+function summarize(appt, techMap, allTechs, taxRate = 0) {
   const items = [...(appt.items ?? [])].sort((a, b) => a.guest_index - b.guest_index || a.start_at.localeCompare(b.start_at))
   const techName = id => techMap.get(id)?.name ?? allTechs.get(id)?.name ?? 'Team member'
   const guests = []
@@ -426,6 +431,11 @@ function summarize(appt, techMap, allTechs) {
   }
   const first = items[0] ? utcToSalon(items[0].start_at) : null
   const lastEnd = items.reduce((m, it) => (it.end_at > m ? it.end_at : m), items[0]?.end_at ?? '')
+  // Tips aren't collected online, so there's nothing to tax but the services.
+  // Custom-price ("TBD") services aren't in this subtotal; their tax is added
+  // at checkout along with their price — same as the tax-TBD display rule below.
+  const subtotal = items.reduce((s, it) => s + (Number(it.price) || 0), 0)
+  const taxAmount = round2(subtotal * taxRate)
   return {
     code: appt.booking_code ?? null,
     // Open change request (migration 030); handled ones aren't shown to the client
@@ -436,7 +446,10 @@ function summarize(appt, techMap, allTechs) {
     start: first?.minutes ?? null,
     end: lastEnd ? utcToSalon(lastEnd).minutes : null,
     status: appt.status,
-    total: items.reduce((s, it) => s + (Number(it.price) || 0), 0),
+    subtotal,
+    taxRate,
+    taxAmount,
+    total: round2(subtotal + taxAmount),
     guests,
   }
 }
@@ -544,6 +557,7 @@ const actions = {
       salonName: settings.salonName,
       maxGroup: settings.maxGroup,
       cutoffHours: settings.cutoffHours,
+      taxRate: settings.taxRate,
       today: w.today,
       lastDate: w.lastDate,
       services: sortServices(catalog.services, settings.categoryOrder).map(s => ({
@@ -579,7 +593,7 @@ const actions = {
     if (!date) throw new PublicError(400, 'Please pick a date.')
     const assignment = await planAt(admin, catalog, settings, guests, date, body.start, null, validMaxStay(body.maxStay, guests))
     const rows = itemRows(null, guests, assignment, date)
-    return { plan: summarize({ customer_name: 'You', status: 'booked', items: rows }, catalog.techMap, new Map()) }
+    return { plan: summarize({ customer_name: 'You', status: 'booked', items: rows }, catalog.techMap, new Map(), settings.taxRate) }
   },
 
   async book(admin, body, req) {
@@ -624,7 +638,7 @@ const actions = {
     }
     await recordHit(admin, ipKey)
     return {
-      summary: summarize({ ...appt, items: rows }, catalog.techMap, new Map()),
+      summary: summarize({ ...appt, items: rows }, catalog.techMap, new Map(), settings.taxRate),
       // For "create an account" on the confirmation screen
       token: appt.manage_token,
       hasAccount: await hasAccount(admin, clientId),
@@ -678,7 +692,7 @@ const actions = {
       .filter(a => ACTIVE_STATUSES.includes(a.status) && Math.max(...a.items.map(it => Date.parse(it.end_at))) > now)
       .sort((a, b) => firstStartMs(a) - firstStartMs(b))
       .map(a => {
-        const s = { token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs) }
+        const s = { token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs, settings.taxRate) }
         // Phone + last name are easy to know; the booking ID is what proves it's
         // the client (it unlocks account creation), so don't reveal it here.
         if (body.code == null) s.code = null
@@ -776,7 +790,7 @@ const actions = {
     const upcoming = check(appts, 'appointments')
       .filter(a => (a.items ?? []).length && Math.max(...a.items.map(it => Date.parse(it.end_at))) > now)
       .sort((a, b) => firstStartMs(a) - firstStartMs(b))
-      .map(a => ({ token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs) }))
+      .map(a => ({ token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs, settings.taxRate) }))
     const history = check(slips, 'slips').map(s => ({
       date: s.date,
       total: Number(s.total) || 0,
@@ -914,7 +928,7 @@ const actions = {
     await admin.from('appointments').update({ seen_by_staff: false }).eq('id', appt.id)
     const techs = await allTechNames(admin)
     // The caller already proved the booking ID (loadForChange), so it's fine to return it
-    return { token: appt.manage_token, canChange: true, ...summarize({ ...appt, items: rows }, new Map(), techs) }
+    return { token: appt.manage_token, canChange: true, ...summarize({ ...appt, items: rows }, new Map(), techs, settings.taxRate) }
   },
 }
 
