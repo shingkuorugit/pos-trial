@@ -25,6 +25,19 @@ const DEFAULT_STAY = 180
 const priceText = p => (p > 0 ? fmt(p) : 'TBD')
 const totalText = (total, varies) => (!varies ? fmt(total) : total > 0 ? `${fmt(total)} + TBD` : 'TBD')
 
+// Group an ordered add-on list by category (already ordered by the API —
+// category sort_order, then service order/name — so this just clusters it,
+// it doesn't re-sort).
+function groupByCategory(list) {
+  const order = []
+  const byCat = new Map()
+  for (const item of list) {
+    if (!byCat.has(item.category)) { byCat.set(item.category, []); order.push(item.category) }
+    byCat.get(item.category).push(item)
+  }
+  return order.map(cat => [cat, byCat.get(cat)])
+}
+
 export default function BookingPage() {
   const [config, setConfig] = useState(null)
   const [loadError, setLoadError] = useState('')
@@ -802,31 +815,35 @@ function ServicePreviewModal({ main, preview, serviceMap, onToggleAddon, onCance
           </div>
 
           {addonList.length > 0 && (
-            <div>
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Add-ons (optional)</p>
-              <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden">
-                {addonList.map(a => {
-                  const on = preview.draftAddonIds.includes(a.id)
-                  return (
-                    <div key={a.id} className={`flex items-center gap-2 px-3 py-2.5 ${on ? 'bg-pink-50' : ''}`}>
-                      <button type="button" onClick={() => onToggleAddon(a.id)} aria-pressed={on}
-                        className="flex-1 min-w-0 flex items-center gap-3 text-left">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-gray-900 leading-snug">{a.name}</p>
-                          <p className="text-xs text-gray-500 leading-snug">
-                            {formatDuration(a.duration)} · <span className="font-medium text-gray-700">{priceText(a.price)}</span>
-                          </p>
-                          {a.description && <p className="text-[11px] text-gray-400 leading-snug mt-0.5 line-clamp-2 whitespace-pre-line">{a.description}</p>}
+            <div className="flex flex-col gap-4">
+              {groupByCategory(addonList).map(([cat, items]) => (
+                <div key={cat}>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{cat}</p>
+                  <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden">
+                    {items.map(a => {
+                      const on = preview.draftAddonIds.includes(a.id)
+                      return (
+                        <div key={a.id} className={`flex items-center gap-2 px-3 py-2.5 ${on ? 'bg-pink-50' : ''}`}>
+                          <button type="button" onClick={() => onToggleAddon(a.id)} aria-pressed={on}
+                            className="flex-1 min-w-0 flex items-center gap-3 text-left">
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-medium text-gray-900 leading-snug">{a.name}</p>
+                              <p className="text-xs text-gray-500 leading-snug">
+                                {formatDuration(a.duration)} · <span className="font-medium text-gray-700">{priceText(a.price)}</span>
+                              </p>
+                              {a.description && <p className="text-[11px] text-gray-400 leading-snug mt-0.5 line-clamp-2 whitespace-pre-line">{a.description}</p>}
+                            </div>
+                            <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-pink-600 text-white' : 'border border-gray-300 text-gray-500'}`}>
+                              {on ? <Check size={13} /> : <Plus size={13} />}
+                            </span>
+                          </button>
+                          {a.imageUrl && <AddonPhotoPeek url={a.imageUrl} />}
                         </div>
-                        <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-pink-600 text-white' : 'border border-gray-300 text-gray-500'}`}>
-                          {on ? <Check size={13} /> : <Plus size={13} />}
-                        </span>
-                      </button>
-                      {a.imageUrl && <AddonPhotoPeek url={a.imageUrl} />}
-                    </div>
-                  )
-                })}
-              </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>
