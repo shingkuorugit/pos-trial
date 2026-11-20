@@ -5,7 +5,11 @@ import { addDays, formatDateLabel, formatMinutes } from '../../utils/schedule.mj
 const WINDOW = 14
 
 /**
- * Date strip + start times. fetchSlots(from, days) → { slots: {date: [min]}, nextAvailable, lastDate }
+ * Date strip + start times.
+ * fetchSlots(from, days) → { slots: {date: [{start, spread}]}, nextAvailable, lastDate }
+ * `spread` = minutes between the earliest and latest guest's own start for that
+ * option (0 = everyone starts together). When a date has more than one spread
+ * value on offer, the smallest one is highlighted as the closest match.
  * `afterDates` (optional): rendered between the date strip and the times grid
  * — used by the booking page's merged tech+time step to list techs there.
  */
@@ -35,10 +39,15 @@ export default function DateTimePicker({ today, lastDate, fetchSlots, selected, 
   const days = Array.from({ length: WINDOW }, (_, i) => addDays(from, i)).filter(d => d <= lastDate)
   const loading = !data && !error
   const times = date && data ? data.slots[date] ?? [] : []
+  // Only worth flagging a "closest" option when this date actually offers more
+  // than one spread value — otherwise (solo, or a fully flexible group day)
+  // every option is equally good and highlighting one would be meaningless.
+  const spreadValues = [...new Set(times.map(t => t.spread))]
+  const bestSpread = spreadValues.length > 1 ? Math.min(...spreadValues) : null
   const groups = [
-    ['Morning', times.filter(m => m < 12 * 60)],
-    ['Afternoon', times.filter(m => m >= 12 * 60 && m < 17 * 60)],
-    ['Evening', times.filter(m => m >= 17 * 60)],
+    ['Morning', times.filter(t => t.start < 12 * 60)],
+    ['Afternoon', times.filter(t => t.start >= 12 * 60 && t.start < 17 * 60)],
+    ['Evening', times.filter(t => t.start >= 17 * 60)],
   ].filter(([, list]) => list.length)
 
   const monthLabel = formatDateLabel(days[0] ?? from, { month: 'long', year: 'numeric' })
@@ -112,14 +121,19 @@ export default function DateTimePicker({ today, lastDate, fetchSlots, selected, 
               <div key={label}>
                 <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{label}</p>
                 <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                  {list.map(m => {
+                  {list.map(({ start: m, spread }) => {
                     const active = selected?.date === date && selected?.start === m
+                    const isBest = bestSpread !== null && spread === bestSpread
                     return (
                       <button key={m} type="button" onClick={() => onSelect({ date, start: m })}
-                        className={`py-2.5 rounded-xl border text-sm font-medium transition-colors ${
-                          active ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-900 hover:border-pink-400'
+                        title={isBest ? 'Closest match for your group' : undefined}
+                        className={`py-2.5 rounded-xl border text-sm font-medium transition-colors flex flex-col items-center ${
+                          active ? 'bg-pink-600 border-pink-600 text-white'
+                            : isBest ? 'bg-green-50 border-green-400 text-green-900 hover:border-green-500'
+                              : 'bg-white border-gray-200 text-gray-900 hover:border-pink-400'
                         }`}>
                         {formatMinutes(m)}
+                        {isBest && <span className={`text-[10px] font-semibold uppercase tracking-wide ${active ? 'text-pink-100' : 'text-green-700'}`}>Closest</span>}
                       </button>
                     )
                   })}

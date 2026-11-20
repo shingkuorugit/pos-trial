@@ -20,6 +20,11 @@
 //  • Start times offered: the regular interval grid, plus the moment each
 //    tech becomes free after a booking + cleanup (e.g. 11:05), so the cleanup
 //    doesn't waste a whole interval.
+//  • A group's requested techs don't all have to free up at the exact same
+//    instant: findStartTimes always allows a bit of stagger internally (the
+//    caller upgrades maxStay for this — see validMaxStay in booking.mjs) so a
+//    near-miss (e.g. one tech free 10 minutes later) still turns up as an
+//    option, tagged with its spread, instead of the day looking fully booked.
 // ─────────────────────────────────────────────────────────────────────────────
 import { shiftsForDate, toMinutes } from './schedule.mjs'
 
@@ -250,7 +255,11 @@ function assignTakingTurns(day, guests, start, { maxStay, step = 15 }) {
 }
 
 /**
- * All start times (minutes) on this day that work for the whole booking.
+ * All start times on this day that work for the whole booking, as
+ * [{ start, spread }] — `spread` is how many minutes apart the latest guest's
+ * own start ends up from the earliest (0 = everyone starts together; a small
+ * caller-upgraded maxStay — see validMaxStay in booking.mjs — lets a near-miss
+ * still turn up here instead of the day coming back empty).
  * interval: slot step in minutes. earliest: first allowed minute (min notice).
  */
 export function findStartTimes(day, guests, { interval = 15, earliest = 0, maxStay = 0 } = {}) {
@@ -274,6 +283,22 @@ export function findStartTimes(day, guests, { interval = 15, earliest = 0, maxSt
   for (let t = Math.ceil(Math.max(lo, earliest) / interval) * interval; t + longest <= hi; t += interval) candidates.add(t)
   for (const t of extra) if (t >= earliest && t >= lo && t + longest <= hi) candidates.add(t)
 
-  return [...candidates].sort((a, b) => a - b)
-    .filter(start => assignAt(day, guests, start, { maxStay, step: interval }))
+  const out = []
+  for (const start of [...candidates].sort((a, b) => a - b)) {
+    const assignment = assignAt(day, guests, start, { maxStay, step: interval })
+    if (assignment) out.push({ start, spread: spreadOf(assignment) })
+  }
+  return out
+}
+
+/** Minutes between the earliest and latest guest's own start, in this assignment
+ * (0 = everyone starts together). Each guest's start is the earliest of their lines. */
+function spreadOf(assignment) {
+  const startByGuest = new Map()
+  for (const a of assignment) {
+    const cur = startByGuest.get(a.gi)
+    if (cur === undefined || a.start < cur) startByGuest.set(a.gi, a.start)
+  }
+  const starts = [...startByGuest.values()]
+  return Math.max(...starts) - Math.min(...starts)
 }

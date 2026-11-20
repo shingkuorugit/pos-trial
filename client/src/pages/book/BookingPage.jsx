@@ -709,7 +709,7 @@ function GroupTiming({ count, maxStay, onChange, sharedTechName }) {
       <p className="font-semibold text-gray-900 mb-0.5">How should your group of {count} be scheduled?</p>
       <p className="text-xs text-gray-500 mb-3">Taking turns finds more times, especially if you want the same professional.</p>
       <div className="flex gap-2">
-        {option(!turns, () => onChange(0), Users, 'Start together', 'Everyone starts at the same time, with different professionals.')}
+        {option(!turns, () => onChange(0), Users, 'Start together', "We'll try to get everyone starting at the same time — if that's not possible on a day, we'll show the closest option.")}
         {option(turns, () => onChange(turns ? maxStay : DEFAULT_STAY), ArrowDownUp, 'Take turns', 'Back to back if needed. You may wait for each other.')}
       </div>
       {turns && (
@@ -724,7 +724,7 @@ function GroupTiming({ count, maxStay, onChange, sharedTechName }) {
       {!turns && sharedTechName && (
         <p className="flex gap-2 text-xs text-amber-800 bg-amber-50 rounded-xl px-3 py-2 mt-3">
           <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-          More than one person chose {sharedTechName}, so you can't all start together. Choose "Take turns" to see times.
+          More than one person chose {sharedTechName}, who can only do one at a time — we'll find you the closest times, one after the other.
         </p>
       )}
     </div>

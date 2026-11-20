@@ -287,12 +287,22 @@ function normalizeGuests(raw, catalog, settings) {
   })
 }
 
-/** Group "take turns" option: total visit length in minutes, 0 = start together. */
+/**
+ * Group "take turns" option: total visit length in minutes, caller-chosen.
+ * Even when the group asked to "start together" (raw 0/unset), a group search
+ * always gets at least AUTO_SPREAD_CAP minutes of internal slack — so if the
+ * requested techs can't all start at the exact same instant on a given day,
+ * the closest achievable combination still turns up (tagged with its spread by
+ * findStartTimes) instead of that day coming back with nothing at all. A
+ * caller-chosen "take turns" window larger than the cap is still honoured.
+ */
 const MAX_STAY_LIMIT = 8 * 60
+const AUTO_SPREAD_CAP = 180
 function validMaxStay(raw, guests) {
+  if (guests.length < 2) return 0
   const n = Math.round(Number(raw))
-  if (guests.length < 2 || !Number.isFinite(n) || n <= 0) return 0
-  return Math.min(MAX_STAY_LIMIT, Math.max(60, n))
+  const requested = Number.isFinite(n) && n > 0 ? Math.min(MAX_STAY_LIMIT, Math.max(60, n)) : 0
+  return Math.max(requested, AUTO_SPREAD_CAP)
 }
 
 function validDate(d) { return typeof d === 'string' && DATE_RE.test(d) ? d : null }
@@ -876,7 +886,7 @@ const actions = {
     if (!canChange(appt, settings)) throw new PublicError(403, 'This booking can no longer be changed online. Please call the salon.')
     const catalog = await loadCatalog(admin)
     const guests = guestsFromAppointment(appt, catalog)
-    return slotsResponse(admin, catalog, settings, guests, body, appt.id)
+    return slotsResponse(admin, catalog, settings, guests, body, appt.id, validMaxStay(body.maxStay, guests))
   },
 
   async reschedule(admin, body) {
@@ -888,7 +898,7 @@ const actions = {
     if (!date) throw new PublicError(400, 'Please pick a date.')
     const catalog = await loadCatalog(admin)
     const guests = guestsFromAppointment(appt, catalog)
-    const assignment = await planAt(admin, catalog, settings, guests, date, body.start, appt.id)
+    const assignment = await planAt(admin, catalog, settings, guests, date, body.start, appt.id, validMaxStay(body.maxStay, guests))
 
     // Swap items safely: switch old ones off → insert new → delete old
     const oldIds = appt.items.map(i => i.id)
