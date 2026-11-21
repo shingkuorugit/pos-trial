@@ -18,7 +18,7 @@ import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/avail
 import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
 import { parseCategoryOrder, sortServices, isAddonCategory } from '../../client/src/utils/serviceOrder.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
-import { sendStaffNotification } from './email.mjs'
+import { sendStaffNotification, sendClientEmail } from './email.mjs'
 import {
   hashPassword, verifyPassword, burnPasswordCheck, newSessionToken, hashToken, validSessionToken, normEmail, weakPasswordReason,
   PASSWORD_MIN, SESSION_DAYS_REMEMBER, SESSION_HOURS_SHORT,
@@ -128,6 +128,9 @@ async function loadSettings(admin) {
     categoryOrder: parseCategoryOrder(s.booking_category_order),
     taxRate: Math.max(0, Math.min(1, num(s.tax_rate, 0))),
     notifyEmails: parseNotifyEmails(s.notify_emails),
+    // Safe-by-default: anything other than the literal string 'false' (including
+    // the key not existing yet on an older DB) means client emails stay blocked.
+    clientEmailsBlocked: s.client_emails_disabled !== 'false',
   }
 }
 
@@ -136,6 +139,15 @@ function notifyStaff(settings, { subject, text, replyTo }) {
   if (!settings.notifyEmails?.length) return
   sendStaffNotification({ to: settings.notifyEmails, salonName: settings.salonName, subject, text, replyTo })
     .catch(() => {}) // sendStaffNotification already swallows its own errors; this is just a backstop
+}
+
+// Fire-and-forget client email, gated by the owner's client_emails_disabled
+// switch; reply-to is the salon's own first notify address (if any), so a
+// client's reply reaches the salon rather than the shared platform sender.
+function notifyClient(settings, email, { subject, text }) {
+  if (settings.clientEmailsBlocked || !email) return
+  sendClientEmail({ to: email, salonName: settings.salonName, subject, text, replyTo: settings.notifyEmails?.[0] })
+    .catch(() => {})
 }
 
 async function loadCatalog(admin) {
@@ -425,7 +437,7 @@ const round2 = n => Math.round(n * 100) / 100
 
 /** taxRate: settings.taxRate at the time this is built — tax isn't stored
  * per booking, so this always reflects the salon's current rate. */
-function summarize(appt, techMap, allTechs, taxRate = 0) {
+export function summarize(appt, techMap, allTechs, taxRate = 0) {
   const items = [...(appt.items ?? [])].sort((a, b) => a.guest_index - b.guest_index || a.start_at.localeCompare(b.start_at))
   const techName = id => techMap.get(id)?.name ?? allTechs.get(id)?.name ?? 'Team member'
   const guests = []
@@ -482,6 +494,31 @@ function emailBodyFor(summary, appt) {
     '',
     `Total: $${summary.total.toFixed(2)}`,
     `Booking ID: ${summary.code ?? appt.booking_code ?? 'N/A'}`,
+  ].join('\n')
+}
+
+// Client-facing version of emailBodyFor: a greeting instead of the
+// Client/Phone/Email header block (the recipient already knows their own
+// contact info), used for booking confirmation and reschedule emails.
+export function clientEmailBodyFor(summary, appt, intro, salonName) {
+  const time = summary.start != null
+    ? `${formatTime(fromMinutes(summary.start))}${summary.end != null ? ` – ${formatTime(fromMinutes(summary.end))}` : ''}`
+    : 'N/A'
+  return [
+    `Hi ${appt.customer_name || 'there'},`,
+    '',
+    intro,
+    '',
+    `Date: ${summary.date ?? 'N/A'}`,
+    `Time: ${time}`,
+    '',
+    'Services:',
+    ...summary.guests.flatMap(g => g.services.map(s => `  - ${s.name} with ${s.tech} ($${s.price.toFixed(2)})`)),
+    '',
+    `Total: $${summary.total.toFixed(2)}`,
+    `Booking ID: ${summary.code ?? appt.booking_code ?? 'N/A'}`,
+    '',
+    `— ${salonName}`,
   ].join('\n')
 }
 
@@ -673,6 +710,14 @@ const actions = {
       subject: `New booking — ${name}, ${summary.date ?? date}`,
       text: emailBodyFor(summary, appt),
       replyTo: customer.email || undefined,
+    })
+    notifyClient(settings, customer.email, {
+      subject: status === 'pending' ? `Booking request received — ${settings.salonName}` : `Booking confirmed — ${settings.salonName}`,
+      text: clientEmailBodyFor(summary, appt,
+        status === 'pending'
+          ? 'We received your booking request and will confirm it shortly.'
+          : 'Your booking is confirmed. We look forward to seeing you!',
+        settings.salonName),
     })
     return {
       summary,
@@ -953,6 +998,19 @@ const actions = {
       ].join('\n'),
       replyTo: appt.customer_email || undefined,
     })
+    const { date: cancelDate, start: cancelStart } = summarize(appt, new Map(), new Map(), settings.taxRate)
+    notifyClient(settings, appt.customer_email, {
+      subject: `Booking cancelled — ${settings.salonName}`,
+      text: [
+        `Hi ${appt.customer_name || 'there'},`,
+        '',
+        `Your appointment at ${settings.salonName}${cancelDate ? ` on ${cancelDate}` : ''}${cancelStart != null ? ` at ${formatTime(fromMinutes(cancelStart))}` : ''} has been cancelled as requested.`,
+        '',
+        `Booking ID: ${appt.booking_code ?? 'N/A'}`,
+        '',
+        `— ${settings.salonName}`,
+      ].join('\n'),
+    })
     return { ok: true }
   },
 
@@ -995,6 +1053,10 @@ const actions = {
       subject: `Rescheduled — ${appt.customer_name || 'booking'}${appt.booking_code ? ` (${appt.booking_code})` : ''}`,
       text: emailBodyFor(summary, appt),
       replyTo: appt.customer_email || undefined,
+    })
+    notifyClient(settings, appt.customer_email, {
+      subject: `Booking rescheduled — ${settings.salonName}`,
+      text: clientEmailBodyFor(summary, appt, 'Your booking has been rescheduled. Updated details below.', settings.salonName),
     })
     // The caller already proved the booking ID (loadForChange), so it's fine to return it
     return { token: appt.manage_token, canChange: true, ...summary }

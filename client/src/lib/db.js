@@ -834,6 +834,25 @@ export const db = {
     await replaceApptItems(id, items, allowOverlap)
   },
 
+  /**
+   * After a staff member moves an appointment on the Calendar and chooses to
+   * tell the client: sends the email server-side (api/_lib/staffNotify.mjs —
+   * needs the service role key, so it can't happen directly from here). A
+   * no-op server-side if client emails are off or the booking has no email on
+   * file; either way this never throws for that, only for an actual failure.
+   */
+  async notifyClientReschedule(appointmentId) {
+    const { data: { session } } = await supabase.auth.getSession()
+    const res = await fetch('/api/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+      body: JSON.stringify({ action: 'reschedule', appointmentId }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || 'Could not send the email.')
+    return data
+  },
+
   /** Fill in a TBD price on one booked service and keep the appointment total in step. */
   async setAppointmentItemPrice(apptId, itemId, price) {
     const { error } = await supabase.from('appointment_items').update({ price }).eq('id', itemId)

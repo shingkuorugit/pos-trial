@@ -100,6 +100,26 @@ export default function AdminSettings() {
     } catch { /* leave the list as-is; user can retry */ }
   }
 
+  // Client-facing emails — off by default (anything but the literal string
+  // 'false' counts as off), toggled instantly like Loyalty.
+  const clientEmailsOn = settings?.client_emails_disabled === 'false'
+  const [ceSwitching, setCeSwitching] = useState(false)
+  const [ceError, setCeError] = useState('')
+
+  async function toggleClientEmails() {
+    const next = clientEmailsOn ? 'true' : 'false'
+    setCeSwitching(true)
+    setCeError('')
+    try {
+      await db.updateSettings({ client_emails_disabled: next })
+      set('client_emails_disabled', next)
+    } catch (err) {
+      setCeError(err.message || t.ad_switchFail)
+    } finally {
+      setCeSwitching(false)
+    }
+  }
+
   // Loyalty on/off saves right away (not with the Save button).
   const loyaltyOn = isLoyaltyOn(settings)
   const [switching, setSwitching]     = useState(false)
@@ -401,6 +421,20 @@ export default function AdminSettings() {
             <Plus size={14} /> {t.ad_notifyAdd}
           </button>
         </form>
+      </div>
+
+      {/* ── Client Confirmation Emails ── */}
+      <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <h2 className="font-semibold text-gray-800 flex items-center gap-2">
+            <Mail size={16} /> {t.ad_clientEmails}
+          </h2>
+          <LoyaltySwitch on={clientEmailsOn} busy={ceSwitching} onChange={toggleClientEmails} t={t} />
+        </div>
+        <p className="text-xs text-gray-500">
+          {clientEmailsOn ? t.ad_clientEmailsOnD : t.ad_clientEmailsOffD}
+        </p>
+        {ceError && <p className="text-xs text-red-600 mt-2">{ceError}</p>}
       </div>
 
       {/* ── Discount Presets ── */}

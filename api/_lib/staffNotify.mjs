@@ -1,0 +1,78 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Staff-triggered client email — "Send an email update to the client?" after a
+// staff member moves an appointment on the Calendar. Unlike api/_lib/booking.mjs
+// (the public, anonymous booking API), every call here must be a signed-in
+// staff member: the client sends its own Supabase access token as a Bearer
+// header, verified against auth.getUser() + user_profiles, the same pattern
+// api/users.js uses for the owner-only user management endpoint.
+//
+// Calendar moves are written directly from the client to Supabase (RLS, no
+// serverless function — see CLAUDE.md "Booking System"), so this endpoint
+// only ever SENDS the email; it never touches appointment data itself.
+// ─────────────────────────────────────────────────────────────────────────────
+import { sendClientEmail } from './email.mjs'
+import { summarize, clientEmailBodyFor } from './booking.mjs'
+import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
+
+const STAFF_ROLES = ['owner', 'manager', 'receptionist', 'tech']
+
+/** The calling staff member ({ id, name }), or null if not a valid staff session. */
+async function verifyStaff(req, admin) {
+  const token = (req.headers.authorization ?? '').replace('Bearer ', '')
+  if (!token) return null
+  const { data: { user } } = await admin.auth.getUser(token)
+  if (!user) return null
+  const { data: profile } = await admin.from('user_profiles').select('role, name').eq('id', user.id).single()
+  if (!profile || !STAFF_ROLES.includes(profile.role)) return null
+  return { id: user.id, name: profile.name }
+}
+
+export function createNotifyHandler(getAdmin) {
+  return async function notifyHandler(req, res) {
+    res.setHeader('Cache-Control', 'no-store')
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+    const admin = getAdmin()
+
+    const staff = await verifyStaff(req, admin)
+    if (!staff) return res.status(403).json({ error: 'Staff login required.' })
+
+    let body = req.body ?? {}
+    if (typeof body === 'string') { try { body = JSON.parse(body) } catch { body = {} } }
+    const appointmentId = String(body.appointmentId ?? '')
+    if (!appointmentId) return res.status(400).json({ error: 'appointmentId required.' })
+    if (body.action !== 'reschedule') return res.status(400).json({ error: 'Unknown action.' })
+
+    try {
+      const [{ data: appt }, { data: settingsRows }, { data: techs }] = await Promise.all([
+        admin.from('appointments').select('*, items:appointment_items(*)').eq('id', appointmentId).maybeSingle(),
+        admin.from('app_settings').select('key, value'),
+        admin.from('nail_techs').select('id, name'),
+      ])
+      if (!appt) return res.status(404).json({ error: 'Appointment not found.' })
+
+      const s = Object.fromEntries((settingsRows ?? []).map(r => [r.key, r.value]))
+      // Same safe-by-default rule as the public booking API: anything but the
+      // literal string 'false' means client emails stay blocked.
+      if (s.client_emails_disabled !== 'false') return res.status(200).json({ sent: false, reason: 'disabled' })
+      if (!appt.customer_email) return res.status(200).json({ sent: false, reason: 'no_email' })
+
+      const salonName = s.salon_name || 'Nail Salon'
+      const taxRate = Math.max(0, Math.min(1, Number(s.tax_rate) || 0))
+      const techMap = new Map((techs ?? []).map(tc => [tc.id, tc]))
+      const summary = summarize(appt, techMap, new Map(), taxRate)
+      const notifyEmails = parseNotifyEmails(s.notify_emails)
+
+      await sendClientEmail({
+        to: appt.customer_email,
+        salonName,
+        subject: `Booking rescheduled — ${salonName}`,
+        text: clientEmailBodyFor(summary, appt, 'Your booking has been rescheduled. Updated details below.', salonName),
+        replyTo: notifyEmails[0],
+      })
+      return res.status(200).json({ sent: true })
+    } catch (err) {
+      console.error('[notify]', err)
+      return res.status(500).json({ error: 'Something went wrong sending the email.' })
+    }
+  }
+}

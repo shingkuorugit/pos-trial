@@ -87,6 +87,9 @@ export const adminEn = {
   ad_notifyInvalid: 'Enter a valid email address',
   ad_notifyDup:     'That email is already on the list',
   ad_notifyEmpty:   'No notification emails yet — add one below.',
+  ad_clientEmails:  'Client Confirmation Emails',
+  ad_clientEmailsOnD:  'On — clients get their own email when a booking is made, cancelled, or rescheduled online.',
+  ad_clientEmailsOffD: 'Off (default) — no emails go to clients. Staff notification emails still go out, so you can confirm everything is set up correctly before turning this on.',
 
   // Reset credits dialog
   ad_wrongPw:      'Incorrect password.',
@@ -366,6 +369,9 @@ export const adminVi = {
   ad_notifyInvalid: 'Vui lòng nhập email hợp lệ',
   ad_notifyDup:     'Email này đã có trong danh sách',
   ad_notifyEmpty:   'Chưa có email thông báo nào — thêm một email ở dưới.',
+  ad_clientEmails:  'Email Xác Nhận Cho Khách',
+  ad_clientEmailsOnD:  'Đang bật — khách sẽ nhận email riêng khi đặt lịch, hủy, hoặc đổi lịch trực tuyến.',
+  ad_clientEmailsOffD: 'Đang tắt (mặc định) — không gửi email cho khách. Email thông báo cho nhân viên vẫn được gửi, để bạn kiểm tra cài đặt trước khi bật tính năng này.',
 
   // Reset credits dialog
   ad_wrongPw:      'Sai mật khẩu.',

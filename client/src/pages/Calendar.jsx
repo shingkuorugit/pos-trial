@@ -53,6 +53,7 @@ export default function Calendar() {
   const [maxGroupSize, setMaxGroupSize] = useState(4)
   const [cleanup, setCleanup] = useState(5)
   const [lunchMin, setLunchMin] = useState(30)
+  const [clientEmailsOn, setClientEmailsOn] = useState(false)
   // Range data
   const [shiftData, setShiftData] = useState({ patterns: [], overrides: [], timeOff: [] })
   const [cal, setCal] = useState({ appointments: [], blocks: [] })
@@ -108,6 +109,7 @@ export default function Calendar() {
         setMaxGroupSize(Number(settings.booking_max_group_size) || 4)
         setLunchMin(Number(settings.lunch_duration_min) > 0 ? Number(settings.lunch_duration_min) : 30)
         setCleanup(settings.booking_cleanup_min != null && !isNaN(Number(settings.booking_cleanup_min)) ? Number(settings.booking_cleanup_min) : 5)
+        setClientEmailsOn(settings.client_emails_disabled === 'false')
       })
       .catch(err => setError(err.message))
   }, [])
@@ -315,7 +317,25 @@ export default function Calendar() {
         const items = ev.appt.items.map(it => (it.id === ev.item.id ? { ...it, tech_id: targetTech, start_at: startAt, end_at: endAt } : it))
         // Optimistic: show it in the new spot right away
         setCal(c => ({ ...c, appointments: c.appointments.map(a => (a.id === ev.appt.id ? { ...a, items } : a)) }))
-        await withOverlapConfirm(allowOverlap => db.moveAppointment(ev.appt.id, items, { allowOverlap }))
+
+        const when = `${formatDateLabel(targetDate, { weekday: 'short', month: 'short', day: 'numeric' })}, ${formatMinutes(newStart)}`
+        const confirmed = await askConfirm({
+          title: t.cal_moveTitle,
+          message: t.cal_moveMsg.replace('{when}', when),
+          confirmLabel: t.cal_moveConfirm,
+        })
+        if (!confirmed) { reload(); return } // revert — nothing was ever written
+
+        const saved = await withOverlapConfirm(allowOverlap => db.moveAppointment(ev.appt.id, items, { allowOverlap }))
+        if (saved && clientEmailsOn && ev.appt.customer_email) {
+          const sendEmail = await askConfirm({
+            title: t.cal_emailTitle,
+            message: t.cal_emailMsg.replace('{name}', ev.appt.customer_name || ''),
+            confirmLabel: t.cal_emailSend,
+            cancelLabel: t.cal_emailSkip,
+          })
+          if (sendEmail) db.notifyClientReschedule(ev.appt.id).catch(err => setError(err.message))
+        }
       }
     } catch (err) {
       setError(err.message)
@@ -593,7 +613,7 @@ export default function Calendar() {
           title={confirmState.title}
           message={confirmState.message}
           confirmLabel={confirmState.confirmLabel}
-          cancelLabel={t.cal_cancel}
+          cancelLabel={confirmState.cancelLabel ?? t.cal_cancel}
           onConfirm={() => { confirmState.resolve(true); setConfirmState(null) }}
           onCancel={() => { confirmState.resolve(false); setConfirmState(null) }}
         />
