@@ -45,7 +45,10 @@ jobs:
           else
             git remote add core "https://github.com/${{ vars.CORE_REPO }}.git"
           fi
-          git fetch core main
+          # checkout@v4 leaves this repo's own GITHUB_TOKEN as an Authorization
+          # header for all of github.com, which overrides CORE_TOKEN and can't
+          # see core ("Repository not found"). Clear it for this fetch only.
+          git -c http.https://github.com/.extraheader= fetch core main
           if git merge-base --is-ancestor core/main HEAD; then
             echo "Already up to date with core."
             echo "uptodate=1" >> "$GITHUB_OUTPUT"
