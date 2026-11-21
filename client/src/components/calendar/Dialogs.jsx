@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { X, AlertTriangle, Utensils } from 'lucide-react'
+import { X, AlertTriangle, Info, Utensils } from 'lucide-react'
 import { db } from '../../lib/db.js'
 import { formatMinutes, formatDuration, formatDateLabel, salonToUtc, utcToSalon, addDays, shiftsForDate, toMinutes } from '../../utils/schedule.mjs'
 import { LUNCH_REASON } from '../../utils/calendar.js'
@@ -7,13 +7,14 @@ import { LUNCH_REASON } from '../../utils/calendar.js'
 const SMALL = 'border border-gray-300 rounded-lg px-2 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 const TIMES = Array.from({ length: ((23 * 60 + 45) - 5 * 60) / 15 + 1 }, (_, i) => 5 * 60 + i * 15)
 
-export function ConfirmDialog({ title, message, confirmLabel, cancelLabel, onConfirm, onCancel }) {
+/** infoOnly: a note to acknowledge rather than a yes/no decision — one button, no cancel option. */
+export function ConfirmDialog({ title, message, confirmLabel, cancelLabel, onConfirm, onCancel, infoOnly }) {
   return (
     <div className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4" onClick={onCancel}>
       <div className="bg-white rounded-xl w-full max-w-sm p-5" onClick={e => e.stopPropagation()}>
         <div className="flex items-start gap-3 mb-4">
-          <div className="w-9 h-9 rounded-full bg-amber-100 flex items-center justify-center shrink-0">
-            <AlertTriangle size={18} className="text-amber-600" />
+          <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${infoOnly ? 'bg-gray-100' : 'bg-amber-100'}`}>
+            {infoOnly ? <Info size={18} className="text-gray-500" /> : <AlertTriangle size={18} className="text-amber-600" />}
           </div>
           <div>
             <h3 className="font-semibold text-gray-900">{title}</h3>
@@ -21,7 +22,9 @@ export function ConfirmDialog({ title, message, confirmLabel, cancelLabel, onCon
           </div>
         </div>
         <div className="flex gap-2">
-          <button onClick={onCancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{cancelLabel}</button>
+          {!infoOnly && (
+            <button onClick={onCancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{cancelLabel}</button>
+          )}
           <button onClick={onConfirm} autoFocus className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700">{confirmLabel}</button>
         </div>
       </div>

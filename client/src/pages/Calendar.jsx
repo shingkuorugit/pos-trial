@@ -327,14 +327,25 @@ export default function Calendar() {
         if (!confirmed) { reload(); return } // revert — nothing was ever written
 
         const saved = await withOverlapConfirm(allowOverlap => db.moveAppointment(ev.appt.id, items, { allowOverlap }))
-        if (saved && clientEmailsOn && ev.appt.customer_email) {
-          const sendEmail = await askConfirm({
-            title: t.cal_emailTitle,
-            message: t.cal_emailMsg.replace('{name}', ev.appt.customer_name || ''),
-            confirmLabel: t.cal_emailSend,
-            cancelLabel: t.cal_emailSkip,
-          })
-          if (sendEmail) db.notifyClientReschedule(ev.appt.id).catch(err => setError(err.message))
+        if (saved && ev.appt.customer_email) {
+          if (clientEmailsOn) {
+            const sendEmail = await askConfirm({
+              title: t.cal_emailTitle,
+              message: t.cal_emailMsg.replace('{name}', ev.appt.customer_name || ''),
+              confirmLabel: t.cal_emailSend,
+              cancelLabel: t.cal_emailSkip,
+            })
+            if (sendEmail) db.notifyClientReschedule(ev.appt.id).catch(err => setError(err.message))
+          } else {
+            // Client emails are off platform-wide — still surface that a client
+            // email would have gone out here, rather than silently skipping it.
+            await askConfirm({
+              title: t.cal_emailTitle,
+              message: t.cal_emailOffMsg.replace('{name}', ev.appt.customer_name || ''),
+              confirmLabel: t.cal_ok,
+              infoOnly: true,
+            })
+          }
         }
       }
     } catch (err) {
@@ -614,6 +625,7 @@ export default function Calendar() {
           message={confirmState.message}
           confirmLabel={confirmState.confirmLabel}
           cancelLabel={confirmState.cancelLabel ?? t.cal_cancel}
+          infoOnly={confirmState.infoOnly}
           onConfirm={() => { confirmState.resolve(true); setConfirmState(null) }}
           onCancel={() => { confirmState.resolve(false); setConfirmState(null) }}
         />
