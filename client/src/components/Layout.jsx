@@ -166,16 +166,18 @@ export default function Layout({ children }) {
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
       <header className="bg-white border-b border-gray-200 sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
-          <Link to="/slips" className="font-bold text-pink-600 text-lg truncate max-w-[45vw]">{salonName || 'Nail POS'}</Link>
+        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+          <Link to="/slips" className="font-bold text-pink-600 text-lg truncate max-w-[45vw] shrink-0">{salonName || 'Nail POS'}</Link>
 
-          {/* Desktop nav */}
-          <nav className="hidden md:flex items-center gap-1">
+          {/* Desktop nav — min-w-0 + overflow-x-auto so a long list (owner has 10+ items)
+              scrolls within the nav itself on a narrower screen (e.g. an iPad), instead of
+              forcing the whole page wider and dragging the page content along with it. */}
+          <nav className="hidden md:flex items-center gap-1 min-w-0 overflow-x-auto">
             {navItems.map(({ to, label, icon: Icon, badge, warn }) => (
               <Link
                 key={to}
                 to={to}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors shrink-0 whitespace-nowrap ${
                   location.pathname.startsWith(to)
                     ? 'bg-pink-50 text-pink-700'
                     : 'text-gray-600 hover:bg-gray-100'
@@ -189,7 +191,7 @@ export default function Layout({ children }) {
             ))}
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={toggle}
               className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-100 transition-colors select-none"

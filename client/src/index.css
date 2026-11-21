@@ -8,4 +8,14 @@ body {
 
 #root {
   min-height: 100vh;
+  min-height: 100dvh; /* iOS Safari's address bar makes 100vh taller than what's actually visible */
+}
+
+/* iOS Safari zooms the whole page in when a focused input/select's font is
+   under 16px. Scoped to iOS only (this @supports check is iOS-Safari-specific)
+   so every other platform keeps its normal text-sm form fields. */
+@supports (-webkit-touch-callout: none) {
+  input, select, textarea {
+    font-size: 16px;
+  }
 }

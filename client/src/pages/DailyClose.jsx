@@ -142,10 +142,12 @@ const METHODS = [
 ]
 
 function Tooltip({ text }) {
+  // :hover never fires on a touchscreen — the button is focusable so a tap
+  // (which focuses it) reveals the tooltip too; tapping elsewhere blurs it away.
   return (
-    <span className="relative group inline-flex items-center ml-1.5 cursor-help">
-      <span className="w-3.5 h-3.5 rounded-full bg-gray-200 text-gray-500 text-[10px] font-bold flex items-center justify-center leading-none select-none">?</span>
-      <span className="pointer-events-none absolute left-5 top-0 z-50 hidden group-hover:block bg-gray-800 text-white text-xs rounded-lg px-2.5 py-1.5 w-56 whitespace-normal shadow-lg">
+    <span className="relative group inline-flex items-center ml-1.5">
+      <button type="button" className="w-3.5 h-3.5 rounded-full bg-gray-200 text-gray-500 text-[10px] font-bold flex items-center justify-center leading-none select-none cursor-help focus:outline-none focus:ring-2 focus:ring-pink-400">?</button>
+      <span className="pointer-events-none absolute left-5 top-0 z-50 hidden group-hover:block group-focus-within:block bg-gray-800 text-white text-xs rounded-lg px-2.5 py-1.5 w-56 whitespace-normal shadow-lg">
         {text}
       </span>
     </span>
