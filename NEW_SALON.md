@@ -122,9 +122,11 @@ Example salon name: **salon-b**. Replace it with the real name each time.
    | `VITE_SUPABASE_URL` | Project URL |
    | `VITE_SUPABASE_ANON_KEY` | anon key |
    | `SUPABASE_SERVICE_ROLE_KEY` | service role key (**secret**: never put it in code or git) |
+   | `RESEND_API_KEY` | optional — enables staff notification emails. Generate a **new, separate** sending-scoped API key in the shared Resend account for this salon (don't reuse another salon's key) — same account/domain, isolated per salon. |
+   | `EMAIL_FROM_ADDRESS` | optional, required alongside `RESEND_API_KEY` — the one shared verified sending address (e.g. `bookings@mail.yourplatform.com`), same for every salon. |
 
 3. **Deploy.** Open the site, log in as the owner, and set up the salon:
-   - Admin → Settings: salon name, tax rate, card fee and cash discount, loyalty
+   - Admin → Settings: salon name, tax rate, card fee and cash discount, loyalty, notification emails
    - Admin → Services, Nail Techs, Shifts
    - Admin → Appointment Settings: booking rules, then turn on online booking when ready
    - Staff & logins: create logins for staff
@@ -164,7 +166,8 @@ Replace `CUSTOM.md` in the salon repo with that salon's tweaks as you make them
 - [ ] Supabase project created and database set up
 - [ ] Sign-ups turned off
 - [ ] Owner login created and set to `owner`
-- [ ] Vercel project with the 3 environment variables, deployed
+- [ ] Vercel project with the 3 required environment variables, deployed
+- [ ] (optional) `RESEND_API_KEY` (own key per salon) + `EMAIL_FROM_ADDRESS` set, notification emails added in Admin → Settings
 - [ ] Salon settings, services, techs and shifts entered
 - [ ] `CORE_REPO` variable, `CORE_TOKEN` secret, Actions allowed to create PRs
 - [ ] "Core update" test run done

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
-import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock } from 'lucide-react'
+import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail } from 'lucide-react'
 import { supabase } from '../../lib/supabase.js'
 import { useAuth } from '../../context/AuthContext'
 import { isLoyaltyOn, notifyLoyaltyChanged } from '../../hooks/useLoyalty.js'
@@ -10,6 +10,7 @@ import { fill } from '../../utils/adminTranslations.js'
 import { ReviewMark } from '../../components/SetupReview.jsx'
 import { useSetupReview } from '../../hooks/useSetupReview.js'
 import ResetRequestBanner from '../../components/ResetRequestBanner.jsx'
+import { parseNotifyEmails, isValidEmail } from '../../utils/notifyEmails.mjs'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -65,6 +66,39 @@ export default function AdminSettings() {
   }
 
   function set(key, value) { setSettings(s => ({ ...s, [key]: value })) }
+
+  // Notification emails — a JSON array string in settings.notify_emails, saved
+  // with the rest of the form (same batched Save button).
+  const [newNotifyEmail, setNewNotifyEmail] = useState('')
+  const [notifyError, setNotifyError] = useState('')
+  const notifyEmails = parseNotifyEmails(settings?.notify_emails)
+
+  // Saved immediately (like toggleLoyalty) rather than batched with the main
+  // Save button, so this row can have its own form/Enter-key without
+  // submitting the big settings form around it.
+  async function handleAddNotifyEmail(e) {
+    e.preventDefault()
+    const email = newNotifyEmail.trim().toLowerCase()
+    if (!isValidEmail(email)) { setNotifyError(t.ad_notifyInvalid); return }
+    if (notifyEmails.includes(email)) { setNotifyError(t.ad_notifyDup); return }
+    setNotifyError('')
+    const next = JSON.stringify([...notifyEmails, email])
+    try {
+      await db.updateSettings({ notify_emails: next })
+      set('notify_emails', next)
+      setNewNotifyEmail('')
+    } catch (err) {
+      setNotifyError(err.message || t.ad_saveFailed)
+    }
+  }
+
+  async function handleRemoveNotifyEmail(email) {
+    const next = JSON.stringify(notifyEmails.filter(e => e !== email))
+    try {
+      await db.updateSettings({ notify_emails: next })
+      set('notify_emails', next)
+    } catch { /* leave the list as-is; user can retry */ }
+  }
 
   // Loyalty on/off saves right away (not with the Save button).
   const loyaltyOn = isLoyaltyOn(settings)
@@ -322,6 +356,52 @@ export default function AdminSettings() {
           <p className="text-sm text-red-600 text-center">{saveError}</p>
         )}
       </form>
+
+      {/* ── Notification Emails ── */}
+      <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
+        <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
+          <Mail size={16} /> {t.ad_notifyEmails}
+        </h2>
+        <p className="text-xs text-gray-500 mb-4">
+          {t.ad_notifyEmailsD}
+        </p>
+        {notifyEmails.length === 0 ? (
+          <p className="text-xs text-gray-400 mb-3">{t.ad_notifyEmpty}</p>
+        ) : (
+          <ul className="flex flex-col gap-2 mb-4">
+            {notifyEmails.map(email => (
+              <li key={email} className="flex items-center justify-between gap-2 bg-gray-50 rounded-lg px-3 py-2">
+                <span className="text-sm text-gray-700">{email}</span>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveNotifyEmail(email)}
+                  className="text-gray-400 hover:text-red-500"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form onSubmit={handleAddNotifyEmail} className="flex items-start gap-2">
+          <div className="flex-1">
+            <input
+              type="email"
+              value={newNotifyEmail}
+              onChange={e => { setNewNotifyEmail(e.target.value); setNotifyError('') }}
+              placeholder={fill(t.ad_eg, { x: 'owner@salon.com' })}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+            />
+            {notifyError && <p className="text-xs text-red-600 mt-1">{notifyError}</p>}
+          </div>
+          <button
+            type="submit"
+            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          >
+            <Plus size={14} /> {t.ad_notifyAdd}
+          </button>
+        </form>
+      </div>
 
       {/* ── Discount Presets ── */}
       <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">

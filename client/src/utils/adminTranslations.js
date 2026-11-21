@@ -80,6 +80,14 @@ export const adminEn = {
   ad_nameReq:      'Name is required',
   ad_valueReq:     'Value must be greater than 0',
 
+  // Notification emails
+  ad_notifyEmails:  'Notification Emails',
+  ad_notifyEmailsD: 'These addresses get an email whenever a booking is made, changed, cancelled, or a change is requested online.',
+  ad_notifyAdd:     'Add email',
+  ad_notifyInvalid: 'Enter a valid email address',
+  ad_notifyDup:     'That email is already on the list',
+  ad_notifyEmpty:   'No notification emails yet — add one below.',
+
   // Reset credits dialog
   ad_wrongPw:      'Incorrect password.',
   ad_resetFail:    'Reset failed — try again.',
@@ -350,6 +358,14 @@ export const adminVi = {
   ad_presetName:   'Tên (vd: Giảm Giá Học Sinh)',
   ad_nameReq:      'Cần nhập tên',
   ad_valueReq:     'Giá trị phải lớn hơn 0',
+
+  // Notification emails
+  ad_notifyEmails:  'Email Thông Báo',
+  ad_notifyEmailsD: 'Các địa chỉ này sẽ nhận email mỗi khi có đặt lịch, thay đổi, hủy, hoặc yêu cầu thay đổi trực tuyến.',
+  ad_notifyAdd:     'Thêm email',
+  ad_notifyInvalid: 'Vui lòng nhập email hợp lệ',
+  ad_notifyDup:     'Email này đã có trong danh sách',
+  ad_notifyEmpty:   'Chưa có email thông báo nào — thêm một email ở dưới.',
 
   // Reset credits dialog
   ad_wrongPw:      'Sai mật khẩu.',

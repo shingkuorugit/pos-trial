@@ -500,3 +500,11 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 - Techs: "My schedule" (`/my-schedule`, `pages/MySchedule.jsx`) — see their week + regular hours, change their own upcoming days only (not regular hours, not time off).
 
 - **No payment processing** — app records how payment was made, does not process cards
+
+## Staff notification emails (migration 038)
+
+- Owner-entered addresses (Admin → Settings → Notification Emails, `app_settings.notify_emails`, a JSON array, saved immediately — not batched with the rest of the form) each get an email whenever the **public booking API** (`api/_lib/booking.mjs`) makes, cancels, or reschedules a booking, or receives an online change request. Parsed/validated by `client/src/utils/notifyEmails.mjs` (`parseNotifyEmails`/`isValidEmail`), shared by the Admin UI and the server.
+- **Scope: online/public booking actions only.** Staff-initiated changes made directly on the Calendar page go straight from the client to Supabase (no serverless function) and do **not** trigger these emails — only `book`/`cancel`/`reschedule`/`request-change` in `api/_lib/booking.mjs` do, via `notifyStaff()`.
+- Sending uses one **shared Resend account and verified domain** across every salon's deployment (salons won't set up their own) — personalized per salon via the From display name (`salonName`) and a Reply-To of the client's own email, no per-salon domain setup needed. `api/_lib/email.mjs`'s `sendStaffNotification` calls Resend's HTTP API directly via `fetch` (no SDK dependency).
+- Env vars (per salon, in that salon's Vercel project — see `NEW_SALON.md`): `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`. Neither set → sending is a silent no-op, feature is inert. **Security:** issue a separate, sending-scoped Resend API key per salon (same account) rather than reusing one key everywhere, so a compromised key only ever affects that one salon.
+- Sending is best-effort and never blocks the triggering action: all errors are caught and logged inside `sendStaffNotification`, never thrown. The recipient list always comes from this salon's own `app_settings` — never from request input — so the booking API can't be used as an open relay.

@@ -13,10 +13,12 @@
 //   account-create / account-login / account-me / account-logout  (client accounts, migration 031)
 //   account-update / account-password  (preferred techs, marketing consent, password; 032)
 // ─────────────────────────────────────────────────────────────────────────────
-import { addDays, salonToUtc, utcToSalon, techColor } from '../../client/src/utils/schedule.mjs'
+import { addDays, salonToUtc, utcToSalon, techColor, formatTime, fromMinutes } from '../../client/src/utils/schedule.mjs'
 import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
 import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
 import { parseCategoryOrder, sortServices, isAddonCategory } from '../../client/src/utils/serviceOrder.mjs'
+import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
+import { sendStaffNotification } from './email.mjs'
 import {
   hashPassword, verifyPassword, burnPasswordCheck, newSessionToken, hashToken, validSessionToken, normEmail, weakPasswordReason,
   PASSWORD_MIN, SESSION_DAYS_REMEMBER, SESSION_HOURS_SHORT,
@@ -125,7 +127,15 @@ async function loadSettings(admin) {
     cleanup: Math.min(60, Math.max(0, num(s.booking_cleanup_min, 5))),
     categoryOrder: parseCategoryOrder(s.booking_category_order),
     taxRate: Math.max(0, Math.min(1, num(s.tax_rate, 0))),
+    notifyEmails: parseNotifyEmails(s.notify_emails),
   }
+}
+
+// Fire-and-forget staff notification using this salon's settings; never throws.
+function notifyStaff(settings, { subject, text, replyTo }) {
+  if (!settings.notifyEmails?.length) return
+  sendStaffNotification({ to: settings.notifyEmails, salonName: settings.salonName, subject, text, replyTo })
+    .catch(() => {}) // sendStaffNotification already swallows its own errors; this is just a backstop
 }
 
 async function loadCatalog(admin) {
@@ -454,6 +464,27 @@ function summarize(appt, techMap, allTechs, taxRate = 0) {
   }
 }
 
+// Plain-text body for a staff notification email, from a summarize() result.
+function emailBodyFor(summary, appt) {
+  const time = summary.start != null
+    ? `${formatTime(fromMinutes(summary.start))}${summary.end != null ? ` – ${formatTime(fromMinutes(summary.end))}` : ''}`
+    : 'N/A'
+  return [
+    `Client: ${appt.customer_name || 'N/A'}`,
+    `Phone: ${appt.customer_phone || 'N/A'}`,
+    `Email: ${appt.customer_email || 'N/A'}`,
+    '',
+    `Date: ${summary.date ?? 'N/A'}`,
+    `Time: ${time}`,
+    '',
+    'Services:',
+    ...summary.guests.flatMap(g => g.services.map(s => `  - ${s.name} with ${s.tech} ($${s.price.toFixed(2)})`)),
+    '',
+    `Total: $${summary.total.toFixed(2)}`,
+    `Booking ID: ${summary.code ?? appt.booking_code ?? 'N/A'}`,
+  ].join('\n')
+}
+
 function firstStartMs(appt) {
   return Math.min(...(appt.items ?? []).map(it => Date.parse(it.start_at)))
 }
@@ -637,8 +668,14 @@ const actions = {
       throw new Error(`items insert: ${ins.error.message}`)
     }
     await recordHit(admin, ipKey)
+    const summary = summarize({ ...appt, items: rows }, catalog.techMap, new Map(), settings.taxRate)
+    notifyStaff(settings, {
+      subject: `New booking — ${name}, ${summary.date ?? date}`,
+      text: emailBodyFor(summary, appt),
+      replyTo: customer.email || undefined,
+    })
     return {
-      summary: summarize({ ...appt, items: rows }, catalog.techMap, new Map(), settings.taxRate),
+      summary,
       // For "create an account" on the confirmation screen
       token: appt.manage_token,
       hasAccount: await hasAccount(admin, clientId),
@@ -855,6 +892,7 @@ const actions = {
   },
 
   async 'request-change'(admin, body, req) {
+    const settings = await loadSettings(admin)
     const ipKey = `change:${clientIp(req)}`
     if (!(await isStaff(admin, req)) && await overLimit(admin, ipKey, CHANGE_LIMIT)) {
       throw new PublicError(429, 'Too many requests from this device. Please call the salon.')
@@ -875,6 +913,19 @@ const actions = {
     }).eq('id', appt.id)
     if (error) throw new Error(error.message)
     await recordHit(admin, ipKey)
+    notifyStaff(settings, {
+      subject: `Change request — ${appt.customer_name || 'booking'}${appt.booking_code ? ` (${appt.booking_code})` : ''}`,
+      text: [
+        `Client: ${appt.customer_name || 'N/A'}`,
+        `Phone: ${appt.customer_phone || 'N/A'}`,
+        `Email: ${appt.customer_email || 'N/A'}`,
+        `Booking ID: ${appt.booking_code ?? 'N/A'}`,
+        '',
+        'Requested change:',
+        message,
+      ].join('\n'),
+      replyTo: appt.customer_email || undefined,
+    })
     return { changeRequest: { message, at } }
   },
 
@@ -890,6 +941,18 @@ const actions = {
       cancel_reason: 'Cancelled by client online', seen_by_staff: false,
     }).eq('id', appt.id)
     if (error) throw new Error(error.message)
+    notifyStaff(settings, {
+      subject: `Cancelled — ${appt.customer_name || 'booking'}${appt.booking_code ? ` (${appt.booking_code})` : ''}`,
+      text: [
+        `Client: ${appt.customer_name || 'N/A'}`,
+        `Phone: ${appt.customer_phone || 'N/A'}`,
+        `Email: ${appt.customer_email || 'N/A'}`,
+        `Booking ID: ${appt.booking_code ?? 'N/A'}`,
+        '',
+        'Cancelled by client online.',
+      ].join('\n'),
+      replyTo: appt.customer_email || undefined,
+    })
     return { ok: true }
   },
 
@@ -927,8 +990,14 @@ const actions = {
     await admin.from('appointment_items').delete().in('id', oldIds)
     await admin.from('appointments').update({ seen_by_staff: false }).eq('id', appt.id)
     const techs = await allTechNames(admin)
+    const summary = summarize({ ...appt, items: rows }, new Map(), techs, settings.taxRate)
+    notifyStaff(settings, {
+      subject: `Rescheduled — ${appt.customer_name || 'booking'}${appt.booking_code ? ` (${appt.booking_code})` : ''}`,
+      text: emailBodyFor(summary, appt),
+      replyTo: appt.customer_email || undefined,
+    })
     // The caller already proved the booking ID (loadForChange), so it's fine to return it
-    return { token: appt.manage_token, canChange: true, ...summarize({ ...appt, items: rows }, new Map(), techs, settings.taxRate) }
+    return { token: appt.manage_token, canChange: true, ...summary }
   },
 }
 
