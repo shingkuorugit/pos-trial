@@ -25,6 +25,19 @@ const STEPS = ['techs', 'services', 'hours', 'clients', 'overlaps', 'confirm']
 const STEP_LABEL = { techs: 'Techs', services: 'Services', hours: 'Hours', clients: 'Clients', overlaps: 'Double-bookings', confirm: 'Confirm' }
 const WALK_IN = 'walk in'
 
+/** normalised name → clients with that name. Built once: normName is slow, and
+ *  matching thousands of booking names against thousands of clients by calling
+ *  it inside a loop froze the browser. */
+function indexClients(clients) {
+  const m = new Map()
+  for (const c of clients ?? []) {
+    const k = normName(c.name)
+    const list = m.get(k)
+    if (list) list.push(c); else m.set(k, [c])
+  }
+  return m
+}
+
 async function readSheetRows(file) {
   const buf = await file.arrayBuffer()
   const wb = /\.csv$/i.test(file.name)
@@ -142,10 +155,11 @@ export default function AppointmentImportModal({ onClose, onDone }) {
     setAddonCatConfirm(acc)
     // Clients
     const cp = {}
+    const index = indexClients(base.clients)
     for (const name of [...new Set(rows.map(r => r.client))]) {
       const key = normName(name)
       if (key === WALK_IN) continue
-      const matches = base.clients.filter(c => normName(c.name) === key)
+      const matches = index.get(key) ?? []
       cp[key] = matches.length === 1 ? matches[0].id : matches.length === 0 ? 'new' : ''
     }
     setClientPlan(cp)
@@ -178,6 +192,17 @@ export default function AppointmentImportModal({ onClose, onDone }) {
     for (const r of rows) { const k = normName(r.client); if (k !== WALK_IN && !m.has(k)) m.set(k, r.client) }
     return m
   }, [rows])
+  // Clients step summary — computed once per file, not on every render.
+  const clientIndex = useMemo(() => indexClients(base?.clients), [base])
+  const clientSummary = useMemo(() => {
+    const entries = [...clientNames.entries()]
+    return {
+      dupes:   entries.filter(([k]) => (clientIndex.get(k)?.length ?? 0) > 1),
+      matched: entries.filter(([k]) => clientIndex.get(k)?.length === 1),
+      fresh:   entries.filter(([k]) => !clientIndex.has(k)),
+      walkIns: appts.filter(a => normName(a.client) === WALK_IN).length,
+    }
+  }, [clientNames, clientIndex, appts])
   const existingSvc = key => base?.services.find(s => normName(s.name) === key)
   const finalTechName = n => {
     const p = techPlan[n]
@@ -680,11 +705,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
 
           {/* ── Clients ── */}
           {step === 'clients' && !saving && !result && (() => {
-            const entries = [...clientNames.entries()]
-            const dupes = entries.filter(([k]) => base.clients.filter(c => normName(c.name) === k).length > 1)
-            const matched = entries.filter(([k]) => base.clients.filter(c => normName(c.name) === k).length === 1)
-            const fresh = entries.filter(([k]) => !base.clients.some(c => normName(c.name) === k))
-            const walkIns = appts.filter(a => normName(a.client) === WALK_IN).length
+            const { dupes, matched, fresh, walkIns } = clientSummary
             return (
               <>
                 <p className="text-sm text-gray-600">Bookings are matched to your clients by name (the CRM appointment export has no phone or email).</p>
@@ -707,7 +728,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
                           <select value={clientPlan[k]} onChange={e => setClientPlan(cp => ({ ...cp, [k]: e.target.value }))}
                             className={`${INPUT} w-full ${!clientPlan[k] ? 'border-amber-400 bg-amber-50' : ''}`}>
                             {!clientPlan[k] && <option value="">Choose…</option>}
-                            {base.clients.filter(c => normName(c.name) === k).map(c => (
+                            {(clientIndex.get(k) ?? []).map(c => (
                               <option key={c.id} value={c.id}>{c.name} · {c.phone || 'no phone'} · {c.email || 'no email'}</option>
                             ))}
                             <option value="new">A different person: create a new client</option>
