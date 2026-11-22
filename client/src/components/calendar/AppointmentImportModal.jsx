@@ -201,7 +201,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
       const newNames = sourceTechs.filter(n => techPlan[n].choice === 'new').map(n => normName(techPlan[n].name))
       if (new Set(newNames).size !== newNames.length) return 'Two new techs have the same name.'
       const linked = sourceTechs.map(n => techPlan[n].choice).filter(c => c && c !== 'new')
-      if (new Set(linked).size !== linked.length) return 'Two Fresha team members are linked to the same tech.'
+      if (new Set(linked).size !== linked.length) return 'Two CRM team members are linked to the same tech.'
     }
     if (s === 'services') {
       for (const sv of services) {
@@ -283,8 +283,8 @@ export default function AppointmentImportModal({ onClose, onDone }) {
         } catch (err) { failed.push(`Service ${sv.name}: ${err.message}`) }
       }
       if (counts.services) {
-        review.services.push(`Added or updated ${counts.services} services with Fresha's names, categories, prices and lengths.`)
-        if (chosenNotMostCommon.length) review.services.push(`These had several prices/lengths in Fresha. Check the one you chose: ${chosenNotMostCommon.join('; ')}.`)
+        review.services.push(`Added or updated ${counts.services} services with CRM's names, categories, prices and lengths.`)
+        if (chosenNotMostCommon.length) review.services.push(`These had several prices/lengths in CRM. Check the one you chose: ${chosenNotMostCommon.join('; ')}.`)
         review.services.push('Check which services should be bookable online and add descriptions or quick prices if you use them.')
       }
 
@@ -323,7 +323,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
         } catch (err) { failed.push(`Hours for ${finalTechName(n)}: ${err.message}`) }
       }
       if (hoursSet.length) {
-        review.shifts.push(`Regular hours for ${hoursSet.join(', ')} were worked out from ${weeks} week${weeks > 1 ? 's' : ''} of Fresha bookings: earliest start to latest finish on each weekday.`)
+        review.shifts.push(`Regular hours for ${hoursSet.join(', ')} were worked out from ${weeks} week${weeks > 1 ? 's' : ''} of CRM bookings: earliest start to latest finish on each weekday.`)
         review.shifts.push('Weekdays with no bookings were set as days off, and real shifts may start earlier or end later. Check every tech\'s regular hours and lunch breaks.')
       }
 
@@ -331,7 +331,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
       if (setInterval_) {
         try {
           await db.updateSettings({ booking_slot_interval_min: interval })
-          review.booking.push(`Online booking start times set to every ${interval} min to match the Fresha bookings. Check this and the other booking rules (notice, cancel cutoff, approval).`)
+          review.booking.push(`Online booking start times set to every ${interval} min to match the CRM bookings. Check this and the other booking rules (notice, cancel cutoff, approval).`)
         } catch (err) { failed.push(`Booking interval: ${err.message}`) }
       }
 
@@ -343,7 +343,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
         if (v !== 'new') { clientFor[k] = clientById.get(v); continue }
         try {
           const c = await db.importInsert('clients', {
-            name: clientNames.get(k), notes: 'Added by the Fresha appointment import (no phone/email in that file)',
+            name: clientNames.get(k), notes: 'Added by the CRM appointment import (no phone/email in that file)',
             visit_count: 0, visit_dates: [], client_id_number: await db.getNextClientId(),
           })
           clientFor[k] = c; clientById.set(c.id, c); counts.clients++
@@ -396,7 +396,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
           status,
           source: key === WALK_IN ? 'walk_in' : a.online ? 'online' : 'staff',
           total_price: items.reduce((s, it) => s + (Number(it.price) || 0), 0),
-          internal_notes: [`Imported from Fresha (ref ${a.refs.join(', ')})`, tables.length ? `Table: ${tables.join(', ')}` : null].filter(Boolean).join(' · '),
+          internal_notes: [`Imported from CRM (ref ${a.refs.join(', ')})`, tables.length ? `Table: ${tables.join(', ')}` : null].filter(Boolean).join(' · '),
           import_refs: a.refs,
         }
         try {
@@ -446,7 +446,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
     <div className="fixed inset-0 z-50 bg-black/40 flex items-start sm:items-center justify-center p-2 sm:p-4">
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[95vh] flex flex-col">
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
-          <h2 className="font-bold text-gray-900 flex items-center gap-2"><FileSpreadsheet size={18} className="text-pink-600" /> Import appointments from Fresha</h2>
+          <h2 className="font-bold text-gray-900 flex items-center gap-2"><FileSpreadsheet size={18} className="text-pink-600" /> Import appointments from CRM</h2>
           {!saving && <button onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100"><X size={18} /></button>}
         </div>
 
@@ -469,8 +469,8 @@ export default function AppointmentImportModal({ onClose, onDone }) {
             <>
               {base.clients.length === 0 && !skipClientCheck && (
                 <Note>
-                  <p className="font-semibold">Import your Fresha client list first</p>
-                  <p className="mt-1">The appointment export only has client names. Importing the client list first (Clients → Import → Fresha client list) links each booking to the client's phone and email.</p>
+                  <p className="font-semibold">Import your CRM client list first</p>
+                  <p className="mt-1">The appointment export only has client names. Importing the client list first (Clients → Import → CRM client list) links each booking to the client's phone and email.</p>
                   <div className="flex flex-wrap gap-2 mt-3">
                     <button onClick={() => navigate('/clients')} className="rounded-lg bg-amber-500 text-white px-3 py-1.5 text-sm font-medium hover:bg-amber-600">Go to Clients</button>
                     <button onClick={() => setSkipClientCheck(true)} className="rounded-lg border border-amber-300 px-3 py-1.5 text-sm hover:bg-amber-100">Continue without clients</button>
@@ -481,20 +481,20 @@ export default function AppointmentImportModal({ onClose, onDone }) {
                 <>
                   {base.clients.length > 0 && (
                     <Note>
-                      <p className="font-semibold">Reminder: import the Fresha client list first</p>
-                      <p className="mt-1">You have <b>{base.clients.length}</b> client{base.clients.length !== 1 ? 's' : ''} on file. If you haven't imported your latest Fresha client list yet (Clients → Import → Fresha client list), do that first so bookings get each client's phone and email.</p>
+                      <p className="font-semibold">Reminder: import the CRM client list first</p>
+                      <p className="mt-1">You have <b>{base.clients.length}</b> client{base.clients.length !== 1 ? 's' : ''} on file. If you haven't imported your latest CRM client list yet (Clients → Import → CRM client list), do that first so bookings get each client's phone and email.</p>
                       <div className="flex flex-wrap gap-2 mt-3">
                         <button onClick={() => navigate('/clients')} className="rounded-lg border border-amber-300 px-3 py-1.5 text-sm hover:bg-amber-100">Go to Clients</button>
                       </div>
                     </Note>
                   )}
                   <div className="text-sm text-gray-600 space-y-1">
-                    <p>In Fresha, open <b>Reports → Appointment list</b>, choose a date range (a month or more works best) and export it as Excel or CSV. You can select several files.</p>
+                    <p>In CRM, open <b>Reports → Appointment list</b>, choose a date range (a month or more works best) and export it as Excel or CSV. You can select several files.</p>
                     <p>Nothing is saved until you've checked everything and pressed <b>Import</b> at the end.</p>
                   </div>
                   <label className={`flex flex-col items-center justify-center gap-2 border-2 border-dashed rounded-xl py-10 cursor-pointer ${parsing ? 'opacity-50' : 'hover:border-pink-400 hover:bg-pink-50'} border-gray-300`}>
                     {parsing ? <Loader2 className="animate-spin text-pink-600" /> : <Upload className="text-pink-600" />}
-                    <span className="text-sm font-medium text-gray-700">{parsing ? 'Reading…' : 'Choose Fresha export file(s)'}</span>
+                    <span className="text-sm font-medium text-gray-700">{parsing ? 'Reading…' : 'Choose CRM export file(s)'}</span>
                     <span className="text-xs text-gray-400">.xlsx or .csv</span>
                     <input type="file" multiple accept=".xlsx,.xls,.csv" className="hidden" disabled={parsing}
                       onChange={e => { handleFiles(e.target.files); e.target.value = '' }} />
@@ -565,7 +565,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
                         <div className="sm:col-span-2">
                           <label className="block text-xs font-medium text-gray-600 mb-1">Station (table / chair)</label>
                           <input value={p.station} onChange={e => set({ station: e.target.value })} placeholder="e.g. Nail Table 2" className={`${INPUT} w-full`} />
-                          <p className="text-xs text-gray-400 mt-1">Suggested from the Fresha resources this tech used.</p>
+                          <p className="text-xs text-gray-400 mt-1">Suggested from the CRM resources this tech used.</p>
                         </div>
                       )}
                     </div>
@@ -578,7 +578,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
           {/* ── Services ── */}
           {step === 'services' && !saving && !result && (
             <>
-              <p className="text-sm text-gray-600">Your system keeps <b>one price and one length per service</b>. When Fresha had several, choose which to use. Each imported appointment still keeps its exact Fresha price and time.</p>
+              <p className="text-sm text-gray-600">Your system keeps <b>one price and one length per service</b>. When CRM had several, choose which to use. Each imported appointment still keeps its exact CRM price and time.</p>
               {Object.keys(addonCatConfirm).length > 0 && (
                 <Section title="Possible add-on categories — please confirm">
                   <p className="text-sm text-gray-600 mb-2">
@@ -624,7 +624,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
               {services.some(s => s.variants.length === 1) && (
                 <Section title={`${services.filter(s => s.variants.length === 1).length} services with one price and length`}
                   right={<button onClick={() => setShowSimple(o => !o)} className="text-xs text-pink-600 flex items-center gap-1">{showSimple ? <>Hide <ChevronUp size={14} /></> : <>Show <ChevronDown size={14} /></>}</button>}>
-                  <p className="text-sm text-gray-500">These are added exactly as in Fresha.</p>
+                  <p className="text-sm text-gray-500">These are added exactly as in CRM.</p>
                   {showSimple && (
                     <ul className="mt-2 text-sm divide-y divide-gray-100">
                       {services.filter(s => s.variants.length === 1).map(sv => (
@@ -673,7 +673,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
               <p className="text-xs text-gray-500">Hours start the week of {formatDateLabel(mondayOf(dates[0]))} and repeat every week. Existing techs you linked are unticked by default so their current hours stay.</p>
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" checked={setInterval_} onChange={e => setSetInterval(e.target.checked)} className="accent-pink-600 mt-0.5" />
-                <span>Set online booking start times to <b>every {interval} min</b> (what the Fresha bookings use).</span>
+                <span>Set online booking start times to <b>every {interval} min</b> (what the CRM bookings use).</span>
               </label>
             </>
           )}
@@ -687,11 +687,11 @@ export default function AppointmentImportModal({ onClose, onDone }) {
             const walkIns = appts.filter(a => normName(a.client) === WALK_IN).length
             return (
               <>
-                <p className="text-sm text-gray-600">Bookings are matched to your clients by name (the Fresha appointment export has no phone or email).</p>
+                <p className="text-sm text-gray-600">Bookings are matched to your clients by name (the CRM appointment export has no phone or email).</p>
                 {fresh.length > 0 && (
                   <Note>
                     <p className="font-semibold">{fresh.length} client{fresh.length !== 1 ? 's are' : ' is'} not in your client list</p>
-                    <p className="mt-1">These bookings would be added with a <b>name only</b> (no phone or email). If you haven't imported your Fresha client list yet, stop here: go to Clients → Import → Fresha client list, then come back and upload this file again. Nothing has been saved yet.</p>
+                    <p className="mt-1">These bookings would be added with a <b>name only</b> (no phone or email). If you haven't imported your CRM client list yet, stop here: go to Clients → Import → CRM client list, then come back and upload this file again. Nothing has been saved yet.</p>
                     <div className="flex flex-wrap gap-2 mt-3">
                       <button onClick={() => navigate('/clients')} className="rounded-lg bg-amber-500 text-white px-3 py-1.5 text-sm font-medium hover:bg-amber-600">Stop and go to Clients</button>
                       <span className="text-xs text-amber-800 self-center">or press Next to add them with name only</span>
@@ -745,7 +745,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
               <div className="flex flex-col gap-2 text-sm">
                 <label className="flex items-start gap-2 cursor-pointer">
                   <input type="radio" checked={overlapChoice === 'allow'} onChange={() => setOverlapChoice('allow')} className="accent-pink-600 mt-0.5" />
-                  <span><b>Import them anyway</b>, double-booked like in Fresha. You can move them on the calendar later.</span>
+                  <span><b>Import them anyway</b>, double-booked like in CRM. You can move them on the calendar later.</span>
                 </label>
                 <label className="flex items-start gap-2 cursor-pointer">
                   <input type="radio" checked={overlapChoice === 'skip'} onChange={() => setOverlapChoice('skip')} className="accent-pink-600 mt-0.5" />
@@ -776,7 +776,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
                     {overlaps.length > 0 && <li>Double-bookings: {overlapChoice === 'allow' ? 'imported anyway' : 'later booking skipped'}</li>}
                   </ul>
                 </Section>
-                <Note tone="blue">Clients are <b>not</b> emailed or notified. Imported bookings get new booking IDs; their Fresha refs and tables are saved in the staff notes.</Note>
+                <Note tone="blue">Clients are <b>not</b> emailed or notified. Imported bookings get new booking IDs; their CRM refs and tables are saved in the staff notes.</Note>
               </>
             )
           })()}

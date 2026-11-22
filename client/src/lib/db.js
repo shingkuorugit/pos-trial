@@ -232,7 +232,7 @@ export const db = {
   },
   /**
    * Create any category rows missing for the given names (e.g. categories a
-   * Fresha import or a manual add just created with no service_categories row
+   * CRM import or a manual add just created with no service_categories row
    * yet). Seeds is_addon from the name (isAddonCategory) so a category like
    * "Add Ons" keeps working as an add-on category the moment its row is
    * created — not silently flipped to a main because the row defaults false.

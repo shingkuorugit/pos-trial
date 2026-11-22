@@ -90,7 +90,7 @@ export function parseAppointmentRows(rows, fileLabel = '') {
     return REQUIRED.every(k => h.includes(k))
   })
   if (headerIdx === -1) {
-    throw new Error(`${fileLabel ? fileLabel + ': ' : ''}this isn't a Fresha "Appointment list" export (missing columns like "Appt. ref.", "Team member", "Appt. slot").`)
+    throw new Error(`${fileLabel ? fileLabel + ': ' : ''}this isn't a CRM "Appointment list" export (missing columns like "Appt. ref.", "Team member", "Appt. slot").`)
   }
   const headers = rows[headerIdx].map(norm)
   const col = k => headers.indexOf(k)

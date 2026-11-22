@@ -18,7 +18,7 @@ export function isAddonCategory(category) {
 // A looser signal than isAddonCategory: the name merely contains "add" (e.g.
 // "Nail Art Add-Ons", "Add-On Services", "Addon Menu") — not confident enough
 // to apply automatically (could be a false positive like "Additional"), but
-// worth asking the owner to confirm. Used by the Fresha appointment import
+// worth asking the owner to confirm. Used by the CRM appointment import
 // wizard to flag categories isAddonCategory's exact match would miss.
 const LOOSE_ADD_RE = /add/i
 export function looksLikeAddonCategory(category) {

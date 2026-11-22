@@ -621,7 +621,7 @@ export default function Clients() {
     const ws = XLSX.utils.aoa_to_sheet([
       ['Client ID', 'Name', 'Phone', 'Email', 'Notes'],
       ['', 'Jane Smith', '416-555-0101', 'jane@email.com', 'Prefers gel nails'],
-      ['200,000,001', 'John Doe', '647-555-0202', '', 'Imported from Fresha'],
+      ['200,000,001', 'John Doe', '647-555-0202', '', 'Imported from CRM'],
     ])
     ws['!cols'] = [{ wch: 14 }, { wch: 22 }, { wch: 16 }, { wch: 28 }, { wch: 30 }]
     const wb = XLSX.utils.book_new()
@@ -718,7 +718,7 @@ export default function Clients() {
         return h.includes('client') && (h.includes('mobile number') || h.includes('email'))
       })
       if (headerIdx === -1) {
-        setImportStatus({ error: 'This doesn\'t look like a Fresha client export — no "Client" and "Mobile number" columns found. Choose "POS template" for the POS sheet.' })
+        setImportStatus({ error: 'This doesn\'t look like a CRM client export — no "Client" and "Mobile number" columns found. Choose "POS template" for the POS sheet.' })
         setImportLoading(false)
         return
       }
@@ -766,7 +766,7 @@ export default function Clients() {
         const visitsRaw = ['visits', 'total visits', 'appointments', 'total appointments', 'completed appointments', 'no. of visits', 'number of visits']
           .map(k => text(row, k)).find(v => v !== '')
         const visits = visitsRaw ? parseInt(visitsRaw.replace(/[,\s]/g, ''), 10) : NaN
-        const notes = ['Imported from Fresha']
+        const notes = ['Imported from CRM']
         if (first) notes.push(`First appt: ${first}`)
         if (last)  notes.push(`Last appt: ${last}`)
         const extra = [
@@ -793,7 +793,7 @@ export default function Clients() {
       await refresh()
       setImportStatus({ added, skipped: 0, existing: existing + skipped, errors })
     } catch {
-      setImportStatus({ error: 'Could not read the file. Download the client list from Fresha (or Google Sheets) as .xlsx or .csv and try again.' })
+      setImportStatus({ error: 'Could not read the file. Download the client list from CRM (or Google Sheets) as .xlsx or .csv and try again.' })
     }
     setImportLoading(false)
     if (fileRef.current) fileRef.current.value = ''

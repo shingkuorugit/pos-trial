@@ -8,6 +8,7 @@ import { isAddonCategory } from '../../utils/serviceOrder.mjs'
 import { fill } from '../../utils/adminTranslations.js'
 import * as XLSX from 'xlsx'
 import { SetupReviewBanner } from '../../components/SetupReview.jsx'
+import StarterMenuModal from '../../components/StarterMenuModal.jsx'
 
 const EMPTY = { name: '', category: '', price: '', is_active: true, is_addon: false, exclusive_group: '', description: '' }
 
@@ -34,6 +35,7 @@ export default function Services() {
   const [drafts, setDrafts] = useState({})       // serviceId → pending edit, saved all at once
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [showStarter, setShowStarter] = useState(false)
   const fileInputRef = useRef(null)
 
   async function load() {
@@ -262,6 +264,12 @@ export default function Services() {
         <h1 className="text-2xl font-bold text-gray-900">{t.services_title}</h1>
         <div className="flex items-center gap-2">
           <button
+            onClick={() => setShowStarter(true)}
+            className="flex items-center gap-1.5 border border-pink-300 text-pink-700 px-3 py-2 rounded-lg text-sm hover:bg-pink-50"
+          >
+            <Plus size={15} /> Start from a menu
+          </button>
+          <button
             onClick={downloadTemplate}
             className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50"
           >
@@ -288,6 +296,18 @@ export default function Services() {
           </button>
         </div>
       </div>
+
+      {showStarter && (
+        <StarterMenuModal
+          existingNames={services.map(s => s.name)}
+          onClose={() => setShowStarter(false)}
+          onDone={async n => {
+            setShowStarter(false)
+            await refresh()
+            setImportStatus({ state: 'success', message: `Created ${n} service${n !== 1 ? 's' : ''}. Add photos and adjust anything else below.` })
+          }}
+        />
+      )}
 
       {importStatus && (
         <div className={`rounded-lg px-4 py-3 text-sm mb-5 flex items-center justify-between ${

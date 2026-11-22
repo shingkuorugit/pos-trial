@@ -455,9 +455,9 @@ export default function Calendar() {
         )}
 
         {role === 'owner' && (
-          <button onClick={() => setApptImport(true)} title="Import appointments from Fresha"
+          <button onClick={() => setApptImport(true)} title="Import appointments from CRM"
             className="flex items-center gap-1.5 border border-gray-300 bg-white text-gray-600 rounded-lg px-3 py-1.5 text-sm hover:bg-gray-50">
-            <FileUp size={16} /> <span className="hidden sm:inline">Import from Fresha</span>
+            <FileUp size={16} /> <span className="hidden sm:inline">Import from CRM</span>
           </button>
         )}
 

@@ -34,7 +34,7 @@ export function SetupReviewBanner({ area }) {
       <div className="flex items-start gap-2">
         <AlertTriangle size={18} className="text-amber-500 shrink-0 mt-0.5" />
         <div className="flex-1 min-w-0">
-          <p className="font-semibold">Filled in from the Fresha import — please check</p>
+          <p className="font-semibold">Filled in from the CRM import — please check</p>
           <ul className="list-disc pl-5 mt-1 space-y-0.5">
             {items.map((x, i) => <li key={i}>{x}</li>)}
           </ul>
