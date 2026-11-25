@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase.js'
 import { db } from '../lib/db.js'
 import {
   ClipboardList, Plus, BarChart2, Users, Settings,
-  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, UserCog, History, Gift, Lock, CalendarDays, CalendarClock, Clock3
+  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, History, Gift, Lock, CalendarDays, CalendarClock, Clock3
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { isFrontDesk } from '../utils/roles.js'
@@ -153,7 +153,6 @@ export default function Layout({ children }) {
     ...(isManager ? [{ to: '/reports', label: t.nav_reports, icon: BarChart2 }] : []),
     ...(isOwner   ? [{ to: '/raw-report', label: t.nav_slipReport, icon: FileSpreadsheet }] : []),
     ...(isOwner   ? [{ to: '/clients', label: t.nav_clients, icon: Users }] : []),
-    ...(isOwner   ? [{ to: '/staff-settings', label: t.nav_staff, icon: UserCog }] : []),
     ...(loyaltyOn ? [{ to: '/referrals', label: t.nav_loyalty, icon: Gift }] : []),
     ...(isOwner   ? [{ to: '/admin/settings', label: t.nav_admin, icon: Settings, warn: Object.keys(setupReview).length > 0 }] : []),
   ]

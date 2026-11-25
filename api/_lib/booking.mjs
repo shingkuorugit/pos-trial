@@ -155,7 +155,7 @@ async function loadCatalog(admin) {
     admin.from('service_catalog').select('*'),
     admin.from('nail_techs').select('id, name, bio, calendar_color, is_active, bookable_online, sort_order, commission_pct'),
     admin.from('tech_services').select('tech_id, service_id'),
-    admin.from('service_categories').select('id, name, is_addon, hidden_online, sort_order'),
+    admin.from('service_categories').select('*'),
     admin.from('main_category_addons').select('main_category_id, addon_category_id'),
     admin.from('main_category_addon_exclusions').select('main_category_id, addon_service_id'),
   ])
@@ -169,11 +169,16 @@ async function loadCatalog(admin) {
   const catByName = new Map(check(cats, 'service_categories').map(c => [c.name, c]))
   const isAddonSvc = s => (catByName.has(s.category) ? catByName.get(s.category).is_addon === true : isAddonCategory(s.category))
   const hiddenCat = s => catByName.get(s.category)?.hidden_online === true
+  const hasTech = s => bookableTechs.some(t => qualified.has(`${t.id}:${s.id}`))
+  // An add-on category marked also_main (migration 040) is offered both ways:
+  // under mains as an add-on, and in the menu as a main (when a tech does it).
+  const dualSvc = s => isAddonSvc(s) && catByName.get(s.category)?.also_main === true
+  const isMainSvc = s => !isAddonSvc(s) || (dualSvc(s) && hasTech(s))
 
   // Add-ons are done by the main's tech, so they don't need their own tech_services row.
   const services = check(svc, 'services')
     .filter(s => s.is_active && s.bookable_online !== false && !hiddenCat(s))
-    .filter(s => isAddonSvc(s) || bookableTechs.some(t => qualified.has(`${t.id}:${s.id}`)))
+    .filter(s => isAddonSvc(s) || hasTech(s))
     .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
   const serviceMap = new Map(services.map(s => [s.id, s]))
   const techMap = new Map(bookableTechs.map(t => [t.id, t]))
@@ -195,18 +200,32 @@ async function loadCatalog(admin) {
   // offered add-on categories, minus exclusions.
   function addonIdsFor(s) {
     const cat = catByName.get(s.category)
-    if (!cat || isAddonSvc(s)) return []
+    if (!cat || !isMainSvc(s)) return []
     const offered = offersByCat.get(cat.id)
     if (!offered?.size) return []
     const excl = exclByCat.get(cat.id) ?? new Set()
     return services
-      .filter(x => isAddonSvc(x) && catByName.has(x.category) && offered.has(catByName.get(x.category).id) && !excl.has(x.id))
+      .filter(x => x.id !== s.id && isAddonSvc(x) && catByName.has(x.category) && offered.has(catByName.get(x.category).id) && !excl.has(x.id))
       .sort((a, b) => catSort(catByName.get(a.category).id) - catSort(catByName.get(b.category).id)
         || (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name))
       .map(x => x.id)
   }
 
-  return { services, serviceMap, techs: bookableTechs, techMap, qualified, isAddon: isAddonSvc, addonIdsFor }
+  /**
+   * Is this line an add-on (rides on the previous line's tech, no tech_services
+   * check)? Pure add-ons: yes whenever something comes before them. Pure mains:
+   * never. Dual (also_main) services: as the client said (`asAddon`), else — for
+   * reschedules, which carry no flag — when the previous line offers them.
+   */
+  function lineIsAddon(s, prev, asAddon) {
+    if (!isAddonSvc(s)) return false
+    if (!dualSvc(s)) return true
+    if (!prev) return false
+    if (typeof asAddon === 'boolean') return asAddon
+    return addonIdsFor(prev).includes(s.id)
+  }
+
+  return { services, serviceMap, techs: bookableTechs, techMap, qualified, isAddon: isAddonSvc, isMain: isMainSvc, addonIdsFor, lineIsAddon }
 }
 
 /**
@@ -293,18 +312,21 @@ function normalizeGuests(raw, catalog, settings) {
     if (lines.length > MAX_LINES_PER_GUEST) throw new PublicError(400, 'Too many services for one person.')
     return {
       name: typeof g.name === 'string' ? g.name.trim().slice(0, 60) : '',
-      lines: lines.map(l => {
+      lines: lines.map((l, li) => {
         const svc = catalog.serviceMap.get(l?.serviceId)
         if (!svc) throw new PublicError(400, 'One of the services is no longer available. Please start again.', 'STALE')
+        const prev = li > 0 ? catalog.serviceMap.get(lines[li - 1]?.serviceId) : null
+        const isAddon = catalog.lineIsAddon(svc, prev, l.asAddon)
+        if (!isAddon && !catalog.isMain(svc)) throw new PublicError(400, 'One of the services is no longer available. Please start again.', 'STALE')
         let techId = l.techId || null
         // Add-ons ride on their main's tech, so they skip the per-service qualification check.
         if (techId && !catalog.techMap.has(techId)) {
           throw new PublicError(400, 'That team member is no longer available. Please choose again.', 'STALE')
         }
-        if (techId && !catalog.isAddon(svc) && !catalog.qualified.has(`${techId}:${svc.id}`)) {
+        if (techId && !isAddon && !catalog.qualified.has(`${techId}:${svc.id}`)) {
           throw new PublicError(400, 'That team member is no longer available for this service. Please choose again.', 'STALE')
         }
-        return { serviceId: svc.id, techId, duration: svc.duration_min ?? 30, price: Number(svc.price) || 0, name: svc.name, isAddon: catalog.isAddon(svc) }
+        return { serviceId: svc.id, techId, duration: svc.duration_min ?? 30, price: Number(svc.price) || 0, name: svc.name, isAddon }
       }),
     }
   })
@@ -567,7 +589,10 @@ function guestsFromAppointment(appt, catalog) {
       byGuest.set(it.guest_index, { name: it.guest_name ?? '', offset: Math.round((Date.parse(it.start_at) - firstStartMs(appt)) / 60000), lines: [] })
     }
     const known = it.service_id && catalog.serviceMap.has(it.service_id)
-    byGuest.get(it.guest_index).lines.push({
+    const g = byGuest.get(it.guest_index)
+    const prevSvc = g.lines.length ? catalog.serviceMap.get(g.lines[g.lines.length - 1].serviceId) : null
+    g.lines.push({
+      isAddon: known ? catalog.lineIsAddon(catalog.serviceMap.get(it.service_id), prevSvc) : false,
       serviceId: it.service_id,
       // Keep a specifically requested tech; otherwise let anyone qualified take it
       techId: it.tech_requested || !known ? it.tech_id : null,
@@ -633,7 +658,9 @@ const actions = {
         description: typeof s.description === 'string' ? s.description.slice(0, 300) : '',
         imageUrl: typeof s.image_url === 'string' && s.image_url ? s.image_url : null,
         isAddon: catalog.isAddon(s),
-        exclusiveGroup: catalog.isAddon(s) ? null : (s.exclusive_group || null),
+        // A main in the menu: every non-add-on, plus add-ons whose category is also_main.
+        isMain: catalog.isMain(s),
+        exclusiveGroup: catalog.isMain(s) ? (s.exclusive_group || null) : null,
         addonIds: catalog.addonIdsFor(s),
       })),
       techs: catalog.techs.map(t => ({

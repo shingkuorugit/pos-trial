@@ -41,7 +41,7 @@ export const adminEn = {
   ad_linkServices: 'Services',
   ad_linkServicesD:'Manage service catalog and pricing',
   ad_linkTechs:    'Nail Techs',
-  ad_linkTechsD:   'Staff, commission, services they do',
+  ad_linkTechsD:   'Staff, logins, commission, services they do',
   ad_linkShifts:   'Shifts',
   ad_linkShiftsD:  'Who works when, day changes',
   ad_linkAppt:     'Appointment Settings',
@@ -249,6 +249,9 @@ export const adminEn = {
 
   // Nail Techs list
   tc_intro:        'Click a name to set services, shifts and time off · click a commission % to edit it',
+  st_techsIntro:   'Tap "Services & hours" (or a name) to set which services they do, their shifts and time off.',
+  st_servicesHours: 'Services & hours',
+  st_servicesHoursT: 'Services they do, regular hours and time off',
   tc_editComm:     'Click to edit commission',
   tc_editName:     'Edit name / settings',
   tc_deactivate:   'Deactivate',
@@ -266,7 +269,7 @@ export const adminEn = {
   ar_checking:     'Checking upcoming bookings…',
   ar_blocked:      'Before you can mark {name} inactive, move their {n} upcoming booking(s) to another tech or cancel them on the calendar.',
   ar_openCal:      'Open calendar',
-  ar_login:        "This won't remove {name}'s staff login. If they should no longer be able to sign in, remove it in Staff & logins.",
+  ar_login:        "This won't remove {name}'s staff login. If they should no longer be able to sign in, remove it under Logins on the Nail Techs page.",
 
   // Staff & logins
   role_tech:          'Nail Tech',
@@ -323,7 +326,7 @@ export const adminVi = {
   ad_linkServices: 'Dịch Vụ',
   ad_linkServicesD:'Quản lý danh mục dịch vụ và giá',
   ad_linkTechs:    'Thợ Nail',
-  ad_linkTechsD:   'Nhân viên, hoa hồng, dịch vụ họ làm',
+  ad_linkTechsD:   'Nhân viên, đăng nhập, hoa hồng, dịch vụ họ làm',
   ad_linkShifts:   'Ca Làm',
   ad_linkShiftsD:  'Ai làm lúc nào, đổi ca theo ngày',
   ad_linkAppt:     'Cài Đặt Lịch Hẹn',
@@ -531,6 +534,9 @@ export const adminVi = {
 
   // Nail Techs list
   tc_intro:        'Bấm vào tên để cài dịch vụ, ca làm và ngày nghỉ · bấm vào % hoa hồng để sửa',
+  st_techsIntro:   'Bấm "Dịch vụ & giờ làm" (hoặc tên) để cài dịch vụ họ làm, ca làm và ngày nghỉ.',
+  st_servicesHours: 'Dịch vụ & giờ làm',
+  st_servicesHoursT: 'Dịch vụ họ làm, giờ làm cố định và ngày nghỉ',
   tc_editComm:     'Bấm để sửa hoa hồng',
   tc_editName:     'Sửa tên / cài đặt',
   tc_deactivate:   'Tắt',
@@ -548,7 +554,7 @@ export const adminVi = {
   ar_checking:     'Đang kiểm tra lịch hẹn sắp tới…',
   ar_blocked:      'Trước khi đánh dấu {name} ngừng hoạt động, hãy chuyển {n} lịch hẹn sắp tới của họ cho thợ khác hoặc hủy trên lịch.',
   ar_openCal:      'Mở lịch',
-  ar_login:        'Việc này không xóa tài khoản đăng nhập của {name}. Nếu họ không nên đăng nhập được nữa, hãy xóa trong Nhân viên & đăng nhập.',
+  ar_login:        'Việc này không xóa tài khoản đăng nhập của {name}. Nếu họ không nên đăng nhập được nữa, hãy xóa ở mục Đăng nhập trên trang Thợ Nail.',
 
   // Staff & logins
   role_tech:          'Thợ Nail',

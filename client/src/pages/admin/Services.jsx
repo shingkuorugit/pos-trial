@@ -87,7 +87,7 @@ export default function Services() {
   function applyEdit(e) {
     e.preventDefault()
     const price = parseFloat(form.price) || 0
-    const isAddon = categoryIsAddon(form.category)
+    const isAddon = categoryPureAddon(form.category)
     setDrafts(d => ({
       ...d,
       [editing]: {
@@ -231,9 +231,12 @@ export default function Services() {
   const catByName = new Map(cats.map(c => [c.name, c]))
   const categoryIsAddon = name => (catByName.has(name) ? catByName.get(name).is_addon : isAddonCategory(name))
   const categoryHidden = name => catByName.get(name)?.hidden_online === true
+  // Add-on category that is also bookable on its own (migration 040).
+  const categoryAlsoMain = name => categoryIsAddon(name) && catByName.get(name)?.also_main === true
+  const categoryPureAddon = name => categoryIsAddon(name) && !categoryAlsoMain(name)
   const offersCountFor = catId => offers.filter(o => o.main_category_id === catId).length
   const effAddon = s => categoryIsAddon(s.category)
-  const formIsAddon = categoryIsAddon(form.category)
+  const formIsAddon = categoryPureAddon(form.category)
   // Each service merged with its pending draft, so the list shows unsaved edits.
   const draftView = svc => {
     const d = drafts[svc.id]
@@ -379,9 +382,9 @@ export default function Services() {
             <div className="px-5 py-2 bg-gray-50 border-b border-gray-100 flex items-center justify-between gap-2">
               <h2 className="font-semibold text-gray-700 text-sm flex items-center gap-1.5 flex-wrap">
                 {cat}
-                {categoryIsAddon(cat) && <span className="text-[10px] font-semibold uppercase tracking-wide text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded">{t.sv_addonBadge}</span>}
+                {categoryIsAddon(cat) && <span className="text-[10px] font-semibold uppercase tracking-wide text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded">{categoryAlsoMain(cat) ? t.cat_addonAndMain : t.sv_addonBadge}</span>}
                 {categoryHidden(cat) && <span className="text-[10px] font-medium text-gray-600 bg-gray-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1"><EyeOff size={10} />{t.cat_hidden}</span>}
-                {!categoryIsAddon(cat) && catByName.get(cat) && offersCountFor(catByName.get(cat).id) > 0 && (
+                {!categoryPureAddon(cat) && catByName.get(cat) && offersCountFor(catByName.get(cat).id) > 0 && (
                   <span className="text-[10px] font-medium text-pink-700 bg-pink-50 px-1.5 py-0.5 rounded">{fill(t.cat_offersN, { n: offersCountFor(catByName.get(cat).id) })}</span>
                 )}
               </h2>
@@ -471,9 +474,10 @@ export default function Services() {
                     <p className="font-medium text-gray-900 text-sm flex items-center gap-1.5 flex-wrap">
                       {drafts[svc.id] && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title={t.sv_edited} />}
                       {svc.name}
-                      {effAddon(svc)
-                        ? <span className="text-[10px] font-semibold uppercase tracking-wide text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded">{t.sv_addonBadge}</span>
-                        : svc.exclusive_group && (
+                      {effAddon(svc) && (
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded">{categoryAlsoMain(svc.category) ? t.cat_addonAndMain : t.sv_addonBadge}</span>
+                      )}
+                      {!categoryPureAddon(svc.category) && svc.exclusive_group && (
                             <span className="text-[10px] font-medium text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">{svc.exclusive_group}</span>
                           )}
                     </p>
@@ -544,6 +548,7 @@ export default function Services() {
 function CategoryEditor({ cat, allCats, services, offers, exclusions, onClose, onSaved, t }) {
   const [name, setName] = useState(cat.name)
   const [isAddon, setIsAddon] = useState(cat.is_addon)
+  const [alsoMain, setAlsoMain] = useState(cat.also_main === true)
   const [hidden, setHidden] = useState(cat.hidden_online)
   const [order, setOrder] = useState(String(cat.sort_order ?? 0))
   const [offered, setOffered] = useState(new Set(offers.filter(o => o.main_category_id === cat.id).map(o => o.addon_category_id)))
@@ -562,8 +567,11 @@ function CategoryEditor({ cat, allCats, services, offers, exclusions, onClose, o
     try {
       const nm = name.trim() || cat.name
       if (nm !== cat.name) await db.renameCategory(cat.name, nm)
-      await db.saveCategory(cat.id, { name: nm, is_addon: isAddon, hidden_online: hidden, sort_order: Number(order) || 0 })
-      if (isAddon) {
+      // also_main only exists once migration 040 has run; don't break saves before that.
+      const patch = { name: nm, is_addon: isAddon, hidden_online: hidden, sort_order: Number(order) || 0 }
+      if ('also_main' in cat) patch.also_main = isAddon && alsoMain
+      await db.saveCategory(cat.id, patch)
+      if (isAddon && !alsoMain) {
         await db.setMainCategoryAddons(cat.id, [])
         await db.setCategoryExclusions(cat.id, [])
       } else {
@@ -592,13 +600,19 @@ function CategoryEditor({ cat, allCats, services, offers, exclusions, onClose, o
         <input type="checkbox" checked={isAddon} onChange={e => setIsAddon(e.target.checked)} className="rounded" />
         <span className="font-medium">{t.cat_isAddon}</span>
       </label>
-      <p className="text-[11px] text-gray-500 -mt-2 ml-6">{t.cat_isAddonHint}</p>
+      <p className="text-[11px] text-gray-500 -mt-2 ml-6">{isAddon && alsoMain ? t.cat_alsoMainHint : t.cat_isAddonHint}</p>
+      {isAddon && 'also_main' in cat && (
+        <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer ml-6">
+          <input type="checkbox" checked={alsoMain} onChange={e => setAlsoMain(e.target.checked)} className="rounded" />
+          <span className="font-medium">{t.cat_alsoMain}</span>
+        </label>
+      )}
       <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
         <input type="checkbox" checked={hidden} onChange={e => setHidden(e.target.checked)} className="rounded" />
         <span className="font-medium">{t.cat_hiddenOnline}</span>
       </label>
 
-      {!isAddon && (
+      {(!isAddon || alsoMain) && (
         <div className="border-t border-pink-200 pt-3">
           <label className="block text-xs font-semibold text-gray-700 mb-1">{t.cat_offers}</label>
           <p className="text-[11px] text-gray-500 mb-2">{t.cat_offersHint}</p>

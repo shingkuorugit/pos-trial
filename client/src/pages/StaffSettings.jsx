@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { supabase } from '../lib/supabase.js'
 import { useLanguage } from '../context/LanguageContext'
-import { Plus, Edit2, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck } from 'lucide-react'
+import { Plus, Edit2, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck, Scissors } from 'lucide-react'
+import { SetupReviewBanner } from '../components/SetupReview.jsx'
 import { ROLES } from '../utils/roles.js'
 import SearchableSelect from '../components/SearchableSelect.jsx'
 import { useAuth } from '../context/AuthContext'
@@ -256,12 +258,14 @@ export default function StaffSettings() {
 
   return (
     <div className="max-w-xl mx-auto">
+      <SetupReviewBanner area="techs" />
 
       {/* ── Tech Profiles ─────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between gap-3 mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">{t.staff_title}</h1>
+          <h1 className="text-2xl font-bold text-gray-900">{t.techs_title}</h1>
           <p className="text-sm text-gray-500 mt-0.5">{activeTechs.length} {t.staff_activeCount} · {inactiveTechs.length} {t.staff_inactiveCount}</p>
+          <p className="text-xs text-gray-400 mt-1">{t.st_techsIntro}</p>
         </div>
         <button
           onClick={startAdd}
@@ -286,7 +290,7 @@ export default function StaffSettings() {
                   <span className="text-base font-bold text-pink-700">{tech.name.charAt(0).toUpperCase()}</span>
                 </div>
                 <div className="min-w-0">
-                  <p className="font-semibold text-gray-900">{tech.name}</p>
+                  <Link to={`/admin/techs/${tech.id}`} className="font-semibold text-gray-900 hover:text-pink-700 hover:underline">{tech.name}</Link>
                   <div className="flex flex-wrap items-center gap-1.5 mt-1">
                     <span className="text-xs font-semibold text-pink-700 bg-pink-50 px-2 py-0.5 rounded-full">{(tech.commission_pct * 100).toFixed(1)}% {t.staff_commissionBadge}</span>
                     {tech.is_active
@@ -295,7 +299,11 @@ export default function StaffSettings() {
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                <Link to={`/admin/techs/${tech.id}`} title={t.st_servicesHoursT}
+                  className="flex items-center gap-1.5 text-sm text-pink-700 border border-pink-200 bg-pink-50 px-3 py-1.5 rounded-lg hover:bg-pink-100">
+                  <Scissors size={13} /> {t.st_servicesHours}
+                </Link>
                 <button onClick={() => startEdit(tech)} disabled={editingId !== null} className="flex items-center gap-1.5 text-sm text-gray-600 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed">
                   <Edit2 size={13} /> {t.techs_edit}
                 </button>

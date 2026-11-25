@@ -15,7 +15,6 @@ import Clients from './pages/Clients'
 import Reports from './pages/Reports'
 import RawSlipReport from './pages/RawSlipReport'
 import Services from './pages/admin/Services'
-import Techs from './pages/admin/Techs'
 import AdminSettings from './pages/admin/Settings'
 import StaffSettings from './pages/StaffSettings'
 import DailyCloseHistory from './pages/DailyCloseHistory'
@@ -92,7 +91,7 @@ function AppRoutes() {
                 />
                 <Route
                   path="/admin/techs"
-                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><Techs /></AdminGuard></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><StaffSettings /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/techs/:id"
@@ -112,7 +111,7 @@ function AppRoutes() {
                 />
                 <Route
                   path="/staff-settings"
-                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><StaffSettings /></AdminGuard></ProtectedRoute>}
+                  element={<Navigate to="/admin/techs" replace />}
                 />
               </Routes>
             </Layout>

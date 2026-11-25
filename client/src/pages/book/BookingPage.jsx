@@ -79,7 +79,8 @@ export default function BookingPage() {
   const serviceMap = useMemo(() => new Map(services.map(s => [s.id, s])), [services])
   const techMap = useMemo(() => new Map((config?.techs ?? []).map(t => [t.id, t])), [config])
   // Only main services appear in the menu; add-ons show attached to their main.
-  const mains = useMemo(() => services.filter(s => !s.isAddon), [services])
+  // An add-on category marked "also bookable on its own" is in both (isMain).
+  const mains = useMemo(() => services.filter(s => s.isMain ?? !s.isAddon), [services])
   const categories = useMemo(() => [...new Set(mains.map(s => s.category))], [mains])
   const currentCategory = category ?? categories[0]
 
@@ -113,7 +114,7 @@ export default function BookingPage() {
     name: g.name,
     lines: g.items.flatMap(it => {
       const techId = guests.length === 1 ? effectiveSoloTechId : (g.techs[it.mainId] ?? null)
-      return [{ serviceId: it.mainId, techId }, ...it.addonIds.map(aid => ({ serviceId: aid, techId }))]
+      return [{ serviceId: it.mainId, techId, asAddon: false }, ...it.addonIds.map(aid => ({ serviceId: aid, techId, asAddon: true }))]
     }),
   }))
   const stay = guests.length > 1 ? maxStay : 0
