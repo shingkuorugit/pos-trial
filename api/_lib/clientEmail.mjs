@@ -75,12 +75,14 @@ function dateLabel(date) {
 }
 
 const money = n => `$${(Number(n) || 0).toFixed(2)}`
+const pct = r => `${+(Number(r || 0) * 100).toFixed(3)}%`
 
 /**
  * @param kind      'confirmed' | 'pending' | 'rescheduled' | 'cancelled'
  * @param summary   summarize() result (cancelled: date/start are enough)
  * @param appt      appointments row (customer_name, booking_code)
- * @param salon     { name, address, mapsUrl, extraHtml }  extraHtml = owner's
+ * @param salon     { name, address, mapsUrl, extraHtml, logoUrl, websiteUrl, websiteLabel }
+ *                  extraHtml = owner's
  *                  "More info" box (client_email_extra), sanitized here
  * @param baseUrl   siteBaseUrl(req) — '' leaves out the Manage booking button
  * @returns { subject, text, html }
@@ -96,6 +98,10 @@ export function buildClientEmail({ kind, summary, appt, salon, baseUrl = '' }) {
   const live = kind !== 'cancelled'
   const manageUrl = live && baseUrl && code ? `${baseUrl}/book/manage?code=${encodeURIComponent(code)}` : ''
   const extra = live && !richIsEmpty(salon?.extraHtml) ? salon.extraHtml : ''
+  const logoUrl = safeUrl(salon?.logoUrl)
+  const websiteUrl = safeUrl(salon?.websiteUrl)
+  const websiteLabel = String(salon?.websiteLabel ?? '').trim() || (websiteUrl ? websiteUrl.replace(/^https?:\/\//i, '').replace(/\/$/, '') : '')
+  const showTax = live && summary && Number(summary.taxAmount) > 0
   const services = live ? (summary?.guests ?? []).flatMap(g => g.services.map(s => ({ ...s, guest: (summary.guests.length > 1 ? g.name : '') }))) : []
 
   // ── Plain text (fallback for clients that don't show HTML) ──
@@ -108,7 +114,9 @@ export function buildClientEmail({ kind, summary, appt, salon, baseUrl = '' }) {
     '',
     when && `When: ${when}`,
     ...(services.length ? ['', 'Services:', ...services.map(s => `  - ${s.guest ? `${s.guest}: ` : ''}${s.name} with ${s.tech} (${money(s.price)})`)] : []),
-    live && summary && `\nTotal: ${money(summary.total)}`,
+    showTax && `\nSubtotal: ${money(summary.subtotal)}`,
+    showTax && `Tax (${pct(summary.taxRate)}): ${money(summary.taxAmount)}`,
+    live && summary && `${showTax ? '' : '\n'}Total: ${money(summary.total)}`,
     code && `Booking ID: ${code}`,
     links.address && `\nWhere: ${links.address}${links.mapUrl ? `\nMap: ${links.mapUrl}` : ''}`,
     live && links.directionsUrl && `Directions: ${links.directionsUrl}`,
@@ -117,6 +125,7 @@ ${richToText(extra)}`,
     manageUrl && `\nManage your booking: ${manageUrl}`,
     '',
     `— ${salonName}`,
+    websiteUrl && `${websiteLabel}: ${websiteUrl}`,
   ].filter(x => typeof x === 'string').join('\n').replace(/\n{3,}/g, '\n\n')
 
   // ── HTML ──
@@ -151,7 +160,7 @@ ${richToText(extra)}`,
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px">
     <tr><td style="padding:28px 24px 8px">
       <p style="${F};margin:0 0 6px;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#db2777">${esc(salonName)}</p>
-      <h1 style="${F};margin:0;font-size:42px;line-height:1.15;font-weight:800;color:#111827">${esc(heading)}</h1>
+      <h1 style="${F};margin:0;font-size:32px;line-height:1.2;font-weight:800;color:#111827">${esc(heading)}</h1>
     </td></tr>
     <tr><td style="padding:12px 24px 0">
       <p style="${F};margin:0 0 6px;font-size:14px;color:#111827">Hi ${esc(name)},</p>
@@ -168,6 +177,15 @@ ${richToText(extra)}`,
     <tr><td style="padding:16px 24px 0">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
         ${serviceRows}
+        ${showTax ? `
+        <tr>
+          <td style="${F};font-size:12px;color:#6b7280;padding:8px 0 2px;border-top:1px solid #e5e7eb">Subtotal</td>
+          <td align="right" style="${F};font-size:12px;color:#6b7280;padding:8px 0 2px;border-top:1px solid #e5e7eb">${esc(money(summary.subtotal))}</td>
+        </tr>
+        <tr>
+          <td style="${F};font-size:12px;color:#6b7280;padding:2px 0 6px">Tax (${esc(pct(summary.taxRate))})</td>
+          <td align="right" style="${F};font-size:12px;color:#6b7280;padding:2px 0 6px">${esc(money(summary.taxAmount))}</td>
+        </tr>` : ''}
         <tr>
           <td style="${F};font-size:14px;font-weight:700;color:#111827;padding:8px 0;border-top:1px solid #e5e7eb">Total</td>
           <td align="right" style="${F};font-size:14px;font-weight:700;color:#111827;padding:8px 0;border-top:1px solid #e5e7eb">${esc(money(summary.total))}</td>
@@ -182,8 +200,10 @@ ${richToText(extra)}`,
     <tr><td align="center" style="padding:20px 18px 4px">
       <table role="presentation" cellpadding="0" cellspacing="0"><tr>${buttons}</tr></table>
     </td></tr>` : ''}
-    <tr><td style="padding:20px 24px 28px">
+    <tr><td align="center" style="padding:24px 24px 28px">
+      ${logoUrl ? `<img src="${esc(logoUrl)}" alt="${esc(salonName)}" width="160" style="display:block;margin:0 auto 12px;max-width:160px;max-height:90px;width:auto;height:auto;border:0">` : ''}
       <p style="${F};margin:0;font-size:13px;color:#6b7280">— ${esc(salonName)}</p>
+      ${websiteUrl ? `<p style="${F};margin:6px 0 0;font-size:13px"><a href="${esc(websiteUrl)}" style="color:#db2777;text-decoration:underline">${esc(websiteLabel)}</a></p>` : ''}
     </td></tr>
   </table>
 </td></tr>

@@ -20,18 +20,20 @@ function loadImage(file) {
 }
 
 /**
- * Resize `file` to at most MAX_DIM on its long edge and re-encode as JPEG.
+ * Resize `file` to at most MAX_DIM (or opts.maxDim) on its long edge and
+ * re-encode as JPEG — or PNG with opts.keepTransparency for a PNG/WEBP source
+ * (logos), since JPEG would turn transparent areas black.
  * Returns a Blob. Throws a friendly Error on an unsupported type, an oversized
  * file, or a file that isn't actually a readable image.
  */
-export async function resizeImageForUpload(file) {
+export async function resizeImageForUpload(file, opts = {}) {
   if (!file) throw new Error('Choose a photo first.')
   if (!ACCEPTED_TYPES.includes(file.type)) throw new Error('Photos must be a JPEG, PNG or WEBP file.')
   if (file.size > MAX_SOURCE_BYTES) throw new Error('That photo is too large (max 8MB). Try a smaller one.')
 
   const img = await loadImage(file)
   try {
-    const scale = Math.min(1, MAX_DIM / Math.max(img.naturalWidth, img.naturalHeight))
+    const scale = Math.min(1, (opts.maxDim ?? MAX_DIM) / Math.max(img.naturalWidth, img.naturalHeight))
     const w = Math.max(1, Math.round(img.naturalWidth * scale))
     const h = Math.max(1, Math.round(img.naturalHeight * scale))
     const canvas = document.createElement('canvas')
@@ -39,7 +41,8 @@ export async function resizeImageForUpload(file) {
     canvas.height = h
     const ctx = canvas.getContext('2d')
     ctx.drawImage(img, 0, 0, w, h)
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', QUALITY))
+    const png = opts.keepTransparency && file.type !== 'image/jpeg'
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, png ? 'image/png' : 'image/jpeg', QUALITY))
     if (!blob) throw new Error('Could not process that photo. Try a different file.')
     return blob
   } finally {

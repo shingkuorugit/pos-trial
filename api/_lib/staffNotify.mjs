@@ -65,7 +65,10 @@ export function createNotifyHandler(getAdmin) {
 
       const email = buildClientEmail({
         kind: 'rescheduled', summary, appt, baseUrl: siteBaseUrl(req),
-        salon: { name: salonName, address: s.salon_address, mapsUrl: s.salon_maps_url, extraHtml: s.client_email_extra },
+        salon: {
+          name: salonName, address: s.salon_address, mapsUrl: s.salon_maps_url, extraHtml: s.client_email_extra,
+          logoUrl: s.salon_logo_url, websiteUrl: s.salon_website_url, websiteLabel: s.salon_website_label,
+        },
       })
       await sendClientEmail({ to: appt.customer_email, salonName, ...email, replyTo: notifyEmails[0] })
       return res.status(200).json({ sent: true })

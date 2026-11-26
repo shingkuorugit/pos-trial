@@ -136,6 +136,9 @@ async function loadSettings(admin) {
     address: String(s.salon_address ?? '').trim().slice(0, 200),
     mapsUrl: String(s.salon_maps_url ?? '').trim().slice(0, 500),
     emailExtra: String(s.client_email_extra ?? '').slice(0, 20000),
+    logoUrl: String(s.salon_logo_url ?? '').trim(),
+    websiteUrl: String(s.salon_website_url ?? '').trim(),
+    websiteLabel: String(s.salon_website_label ?? '').trim().slice(0, 80),
   }
 }
 
@@ -148,7 +151,10 @@ function notifyStaff(settings, { subject, text, replyTo }) {
 
 // Everything buildClientEmail needs about the salon, from loadSettings().
 function salonFor(settings) {
-  return { name: settings.salonName, address: settings.address, mapsUrl: settings.mapsUrl, extraHtml: settings.emailExtra }
+  return {
+    name: settings.salonName, address: settings.address, mapsUrl: settings.mapsUrl, extraHtml: settings.emailExtra,
+    logoUrl: settings.logoUrl, websiteUrl: settings.websiteUrl, websiteLabel: settings.websiteLabel,
+  }
 }
 
 // Fire-and-forget client email, gated by the owner's client_emails_disabled

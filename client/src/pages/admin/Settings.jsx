@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
-import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin } from 'lucide-react'
+import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin, Image as ImageIcon, Globe, Loader2 } from 'lucide-react'
 import { supabase } from '../../lib/supabase.js'
 import { useAuth } from '../../context/AuthContext'
 import { isLoyaltyOn, notifyLoyaltyChanged } from '../../hooks/useLoyalty.js'
@@ -124,7 +124,7 @@ export default function AdminSettings() {
   // Client email extras (address, map link, "More info") — saved right away
   // from their own panel, like the notification emails.
   const [emailSetupOpen, setEmailSetupOpen] = useState(false)
-  const [emailSetup, setEmailSetup] = useState({ address: '', mapsUrl: '', extra: '' })
+  const [emailSetup, setEmailSetup] = useState({ address: '', mapsUrl: '', extra: '', websiteUrl: '', websiteLabel: '' })
   const [esSaving, setEsSaving] = useState(false)
   const [esMsg, setEsMsg] = useState({ ok: false, error: '' })
 
@@ -133,6 +133,8 @@ export default function AdminSettings() {
       address: settings?.salon_address ?? '',
       mapsUrl: settings?.salon_maps_url ?? '',
       extra: settings?.client_email_extra ?? '',
+      websiteUrl: settings?.salon_website_url ?? '',
+      websiteLabel: settings?.salon_website_label ?? '',
     })
     setEsMsg({ ok: false, error: '' })
     setEmailSetupOpen(o => !o)
@@ -142,7 +144,12 @@ export default function AdminSettings() {
     e.preventDefault()
     const mapsUrl = emailSetup.mapsUrl.trim()
     if (mapsUrl && !/^https:\/\/\S+$/i.test(mapsUrl)) { setEsMsg({ ok: false, error: t.ad_ceMapsBad }); return }
-    const patch = { salon_address: emailSetup.address.trim(), salon_maps_url: mapsUrl, client_email_extra: emailSetup.extra }
+    const websiteUrl = emailSetup.websiteUrl.trim()
+    if (websiteUrl && !/^https?:\/\/\S+$/i.test(websiteUrl)) { setEsMsg({ ok: false, error: t.ad_ceWebBad }); return }
+    const patch = {
+      salon_address: emailSetup.address.trim(), salon_maps_url: mapsUrl, client_email_extra: emailSetup.extra,
+      salon_website_url: websiteUrl, salon_website_label: emailSetup.websiteLabel.trim(),
+    }
     setEsSaving(true); setEsMsg({ ok: false, error: '' })
     try {
       await db.updateSettings(patch)
@@ -153,6 +160,26 @@ export default function AdminSettings() {
     } finally {
       setEsSaving(false)
     }
+  }
+
+  // Logo for the bottom of client emails — uploads and saves immediately.
+  const logoInput = useRef(null)
+  const [logoBusy, setLogoBusy] = useState(false)
+  const [logoError, setLogoError] = useState('')
+  async function pickLogo(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setLogoBusy(true); setLogoError('')
+    try { set('salon_logo_url', await db.uploadSalonLogo(file)) }
+    catch (err) { setLogoError(err.message || t.ad_saveFailed) }
+    finally { setLogoBusy(false) }
+  }
+  async function removeLogo() {
+    setLogoBusy(true); setLogoError('')
+    try { await db.updateSettings({ salon_logo_url: '' }); set('salon_logo_url', '') }
+    catch (err) { setLogoError(err.message || t.ad_saveFailed) }
+    finally { setLogoBusy(false) }
   }
 
   // Loyalty on/off saves right away (not with the Save button).
@@ -490,6 +517,8 @@ export default function AdminSettings() {
                   </ul>
                 </li>
                 <li><b>{t.ad_ceHow3T}</b> {t.ad_ceHow3}</li>
+                <li><b>{t.ad_ceHowWebT}</b> {t.ad_ceHowWeb}</li>
+                <li><b>{t.ad_ceHowLogoT}</b> {t.ad_ceHowLogo}</li>
                 <li><b>{t.ad_ceHow4T}</b> {t.ad_ceHow4}</li>
                 <li><b>{t.ad_ceHow5T}</b> {t.ad_ceHow5}</li>
               </ol>
@@ -504,6 +533,35 @@ export default function AdminSettings() {
               <input value={emailSetup.mapsUrl} maxLength={500} inputMode="url" onChange={e => setEmailSetup(s => ({ ...s, mapsUrl: e.target.value }))}
                 placeholder="https://maps.app.goo.gl/..."
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+            </SettingRow>
+            <SettingRow label={<span className="inline-flex items-center gap-1.5"><Globe size={14} /> {t.ad_ceWeb}</span>} hint={t.ad_ceWebHint}>
+              <div className="grid sm:grid-cols-2 gap-2">
+                <input value={emailSetup.websiteUrl} maxLength={500} inputMode="url" onChange={e => setEmailSetup(s => ({ ...s, websiteUrl: e.target.value }))}
+                  placeholder="https://www.yoursalon.com" aria-label={t.ad_ceWebUrl}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+                <input value={emailSetup.websiteLabel} maxLength={80} onChange={e => setEmailSetup(s => ({ ...s, websiteLabel: e.target.value }))}
+                  placeholder={t.ad_ceWebLabelPh} aria-label={t.ad_ceWebLabel}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+              </div>
+              {emailSetup.websiteUrl.trim() && (
+                <p className="text-xs text-gray-500 mt-1.5">{t.ad_ceWebPreview} <span className="text-pink-700 underline">{emailSetup.websiteLabel.trim() || emailSetup.websiteUrl.trim().replace(/^https?:\/\//i, '')}</span></p>
+              )}
+            </SettingRow>
+            <SettingRow label={<span className="inline-flex items-center gap-1.5"><ImageIcon size={14} /> {t.ad_ceLogo}</span>} hint={t.ad_ceLogoHint}>
+              <div className="flex items-center gap-3 flex-wrap">
+                {settings?.salon_logo_url
+                  ? <img src={settings.salon_logo_url} alt="" className="h-14 max-w-[160px] object-contain rounded border border-gray-200 bg-white p-1" />
+                  : <span className="text-xs text-gray-400">{t.ad_ceLogoNone}</span>}
+                <button type="button" disabled={logoBusy} onClick={() => logoInput.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">
+                  {logoBusy ? <Loader2 size={14} className="animate-spin" /> : <ImageIcon size={14} />} {settings?.salon_logo_url ? t.ad_ceLogoReplace : t.ad_ceLogoUpload}
+                </button>
+                {settings?.salon_logo_url && (
+                  <button type="button" disabled={logoBusy} onClick={removeLogo} className="text-sm text-red-600 hover:underline disabled:opacity-60">{t.ad_ceLogoRemove}</button>
+                )}
+                <input ref={logoInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={pickLogo} className="hidden" />
+              </div>
+              {logoError && <p className="text-xs text-red-600 mt-1">{logoError}</p>}
             </SettingRow>
             <SettingRow label={t.ad_ceExtra} hint={t.ad_ceExtraHint}>
               <RichTextEditor value={emailSetup.extra} onChange={v => setEmailSetup(s => ({ ...s, extra: v }))}

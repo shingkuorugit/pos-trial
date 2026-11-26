@@ -206,6 +206,23 @@ export const db = {
     return pub.publicUrl
   },
 
+  /**
+   * Salon logo for client emails: resized (max 600px, PNG keeps transparency),
+   * uploaded to the public service-images bucket under branding/, and saved
+   * as app_settings.salon_logo_url. Returns the public URL.
+   */
+  async uploadSalonLogo(file) {
+    const blob = await resizeImageForUpload(file, { maxDim: 600, keepTransparency: true })
+    const ext = blob.type === 'image/png' ? 'png' : 'jpg'
+    const path = `branding/logo-${Date.now()}.${ext}`
+    const { error: upErr } = await supabase.storage.from('service-images')
+      .upload(path, blob, { contentType: blob.type, cacheControl: '31536000' })
+    if (upErr) throw new Error(upErr.message)
+    const { data: pub } = supabase.storage.from('service-images').getPublicUrl(path)
+    await db.updateSettings({ salon_logo_url: pub.publicUrl })
+    return pub.publicUrl
+  },
+
   async removeServiceImage(serviceId) {
     const { error } = await supabase.from('service_catalog').update({ image_url: null }).eq('id', serviceId)
     if (error) throw new Error(error.message)
