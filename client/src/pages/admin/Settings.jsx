@@ -540,11 +540,13 @@ export default function AdminSettings() {
                   placeholder="https://www.yoursalon.com" aria-label={t.ad_ceWebUrl}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
                 <input value={emailSetup.websiteLabel} maxLength={80} onChange={e => setEmailSetup(s => ({ ...s, websiteLabel: e.target.value }))}
-                  placeholder={t.ad_ceWebLabelPh} aria-label={t.ad_ceWebLabel}
+                  placeholder={t.ad_ceWebLabelPh} aria-label={t.ad_ceWebLabel} disabled={!!settings?.salon_logo_url}
+                  title={settings?.salon_logo_url ? t.ad_ceWebLogoNote : undefined}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
               </div>
-              {emailSetup.websiteUrl.trim() && (
-                <p className="text-xs text-gray-500 mt-1.5">{t.ad_ceWebPreview} <span className="text-pink-700 underline">{emailSetup.websiteLabel.trim() || emailSetup.websiteUrl.trim().replace(/^https?:\/\//i, '')}</span></p>
+              {emailSetup.websiteUrl.trim() && (settings?.salon_logo_url
+                ? <p className="text-xs text-gray-500 mt-1.5">{t.ad_ceWebLogoNote}</p>
+                : <p className="text-xs text-gray-500 mt-1.5">{t.ad_ceWebPreview} <span className="text-pink-700 underline">{emailSetup.websiteLabel.trim() || emailSetup.websiteUrl.trim().replace(/^https?:\/\//i, '')}</span></p>
               )}
             </SettingRow>
             <SettingRow label={<span className="inline-flex items-center gap-1.5"><ImageIcon size={14} /> {t.ad_ceLogo}</span>} hint={t.ad_ceLogoHint}>

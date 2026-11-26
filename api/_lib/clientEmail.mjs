@@ -152,6 +152,13 @@ ${richToText(extra)}`,
     ? (links.mapUrl ? `<a href="${esc(links.mapUrl)}" style="color:#db2777;text-decoration:underline">${esc(links.address)}</a>` : esc(links.address))
     : ''
 
+  // Footer: the logo IS the website link when there's a logo; otherwise the
+  // owner's link text is shown instead.
+  const logoImg = logoUrl ? `<img src="${esc(logoUrl)}" alt="${esc(salonName)}" width="160" style="display:block;margin:0 auto;max-width:160px;max-height:90px;width:auto;height:auto;border:0">` : ''
+  const logoHtml = logoImg
+    ? `<div style="margin:0 0 12px">${websiteUrl ? `<a href="${esc(websiteUrl)}" style="display:inline-block;text-decoration:none">${logoImg}</a>` : logoImg}</div>`
+    : ''
+
   const html = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(heading)}</title></head>
 <body style="margin:0;padding:0;background:#f9fafb">
@@ -201,9 +208,9 @@ ${richToText(extra)}`,
       <table role="presentation" cellpadding="0" cellspacing="0"><tr>${buttons}</tr></table>
     </td></tr>` : ''}
     <tr><td align="center" style="padding:24px 24px 28px">
-      ${logoUrl ? `<img src="${esc(logoUrl)}" alt="${esc(salonName)}" width="160" style="display:block;margin:0 auto 12px;max-width:160px;max-height:90px;width:auto;height:auto;border:0">` : ''}
+      ${logoHtml}
       <p style="${F};margin:0;font-size:13px;color:#6b7280">— ${esc(salonName)}</p>
-      ${websiteUrl ? `<p style="${F};margin:6px 0 0;font-size:13px"><a href="${esc(websiteUrl)}" style="color:#db2777;text-decoration:underline">${esc(websiteLabel)}</a></p>` : ''}
+      ${websiteUrl && !logoUrl ? `<p style="${F};margin:6px 0 0;font-size:13px"><a href="${esc(websiteUrl)}" style="color:#db2777;text-decoration:underline">${esc(websiteLabel)}</a></p>` : ''}
     </td></tr>
   </table>
 </td></tr>
