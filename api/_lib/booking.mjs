@@ -19,6 +19,7 @@ import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
 import { parseCategoryOrder, sortServices, isAddonCategory } from '../../client/src/utils/serviceOrder.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 import { sendStaffNotification, sendClientEmail } from './email.mjs'
+import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import {
   hashPassword, verifyPassword, burnPasswordCheck, newSessionToken, hashToken, validSessionToken, normEmail, weakPasswordReason,
   PASSWORD_MIN, SESSION_DAYS_REMEMBER, SESSION_HOURS_SHORT,
@@ -131,6 +132,10 @@ async function loadSettings(admin) {
     // Safe-by-default: anything other than the literal string 'false' (including
     // the key not existing yet on an older DB) means client emails stay blocked.
     clientEmailsBlocked: s.client_emails_disabled !== 'false',
+    // Shown in client emails (Admin → Settings → Client Confirmation Emails → Set up)
+    address: String(s.salon_address ?? '').trim().slice(0, 200),
+    mapsUrl: String(s.salon_maps_url ?? '').trim().slice(0, 500),
+    emailExtra: String(s.client_email_extra ?? '').slice(0, 20000),
   }
 }
 
@@ -141,12 +146,17 @@ function notifyStaff(settings, { subject, text, replyTo }) {
     .catch(() => {}) // sendStaffNotification already swallows its own errors; this is just a backstop
 }
 
+// Everything buildClientEmail needs about the salon, from loadSettings().
+function salonFor(settings) {
+  return { name: settings.salonName, address: settings.address, mapsUrl: settings.mapsUrl, extraHtml: settings.emailExtra }
+}
+
 // Fire-and-forget client email, gated by the owner's client_emails_disabled
 // switch; reply-to is the salon's own first notify address (if any), so a
 // client's reply reaches the salon rather than the shared platform sender.
-function notifyClient(settings, email, { subject, text }) {
+function notifyClient(settings, email, { subject, text, html }) {
   if (settings.clientEmailsBlocked || !email) return
-  sendClientEmail({ to: email, salonName: settings.salonName, subject, text, replyTo: settings.notifyEmails?.[0] })
+  sendClientEmail({ to: email, salonName: settings.salonName, subject, text, html, replyTo: settings.notifyEmails?.[0] })
     .catch(() => {})
 }
 
@@ -519,31 +529,6 @@ function emailBodyFor(summary, appt) {
   ].join('\n')
 }
 
-// Client-facing version of emailBodyFor: a greeting instead of the
-// Client/Phone/Email header block (the recipient already knows their own
-// contact info), used for booking confirmation and reschedule emails.
-export function clientEmailBodyFor(summary, appt, intro, salonName) {
-  const time = summary.start != null
-    ? `${formatTime(fromMinutes(summary.start))}${summary.end != null ? ` – ${formatTime(fromMinutes(summary.end))}` : ''}`
-    : 'N/A'
-  return [
-    `Hi ${appt.customer_name || 'there'},`,
-    '',
-    intro,
-    '',
-    `Date: ${summary.date ?? 'N/A'}`,
-    `Time: ${time}`,
-    '',
-    'Services:',
-    ...summary.guests.flatMap(g => g.services.map(s => `  - ${s.name} with ${s.tech} ($${s.price.toFixed(2)})`)),
-    '',
-    `Total: $${summary.total.toFixed(2)}`,
-    `Booking ID: ${summary.code ?? appt.booking_code ?? 'N/A'}`,
-    '',
-    `— ${salonName}`,
-  ].join('\n')
-}
-
 function firstStartMs(appt) {
   return Math.min(...(appt.items ?? []).map(it => Date.parse(it.start_at)))
 }
@@ -738,14 +723,10 @@ const actions = {
       text: emailBodyFor(summary, appt),
       replyTo: customer.email || undefined,
     })
-    notifyClient(settings, customer.email, {
-      subject: status === 'pending' ? `Booking request received — ${settings.salonName}` : `Booking confirmed — ${settings.salonName}`,
-      text: clientEmailBodyFor(summary, appt,
-        status === 'pending'
-          ? 'We received your booking request and will confirm it shortly.'
-          : 'Your booking is confirmed. We look forward to seeing you!',
-        settings.salonName),
-    })
+    notifyClient(settings, customer.email, buildClientEmail({
+      kind: status === 'pending' ? 'pending' : 'confirmed',
+      summary, appt, salon: salonFor(settings), baseUrl: siteBaseUrl(req),
+    }))
     return {
       summary,
       // For "create an account" on the confirmation screen
@@ -1025,19 +1006,9 @@ const actions = {
       ].join('\n'),
       replyTo: appt.customer_email || undefined,
     })
-    const { date: cancelDate, start: cancelStart } = summarize(appt, new Map(), new Map(), settings.taxRate)
-    notifyClient(settings, appt.customer_email, {
-      subject: `Booking cancelled — ${settings.salonName}`,
-      text: [
-        `Hi ${appt.customer_name || 'there'},`,
-        '',
-        `Your appointment at ${settings.salonName}${cancelDate ? ` on ${cancelDate}` : ''}${cancelStart != null ? ` at ${formatTime(fromMinutes(cancelStart))}` : ''} has been cancelled as requested.`,
-        '',
-        `Booking ID: ${appt.booking_code ?? 'N/A'}`,
-        '',
-        `— ${settings.salonName}`,
-      ].join('\n'),
-    })
+    notifyClient(settings, appt.customer_email, buildClientEmail({
+      kind: 'cancelled', summary: summarize(appt, new Map(), new Map(), settings.taxRate), appt, salon: salonFor(settings),
+    }))
     return { ok: true }
   },
 
@@ -1051,7 +1022,7 @@ const actions = {
     return slotsResponse(admin, catalog, settings, guests, body, appt.id, validMaxStay(body.maxStay, guests))
   },
 
-  async reschedule(admin, body) {
+  async reschedule(admin, body, req) {
     const settings = await loadSettings(admin)
     if (!settings.enabled) throw new PublicError(403, 'Online booking is not available right now. Please call the salon.', 'CLOSED')
     const appt = await loadForChange(admin, body)
@@ -1081,10 +1052,9 @@ const actions = {
       text: emailBodyFor(summary, appt),
       replyTo: appt.customer_email || undefined,
     })
-    notifyClient(settings, appt.customer_email, {
-      subject: `Booking rescheduled — ${settings.salonName}`,
-      text: clientEmailBodyFor(summary, appt, 'Your booking has been rescheduled. Updated details below.', settings.salonName),
-    })
+    notifyClient(settings, appt.customer_email, buildClientEmail({
+      kind: 'rescheduled', summary, appt, salon: salonFor(settings), baseUrl: siteBaseUrl(req),
+    }))
     // The caller already proved the booking ID (loadForChange), so it's fine to return it
     return { token: appt.manage_token, canChange: true, ...summary }
   },

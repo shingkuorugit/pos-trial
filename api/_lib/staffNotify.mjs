@@ -11,7 +11,8 @@
 // only ever SENDS the email; it never touches appointment data itself.
 // ─────────────────────────────────────────────────────────────────────────────
 import { sendClientEmail } from './email.mjs'
-import { summarize, clientEmailBodyFor } from './booking.mjs'
+import { summarize } from './booking.mjs'
+import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 
 const STAFF_ROLES = ['owner', 'manager', 'receptionist', 'tech']
@@ -62,13 +63,11 @@ export function createNotifyHandler(getAdmin) {
       const summary = summarize(appt, techMap, new Map(), taxRate)
       const notifyEmails = parseNotifyEmails(s.notify_emails)
 
-      await sendClientEmail({
-        to: appt.customer_email,
-        salonName,
-        subject: `Booking rescheduled — ${salonName}`,
-        text: clientEmailBodyFor(summary, appt, 'Your booking has been rescheduled. Updated details below.', salonName),
-        replyTo: notifyEmails[0],
+      const email = buildClientEmail({
+        kind: 'rescheduled', summary, appt, baseUrl: siteBaseUrl(req),
+        salon: { name: salonName, address: s.salon_address, mapsUrl: s.salon_maps_url, extraHtml: s.client_email_extra },
       })
+      await sendClientEmail({ to: appt.customer_email, salonName, ...email, replyTo: notifyEmails[0] })
       return res.status(200).json({ sent: true })
     } catch (err) {
       console.error('[notify]', err)

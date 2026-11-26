@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Loader2, Search, CalendarX, History, MessageSquare, PhoneCall } from 'lucide-react'
 import { formatPhone } from '../../utils/calculations.js'
 import { formatDateLabel } from '../../utils/schedule.mjs'
@@ -13,12 +13,17 @@ const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm
 
 export default function ManageBooking() {
   const [salon, setSalon] = useState(null)
+  // The "Manage booking" button in confirmation emails links here with ?code=<booking ID>,
+  // which opens the booking straight away (the same as typing the ID).
+  const [params] = useSearchParams()
+  const linkCode = (params.get('code') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
   const [form, setForm] = useState(() => {
     const saved = loadSavedContact()
-    return { phone: saved?.phone ?? '', lastName: saved?.lastName ?? '', code: '' }
+    return { phone: saved?.phone ?? '', lastName: saved?.lastName ?? '', code: linkCode }
   })
   // 'code' = booking ID, 'phone' = phone + last name. Default to phone when this device remembers the client.
-  const [method, setMethod] = useState(() => (loadSavedContact()?.phone ? 'phone' : 'code'))
+  const [method, setMethod] = useState(() => (linkCode ? 'code' : loadSavedContact()?.phone ? 'phone' : 'code'))
+  const autoLooked = useRef(false)
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')
   const [data, setData] = useState(null) // { upcoming, past, cutoffHours }
@@ -42,6 +47,12 @@ export default function ManageBooking() {
       setSearching(false)
     }
   }
+
+  useEffect(() => {
+    if (!linkCode || autoLooked.current) return
+    autoLooked.current = true
+    search()
+  }, [linkCode]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function replaceUpcoming(token, next) {
     setData(d => ({ ...d, upcoming: next ? d.upcoming.map(u => (u.token === token ? next : u)) : d.upcoming.filter(u => u.token !== token) }))

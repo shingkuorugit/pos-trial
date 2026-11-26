@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
-import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail } from 'lucide-react'
+import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin } from 'lucide-react'
 import { supabase } from '../../lib/supabase.js'
 import { useAuth } from '../../context/AuthContext'
 import { isLoyaltyOn, notifyLoyaltyChanged } from '../../hooks/useLoyalty.js'
@@ -11,6 +11,7 @@ import { ReviewMark } from '../../components/SetupReview.jsx'
 import { useSetupReview } from '../../hooks/useSetupReview.js'
 import ResetRequestBanner from '../../components/ResetRequestBanner.jsx'
 import { parseNotifyEmails, isValidEmail } from '../../utils/notifyEmails.mjs'
+import RichTextEditor from '../../components/RichTextEditor.jsx'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -117,6 +118,40 @@ export default function AdminSettings() {
       setCeError(err.message || t.ad_switchFail)
     } finally {
       setCeSwitching(false)
+    }
+  }
+
+  // Client email extras (address, map link, "More info") — saved right away
+  // from their own panel, like the notification emails.
+  const [emailSetupOpen, setEmailSetupOpen] = useState(false)
+  const [emailSetup, setEmailSetup] = useState({ address: '', mapsUrl: '', extra: '' })
+  const [esSaving, setEsSaving] = useState(false)
+  const [esMsg, setEsMsg] = useState({ ok: false, error: '' })
+
+  function openEmailSetup() {
+    setEmailSetup({
+      address: settings?.salon_address ?? '',
+      mapsUrl: settings?.salon_maps_url ?? '',
+      extra: settings?.client_email_extra ?? '',
+    })
+    setEsMsg({ ok: false, error: '' })
+    setEmailSetupOpen(o => !o)
+  }
+
+  async function saveEmailSetup(e) {
+    e.preventDefault()
+    const mapsUrl = emailSetup.mapsUrl.trim()
+    if (mapsUrl && !/^https:\/\/\S+$/i.test(mapsUrl)) { setEsMsg({ ok: false, error: t.ad_ceMapsBad }); return }
+    const patch = { salon_address: emailSetup.address.trim(), salon_maps_url: mapsUrl, client_email_extra: emailSetup.extra }
+    setEsSaving(true); setEsMsg({ ok: false, error: '' })
+    try {
+      await db.updateSettings(patch)
+      Object.entries(patch).forEach(([k, v]) => set(k, v))
+      setEsMsg({ ok: true, error: '' })
+    } catch (err) {
+      setEsMsg({ ok: false, error: err.message || t.ad_saveFailed })
+    } finally {
+      setEsSaving(false)
     }
   }
 
@@ -435,6 +470,56 @@ export default function AdminSettings() {
           {clientEmailsOn ? t.ad_clientEmailsOnD : t.ad_clientEmailsOffD}
         </p>
         {ceError && <p className="text-xs text-red-600 mt-2">{ceError}</p>}
+        <button type="button" onClick={openEmailSetup}
+          className="mt-3 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50">
+          <Settings2 size={14} /> {emailSetupOpen ? t.ad_ceSetupClose : t.ad_ceSetup}
+        </button>
+        {emailSetupOpen && (
+          <form onSubmit={saveEmailSetup} className="mt-4 border-t border-gray-100 pt-4 flex flex-col gap-4">
+            <p className="text-xs text-gray-500">{t.ad_ceSetupD}</p>
+            <details className="rounded-lg border border-pink-100 bg-pink-50/60 px-4 py-3 text-sm text-gray-700 [&_summary::-webkit-details-marker]:hidden">
+              <summary className="cursor-pointer select-none font-semibold text-pink-700 list-none flex items-center gap-1.5">
+                <span aria-hidden>ⓘ</span> {t.ad_ceHowTitle}
+              </summary>
+              <ol className="list-decimal pl-5 mt-3 space-y-2 text-[13px] leading-relaxed">
+                <li><b>{t.ad_ceHow1T}</b> {t.ad_ceHow1}</li>
+                <li><b>{t.ad_ceHow2T}</b> {t.ad_ceHow2}
+                  <ul className="list-disc pl-5 mt-1 space-y-0.5">
+                    <li>{t.ad_ceHow2a}</li>
+                    <li>{t.ad_ceHow2b}</li>
+                  </ul>
+                </li>
+                <li><b>{t.ad_ceHow3T}</b> {t.ad_ceHow3}</li>
+                <li><b>{t.ad_ceHow4T}</b> {t.ad_ceHow4}</li>
+                <li><b>{t.ad_ceHow5T}</b> {t.ad_ceHow5}</li>
+              </ol>
+              <p className="mt-3 text-[12px] text-gray-500">{t.ad_ceHowNote}</p>
+            </details>
+            <SettingRow label={<span className="inline-flex items-center gap-1.5"><MapPin size={14} /> {t.ad_ceAddress}</span>} hint={t.ad_ceAddressHint}>
+              <input value={emailSetup.address} maxLength={200} onChange={e => setEmailSetup(s => ({ ...s, address: e.target.value }))}
+                placeholder="859 Example St, Toronto, ON M1M 1M1"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+            </SettingRow>
+            <SettingRow label={t.ad_ceMaps} hint={t.ad_ceMapsHint}>
+              <input value={emailSetup.mapsUrl} maxLength={500} inputMode="url" onChange={e => setEmailSetup(s => ({ ...s, mapsUrl: e.target.value }))}
+                placeholder="https://maps.app.goo.gl/..."
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+            </SettingRow>
+            <SettingRow label={t.ad_ceExtra} hint={t.ad_ceExtraHint}>
+              <RichTextEditor value={emailSetup.extra} onChange={v => setEmailSetup(s => ({ ...s, extra: v }))}
+                placeholder={t.ad_ceExtraPh} disabled={esSaving} />
+            </SettingRow>
+            <p className="text-[11px] text-gray-400">{t.ad_ceButtonsNote}</p>
+            {esMsg.error && <p className="text-xs text-red-600">{esMsg.error}</p>}
+            {esMsg.ok && <p className="text-xs text-green-700">{t.ad_ceSaved}</p>}
+            <div>
+              <button type="submit" disabled={esSaving}
+                className="inline-flex items-center gap-1.5 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700 disabled:opacity-60">
+                <Check size={14} /> {esSaving ? t.loading : t.ad_ceSave}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
 
       {/* ── Discount Presets ── */}

@@ -19,7 +19,7 @@
 //                       makes each salon's mail look like its own.
 // ─────────────────────────────────────────────────────────────────────────────
 
-async function sendEmail({ to, fromName, subject, text, replyTo }) {
+async function sendEmail({ to, fromName, subject, text, html, replyTo }) {
   const apiKey = process.env.RESEND_API_KEY
   const fromAddress = process.env.EMAIL_FROM_ADDRESS
   if (!apiKey || !fromAddress) return // not configured — skip quietly
@@ -33,6 +33,7 @@ async function sendEmail({ to, fromName, subject, text, replyTo }) {
         to,
         subject: String(subject ?? '').replace(/[\r\n]/g, ' ').slice(0, 200),
         text: String(text ?? ''),
+        ...(html ? { html: String(html) } : {}),
         ...(replyTo ? { reply_to: replyTo } : {}),
       }),
     })
@@ -73,7 +74,7 @@ export async function sendStaffNotification({ to, salonName, subject, text, repl
  *   replyTo?: string       the salon's own contact address, so a client
  *                          reply reaches the salon, not this shared sender.
  */
-export async function sendClientEmail({ to, salonName, subject, text, replyTo }) {
+export async function sendClientEmail({ to, salonName, subject, text, html, replyTo }) {
   if (!to) return
-  return sendEmail({ to, fromName: salonName, subject, text, replyTo })
+  return sendEmail({ to, fromName: salonName, subject, text, html, replyTo })
 }
