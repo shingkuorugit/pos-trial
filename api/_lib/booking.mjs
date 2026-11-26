@@ -18,6 +18,7 @@ import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/avail
 import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
 import { parseCategoryOrder, sortServices, isAddonCategory } from '../../client/src/utils/serviceOrder.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
+import { parseEmailPrefs } from '../../client/src/utils/emailPrefs.mjs'
 import { sendStaffNotification, sendClientEmail } from './email.mjs'
 import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import {
@@ -132,6 +133,8 @@ async function loadSettings(admin) {
     // Safe-by-default: anything other than the literal string 'false' (including
     // the key not existing yet on an older DB) means client emails stay blocked.
     clientEmailsBlocked: s.client_emails_disabled !== 'false',
+    // Per-email switches (default all OFF) — utils/emailPrefs.mjs
+    emailPrefs: parseEmailPrefs(s.email_prefs),
     // Shown in client emails (Admin → Settings → Client Confirmation Emails → Set up)
     address: String(s.salon_address ?? '').trim().slice(0, 200),
     mapsUrl: String(s.salon_maps_url ?? '').trim().slice(0, 500),
@@ -142,10 +145,13 @@ async function loadSettings(admin) {
   }
 }
 
-// Fire-and-forget staff notification using this salon's settings; never throws.
-function notifyStaff(settings, { subject, text, replyTo }) {
-  if (!settings.notifyEmails?.length) return
-  sendStaffNotification({ to: settings.notifyEmails, salonName: settings.salonName, subject, text, replyTo })
+// Staff notification using this salon's settings. Never throws — but the
+// caller must AWAIT it: on Vercel the function is frozen as soon as the
+// response is sent, so an email still in flight at that moment is lost (this
+// is why online cancel/reschedule emails never arrived).
+async function notifyStaff(settings, type, { subject, text, replyTo }) {
+  if (!settings.notifyEmails?.length || settings.emailPrefs?.[type] !== true) return
+  await sendStaffNotification({ to: settings.notifyEmails, salonName: settings.salonName, subject, text, replyTo })
     .catch(() => {}) // sendStaffNotification already swallows its own errors; this is just a backstop
 }
 
@@ -157,12 +163,13 @@ function salonFor(settings) {
   }
 }
 
-// Fire-and-forget client email, gated by the owner's client_emails_disabled
-// switch; reply-to is the salon's own first notify address (if any), so a
-// client's reply reaches the salon rather than the shared platform sender.
-function notifyClient(settings, email, { subject, text, html }) {
-  if (settings.clientEmailsBlocked || !email) return
-  sendClientEmail({ to: email, salonName: settings.salonName, subject, text, html, replyTo: settings.notifyEmails?.[0] })
+// Client email, gated by the owner's client_emails_disabled switch; reply-to
+// is the salon's own first notify address (if any), so a client's reply
+// reaches the salon rather than the shared platform sender. Never throws;
+// AWAIT it before responding (see notifyStaff).
+async function notifyClient(settings, type, email, { subject, text, html }) {
+  if (settings.clientEmailsBlocked || !email || settings.emailPrefs?.[type] !== true) return
+  await sendClientEmail({ to: email, salonName: settings.salonName, subject, text, html, replyTo: settings.notifyEmails?.[0] })
     .catch(() => {})
 }
 
@@ -724,12 +731,12 @@ const actions = {
     }
     await recordHit(admin, ipKey)
     const summary = summarize({ ...appt, items: rows }, catalog.techMap, new Map(), settings.taxRate)
-    notifyStaff(settings, {
+    await notifyStaff(settings, 'staff_book', {
       subject: `New booking — ${name}, ${summary.date ?? date}`,
       text: emailBodyFor(summary, appt),
       replyTo: customer.email || undefined,
     })
-    notifyClient(settings, customer.email, buildClientEmail({
+    await notifyClient(settings, 'client_confirm', customer.email, buildClientEmail({
       kind: status === 'pending' ? 'pending' : 'confirmed',
       summary, appt, salon: salonFor(settings), baseUrl: siteBaseUrl(req),
     }))
@@ -972,7 +979,7 @@ const actions = {
     }).eq('id', appt.id)
     if (error) throw new Error(error.message)
     await recordHit(admin, ipKey)
-    notifyStaff(settings, {
+    await notifyStaff(settings, 'staff_change', {
       subject: `Change request — ${appt.customer_name || 'booking'}${appt.booking_code ? ` (${appt.booking_code})` : ''}`,
       text: [
         `Client: ${appt.customer_name || 'N/A'}`,
@@ -1000,7 +1007,7 @@ const actions = {
       cancel_reason: 'Cancelled by client online', seen_by_staff: false,
     }).eq('id', appt.id)
     if (error) throw new Error(error.message)
-    notifyStaff(settings, {
+    await notifyStaff(settings, 'staff_cancel', {
       subject: `Cancelled — ${appt.customer_name || 'booking'}${appt.booking_code ? ` (${appt.booking_code})` : ''}`,
       text: [
         `Client: ${appt.customer_name || 'N/A'}`,
@@ -1012,7 +1019,7 @@ const actions = {
       ].join('\n'),
       replyTo: appt.customer_email || undefined,
     })
-    notifyClient(settings, appt.customer_email, buildClientEmail({
+    await notifyClient(settings, 'client_cancel', appt.customer_email, buildClientEmail({
       kind: 'cancelled', summary: summarize(appt, new Map(), new Map(), settings.taxRate), appt, salon: salonFor(settings),
     }))
     return { ok: true }
@@ -1053,12 +1060,12 @@ const actions = {
     await admin.from('appointments').update({ seen_by_staff: false }).eq('id', appt.id)
     const techs = await allTechNames(admin)
     const summary = summarize({ ...appt, items: rows }, new Map(), techs, settings.taxRate)
-    notifyStaff(settings, {
+    await notifyStaff(settings, 'staff_reschedule', {
       subject: `Rescheduled — ${appt.customer_name || 'booking'}${appt.booking_code ? ` (${appt.booking_code})` : ''}`,
       text: emailBodyFor(summary, appt),
       replyTo: appt.customer_email || undefined,
     })
-    notifyClient(settings, appt.customer_email, buildClientEmail({
+    await notifyClient(settings, 'client_reschedule', appt.customer_email, buildClientEmail({
       kind: 'rescheduled', summary, appt, salon: salonFor(settings), baseUrl: siteBaseUrl(req),
     }))
     // The caller already proved the booking ID (loadForChange), so it's fine to return it

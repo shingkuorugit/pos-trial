@@ -859,11 +859,16 @@ export const db = {
    * file; either way this never throws for that, only for an actual failure.
    */
   async notifyClientReschedule(appointmentId) {
+    return db.notifyClientOf('reschedule', appointmentId)
+  },
+
+  /** Staff-triggered client email: action = 'reschedule' | 'approve' | 'cancel' | 'decline' (api/notify). */
+  async notifyClientOf(action, appointmentId) {
     const { data: { session } } = await supabase.auth.getSession()
     const res = await fetch('/api/notify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
-      body: JSON.stringify({ action: 'reschedule', appointmentId }),
+      body: JSON.stringify({ action, appointmentId }),
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(data.error || 'Could not send the email.')

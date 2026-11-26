@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, Footprints, Utensils, FileUp } from 'lucide-react'
 import { db, hasOpenChangeRequest } from '../lib/db.js'
+import { parseEmailPrefs, STAFF_ACTION_EMAIL } from '../utils/emailPrefs.mjs'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { torontoToday, fmt } from '../utils/calculations.js'
@@ -54,6 +55,7 @@ export default function Calendar() {
   const [cleanup, setCleanup] = useState(5)
   const [lunchMin, setLunchMin] = useState(30)
   const [clientEmailsOn, setClientEmailsOn] = useState(false)
+  const [emailPrefs, setEmailPrefs] = useState(() => parseEmailPrefs(null))
   // Range data
   const [shiftData, setShiftData] = useState({ patterns: [], overrides: [], timeOff: [] })
   const [cal, setCal] = useState({ appointments: [], blocks: [] })
@@ -110,6 +112,7 @@ export default function Calendar() {
         setLunchMin(Number(settings.lunch_duration_min) > 0 ? Number(settings.lunch_duration_min) : 30)
         setCleanup(settings.booking_cleanup_min != null && !isNaN(Number(settings.booking_cleanup_min)) ? Number(settings.booking_cleanup_min) : 5)
         setClientEmailsOn(settings.client_emails_disabled === 'false')
+        setEmailPrefs(parseEmailPrefs(settings.email_prefs))
       })
       .catch(err => setError(err.message))
   }, [])
@@ -327,26 +330,7 @@ export default function Calendar() {
         if (!confirmed) { reload(); return } // revert — nothing was ever written
 
         const saved = await withOverlapConfirm(allowOverlap => db.moveAppointment(ev.appt.id, items, { allowOverlap }))
-        if (saved && ev.appt.customer_email) {
-          if (clientEmailsOn) {
-            const sendEmail = await askConfirm({
-              title: t.cal_emailTitle,
-              message: t.cal_emailMsg.replace('{name}', ev.appt.customer_name || ''),
-              confirmLabel: t.cal_emailSend,
-              cancelLabel: t.cal_emailSkip,
-            })
-            if (sendEmail) db.notifyClientReschedule(ev.appt.id).catch(err => setError(err.message))
-          } else {
-            // Client emails are off platform-wide — still surface that a client
-            // email would have gone out here, rather than silently skipping it.
-            await askConfirm({
-              title: t.cal_emailTitle,
-              message: t.cal_emailOffMsg.replace('{name}', ev.appt.customer_name || ''),
-              confirmLabel: t.cal_ok,
-              infoOnly: true,
-            })
-          }
-        }
+        if (saved) await offerClientEmail(ev.appt, 'reschedule', t.cal_emailMsg)
       }
     } catch (err) {
       setError(err.message)
@@ -376,14 +360,54 @@ export default function Calendar() {
     db.getAppointment(panel.apptId).then(a => { if (a) setPanel(p => (p?.apptId === a.id ? { ...p, appt: a } : p)) })
   }, [panel, panelAppt])
 
-  async function changeStatus(appt, status, extra) {
+  /**
+   * After a staff change the client should hear about: ask whether to email
+   * them (client emails on), or say plainly that no email went out (off), so
+   * a client email is never skipped silently. No customer email → nothing.
+   */
+  async function offerClientEmail(appt, action, message) {
+    if (!appt?.customer_email) return
+    const name = appt.customer_name || ''
+    if (clientEmailsOn && emailPrefs[STAFF_ACTION_EMAIL[action]] !== true) {
+      // This kind of client email is switched off in Settings — say so.
+      await askConfirm({
+        title: t.cal_emailTitle,
+        message: t.cal_emailTypeOffMsg.replace('{name}', name),
+        confirmLabel: t.cal_ok,
+        infoOnly: true,
+      })
+    } else if (clientEmailsOn) {
+      const send = await askConfirm({
+        title: t.cal_emailTitle,
+        message: message.replace('{name}', name),
+        confirmLabel: t.cal_emailSend,
+        cancelLabel: t.cal_emailSkip,
+      })
+      if (send) db.notifyClientOf(action, appt.id).catch(err => setError(err.message))
+    } else {
+      await askConfirm({
+        title: t.cal_emailTitle,
+        message: t.cal_emailOffMsg.replace('{name}', name),
+        confirmLabel: t.cal_ok,
+        infoOnly: true,
+      })
+    }
+  }
+
+  async function changeStatus(appt, status, extra, emailAction) {
+    let ok = true
     try {
       await db.setAppointmentStatus(appt.id, status, extra)
     } catch (err) {
+      ok = false
       setError(err.message)
     }
     notifyBookingAlertsChanged()
     reload()
+    if (ok && emailAction) {
+      const msg = { cancel: t.cal_emailCancelMsg, decline: t.cal_emailDeclineMsg, approve: t.cal_emailApproveMsg }[emailAction]
+      await offerClientEmail(appt, emailAction, msg)
+    }
   }
 
   // ── Header labels ──
@@ -538,9 +562,9 @@ export default function Calendar() {
                 onClose={() => setPanel(null)}
                 onEdit={() => setPanel({ mode: 'edit', apptId: panelAppt.id, appt: panelAppt })}
                 onStatus={s => changeStatus(panelAppt, s)}
-                onApprove={() => changeStatus(panelAppt, 'booked', { approve: true, seen_by_staff: true })}
-                onDecline={() => changeStatus(panelAppt, 'cancelled', { cancel_reason: 'Declined by salon' }).then(() => setPanel(null))}
-                onCancelAppt={reason => changeStatus(panelAppt, 'cancelled', { cancel_reason: reason || null }).then(() => setPanel(null))}
+                onApprove={() => changeStatus(panelAppt, 'booked', { approve: true, seen_by_staff: true }, 'approve')}
+                onDecline={() => { const a = panelAppt; setPanel(null); return changeStatus(a, 'cancelled', { cancel_reason: 'Declined by salon' }, 'decline') }}
+                onCancelAppt={reason => { const a = panelAppt; setPanel(null); return changeStatus(a, 'cancelled', { cancel_reason: reason || null }, 'cancel') }}
                 onCheckout={() => navigate(`/slips/new?appointment=${panelAppt.id}`)}
                 onSetPrice={async (itemId, price) => { await db.setAppointmentItemPrice(panelAppt.id, itemId, price); reload() }}
                 onChangeRequestHandled={isManager ? async () => { await db.markChangeRequestHandled(panelAppt.id); notifyBookingAlertsChanged(); reload() } : null}

@@ -12,6 +12,8 @@ import { useSetupReview } from '../../hooks/useSetupReview.js'
 import ResetRequestBanner from '../../components/ResetRequestBanner.jsx'
 import { parseNotifyEmails, isValidEmail } from '../../utils/notifyEmails.mjs'
 import RichTextEditor from '../../components/RichTextEditor.jsx'
+import Switch from '../../components/Switch.jsx'
+import { EMAIL_TYPES, parseEmailPrefs } from '../../utils/emailPrefs.mjs'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -160,6 +162,18 @@ export default function AdminSettings() {
     } finally {
       setEsSaving(false)
     }
+  }
+
+  // Per-email switches — each saves immediately (app_settings.email_prefs JSON).
+  const emailPrefs = parseEmailPrefs(settings?.email_prefs)
+  const [prefBusy, setPrefBusy] = useState('')
+  const [prefError, setPrefError] = useState('')
+  async function toggleEmailPref(key, on) {
+    const next = JSON.stringify({ ...emailPrefs, [key]: on })
+    setPrefBusy(key); setPrefError('')
+    try { await db.updateSettings({ email_prefs: next }); set('email_prefs', next) }
+    catch (err) { setPrefError(err.message || t.ad_switchFail) }
+    finally { setPrefBusy('') }
   }
 
   // Logo for the bottom of client emails — uploads and saves immediately.
@@ -497,6 +511,30 @@ export default function AdminSettings() {
           {clientEmailsOn ? t.ad_clientEmailsOnD : t.ad_clientEmailsOffD}
         </p>
         {ceError && <p className="text-xs text-red-600 mt-2">{ceError}</p>}
+
+        <div className="mt-4 border-t border-gray-100 pt-4">
+          <p className="text-sm font-semibold text-gray-800">{t.ad_epTitle}</p>
+          <p className="text-xs text-gray-500 mb-3">{t.ad_epHint}</p>
+          <div className="grid sm:grid-cols-2 gap-x-6 gap-y-4">
+            {['staff', 'client'].map(group => (
+              <div key={group}>
+                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">{group === 'staff' ? t.ad_epStaff : t.ad_epClient}</p>
+                <p className="text-[11px] text-gray-400 mb-2">{group === 'staff' ? t.ad_epStaffNote : (clientEmailsOn ? t.ad_epClientNote : t.ad_epClientOff)}</p>
+                <div className="flex flex-col gap-2">
+                  {EMAIL_TYPES.filter(x => x.group === group).map(({ key }) => (
+                    <label key={key} className={`flex items-center justify-between gap-3 text-sm ${group === 'client' && !clientEmailsOn ? 'text-gray-400' : 'text-gray-700'}`}>
+                      <span>{t['ad_ep_' + key]}</span>
+                      <Switch on={emailPrefs[key]} disabled={prefBusy === key} title={t['ad_ep_' + key]}
+                        onChange={on => toggleEmailPref(key, on)} />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          {prefError && <p className="text-xs text-red-600 mt-2">{prefError}</p>}
+        </div>
+
         <button type="button" onClick={openEmailSetup}
           className="mt-3 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50">
           <Settings2 size={14} /> {emailSetupOpen ? t.ad_ceSetupClose : t.ad_ceSetup}

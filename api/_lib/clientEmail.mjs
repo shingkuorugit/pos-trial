@@ -20,18 +20,24 @@ const HEADINGS = {
   pending: 'Booking Request Received',
   rescheduled: 'Appointment Rescheduled',
   cancelled: 'Appointment Cancelled',
+  cancelled_salon: 'Appointment Cancelled',
+  declined: 'Booking Request Declined',
 }
 const INTROS = {
   confirmed: 'Your booking is confirmed. We look forward to seeing you!',
   pending: 'We received your booking request and will confirm it shortly.',
   rescheduled: 'Your booking has been rescheduled. Updated details below.',
   cancelled: 'Your appointment has been cancelled as requested.',
+  cancelled_salon: 'Your appointment has been cancelled by the salon. If you have any questions or would like to book another time, please get in touch with us.',
+  declined: "Unfortunately we can't accept your booking request for this time. Please choose another time or get in touch with us.",
 }
 const SUBJECTS = {
   confirmed: 'Booking confirmed',
   pending: 'Booking request received',
   rescheduled: 'Booking rescheduled',
   cancelled: 'Booking cancelled',
+  cancelled_salon: 'Booking cancelled',
+  declined: 'Booking request declined',
 }
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -78,7 +84,8 @@ const money = n => `$${(Number(n) || 0).toFixed(2)}`
 const pct = r => `${+(Number(r || 0) * 100).toFixed(3)}%`
 
 /**
- * @param kind      'confirmed' | 'pending' | 'rescheduled' | 'cancelled'
+ * @param kind      'confirmed' | 'pending' | 'rescheduled' | 'cancelled' (by the client)
+ *                  | 'cancelled_salon' | 'declined' (by staff)
  * @param summary   summarize() result (cancelled: date/start are enough)
  * @param appt      appointments row (customer_name, booking_code)
  * @param salon     { name, address, mapsUrl, extraHtml, logoUrl, websiteUrl, websiteLabel }
@@ -95,7 +102,7 @@ export function buildClientEmail({ kind, summary, appt, salon, baseUrl = '' }) {
   const code = summary?.code ?? appt?.booking_code ?? ''
   const when = [dateLabel(summary?.date), timeRange(summary)].filter(Boolean).join(' · ')
   const links = salonLinks(salon ?? {})
-  const live = kind !== 'cancelled'
+  const live = !['cancelled', 'cancelled_salon', 'declined'].includes(kind)
   const manageUrl = live && baseUrl && code ? `${baseUrl}/book/manage?code=${encodeURIComponent(code)}` : ''
   const extra = live && !richIsEmpty(salon?.extraHtml) ? salon.extraHtml : ''
   const logoUrl = safeUrl(salon?.logoUrl)

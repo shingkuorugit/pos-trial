@@ -14,6 +14,7 @@ import { sendClientEmail } from './email.mjs'
 import { summarize } from './booking.mjs'
 import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
+import { parseEmailPrefs, STAFF_ACTION_EMAIL } from '../../client/src/utils/emailPrefs.mjs'
 
 const STAFF_ROLES = ['owner', 'manager', 'receptionist', 'tech']
 
@@ -41,7 +42,17 @@ export function createNotifyHandler(getAdmin) {
     if (typeof body === 'string') { try { body = JSON.parse(body) } catch { body = {} } }
     const appointmentId = String(body.appointmentId ?? '')
     if (!appointmentId) return res.status(400).json({ error: 'appointmentId required.' })
-    if (body.action !== 'reschedule') return res.status(400).json({ error: 'Unknown action.' })
+    // Which email, and which appointment statuses it may be sent for — the
+    // status is re-read from the DB, so a client can never be told something
+    // that isn't true (e.g. "cancelled" for a booking that's still on).
+    const ACTIONS = {
+      reschedule: { kind: 'rescheduled', statuses: ['pending', 'booked', 'arrived'] },
+      approve: { kind: 'confirmed', statuses: ['booked', 'arrived'] },
+      cancel: { kind: 'cancelled_salon', statuses: ['cancelled'] },
+      decline: { kind: 'declined', statuses: ['cancelled'] },
+    }
+    const action = ACTIONS[body.action]
+    if (!action) return res.status(400).json({ error: 'Unknown action.' })
 
     try {
       const [{ data: appt }, { data: settingsRows }, { data: techs }] = await Promise.all([
@@ -56,6 +67,8 @@ export function createNotifyHandler(getAdmin) {
       // literal string 'false' means client emails stay blocked.
       if (s.client_emails_disabled !== 'false') return res.status(200).json({ sent: false, reason: 'disabled' })
       if (!appt.customer_email) return res.status(200).json({ sent: false, reason: 'no_email' })
+      if (parseEmailPrefs(s.email_prefs)[STAFF_ACTION_EMAIL[body.action]] !== true) return res.status(200).json({ sent: false, reason: 'type_off' })
+      if (!action.statuses.includes(appt.status)) return res.status(409).json({ error: 'This appointment has changed. Nothing was sent.' })
 
       const salonName = s.salon_name || 'Nail Salon'
       const taxRate = Math.max(0, Math.min(1, Number(s.tax_rate) || 0))
@@ -64,7 +77,7 @@ export function createNotifyHandler(getAdmin) {
       const notifyEmails = parseNotifyEmails(s.notify_emails)
 
       const email = buildClientEmail({
-        kind: 'rescheduled', summary, appt, baseUrl: siteBaseUrl(req),
+        kind: action.kind, summary, appt, baseUrl: siteBaseUrl(req),
         salon: {
           name: salonName, address: s.salon_address, mapsUrl: s.salon_maps_url, extraHtml: s.client_email_extra,
           logoUrl: s.salon_logo_url, websiteUrl: s.salon_website_url, websiteLabel: s.salon_website_label,
