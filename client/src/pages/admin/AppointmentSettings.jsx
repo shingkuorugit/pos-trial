@@ -1,15 +1,15 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { fmt, torontoToday } from '../../utils/calculations.js'
-import { formatDuration, formatDateLabel } from '../../utils/schedule.mjs'
-import { orderCategories, parseCategoryOrder } from '../../utils/serviceOrder.mjs'
+import { formatDateLabel } from '../../utils/schedule.mjs'
 import { useLanguage } from '../../context/LanguageContext'
 import { fill } from '../../utils/adminTranslations.js'
 import { SetupReviewBanner } from '../../components/SetupReview.jsx'
+import SaveBar, { useSaveStatus } from '../../components/SaveBar.jsx'
 import {
   CalendarClock, Check, Clock, Users, Mail, CalendarX, Plus, Trash2,
-  ToggleLeft, ToggleRight, ChevronLeft, X, AlertTriangle, Link2, Copy, ExternalLink, ChevronUp, ChevronDown, FileText,
+  ToggleLeft, ToggleRight, ChevronLeft, Link2, Copy, ExternalLink,
 } from 'lucide-react'
 
 const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -31,7 +31,6 @@ function advanceLabel(t, d) {
   if (d < 30) return d === 7 ? t.as_weekAhead : fill(t.as_weeksAhead, { n: d / 7 })
   return d === 30 ? t.as_monthAhead : fill(t.as_monthsAhead, { n: Math.round(d / 30) })
 }
-const DURATIONS   = Array.from({ length: 60 }, (_, i) => (i + 1) * 5) // 5min … 5h
 
 const DEFAULTS = {
   booking_enabled: false,
@@ -89,16 +88,10 @@ export default function AppointmentSettings() {
   const { t } = useLanguage()
   const [loading,  setLoading]  = useState(true)
   const [rules,    setRules]    = useState(DEFAULTS)
-  const [saved,    setSaved]    = useState(false)
-  const [error,    setError]    = useState('')
+  const [savedRules, setSavedRules] = useState(DEFAULTS) // last saved, for the Save bar
+  const [saveState, runSave] = useSaveStatus()
+  const [loadError, setLoadError] = useState('')
 
-  const [services,     setServices]     = useState([])
-  const [categoryOrder, setCategoryOrder] = useState([])
-  const [orderError,   setOrderError]   = useState('')
-  const [editingDesc,  setEditingDesc]  = useState(null)
-  const [techs,        setTechs]        = useState([])
-  const [techServices, setTechServices] = useState([])
-  const [editingTechsFor, setEditingTechsFor] = useState(null)
 
   const [closures, setClosures] = useState([])
   const [newClosure, setNewClosure] = useState({ startDate: '', endDate: '', reason: '' })
@@ -106,9 +99,8 @@ export default function AppointmentSettings() {
 
   useEffect(() => {
     Promise.all([
-      db.getSettings(), db.getServices(), db.getTechs(), db.getTechServices(),
-      db.getTimeOff(null, torontoToday()),
-    ]).then(([settings, svcs, ts, tsv, closed]) => {
+      db.getSettings(), db.getTimeOff(null, torontoToday()),
+    ]).then(([settings, closed]) => {
       const r = { ...DEFAULTS }
       for (const k of Object.keys(DEFAULTS)) {
         if (settings[k] !== undefined && settings[k] !== null) {
@@ -116,90 +108,23 @@ export default function AppointmentSettings() {
         }
       }
       setRules(r)
-      setServices(svcs)
-      setCategoryOrder(parseCategoryOrder(settings.booking_category_order))
-      setTechs(ts.filter(t => t.is_active))
-      setTechServices(tsv)
+      setSavedRules(r)
       setClosures(closed)
       setLoading(false)
-    }).catch(err => { setError(err.message); setLoading(false) })
+    }).catch(err => { setLoadError(err.message); setLoading(false) })
   }, [])
 
-  function setRule(key, value) { setRules(r => ({ ...r, [key]: value })); setSaved(false) }
+  function setRule(key, value) { setRules(r => ({ ...r, [key]: value })) }
+  const rulesDirty = Object.keys(rules).some(k => rules[k] !== savedRules[k])
 
-  async function saveRules(e) {
+  function saveRules(e) {
     e?.preventDefault()
-    setError('')
-    try {
-      await db.updateSettings(rules)
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
-    } catch (err) {
-      setError(err.message || t.ad_saveFailed)
-    }
-  }
-
-  // ── Services ───────────────────────────────────────────────────────────────
-  const activeServices = services.filter(s => s.is_active)
-  const categories = orderCategories(activeServices.map(s => s.category), categoryOrder)
-  const servicesIn = cat => activeServices
-    .filter(s => s.category === cat)
-    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name))
-
-  async function moveCategory(cat, dir) {
-    const list = [...categories]
-    const i = list.indexOf(cat)
-    const j = i + dir
-    if (j < 0 || j >= list.length) return
-    ;[list[i], list[j]] = [list[j], list[i]]
-    setCategoryOrder(list)
-    setOrderError('')
-    try {
-      await db.updateSettings({ booking_category_order: JSON.stringify(list) })
-    } catch (err) {
-      setOrderError(err.message)
-    }
-  }
-
-  async function moveService(cat, id, dir) {
-    const list = servicesIn(cat)
-    const i = list.findIndex(s => s.id === id)
-    const j = i + dir
-    if (j < 0 || j >= list.length) return
-    ;[list[i], list[j]] = [list[j], list[i]]
-    const changed = list.map((s, idx) => ({ id: s.id, sort_order: idx, was: s.sort_order ?? 0 })).filter(x => x.sort_order !== x.was)
-    setServices(all => all.map(s => {
-      const c = changed.find(x => x.id === s.id)
-      return c ? { ...s, sort_order: c.sort_order } : s
-    }))
-    setOrderError('')
-    const results = await Promise.all(changed.map(c => db.updateServiceStrict(c.id, { sort_order: c.sort_order })))
-    const failed = results.find(Boolean)
-    if (failed) setOrderError(/sort_order/.test(failed) ? 'Run migration 022_service_order.sql in Supabase to save service order.' : failed)
-  }
-  const activeTechIds = useMemo(() => new Set(techs.map(t => t.id)), [techs])
-
-  function techsFor(serviceId) {
-    return techServices.filter(r => r.service_id === serviceId && activeTechIds.has(r.tech_id)).map(r => r.tech_id)
-  }
-
-  async function updateService(id, patch) {
-    setServices(list => list.map(s => (s.id === id ? { ...s, ...patch } : s)))
-    await db.updateService(id, patch)
-  }
-
-  async function saveServiceTechs(serviceId, techIds) {
-    // Keep rows for inactive techs untouched
-    const inactiveKept = techServices
-      .filter(r => r.service_id === serviceId && !activeTechIds.has(r.tech_id))
-      .map(r => r.tech_id)
-    const all = [...new Set([...techIds, ...inactiveKept])]
-    await db.setServiceTechs(serviceId, all)
-    setTechServices(rows => [
-      ...rows.filter(r => r.service_id !== serviceId),
-      ...all.map(tech_id => ({ tech_id, service_id: serviceId })),
-    ])
-    setEditingTechsFor(null)
+    if (!rulesDirty) return
+    const snapshot = rules
+    return runSave(async () => {
+      try { await db.updateSettings(snapshot) } catch (err) { throw new Error(err.message || t.ad_saveFailed, { cause: err }) }
+      setSavedRules(snapshot)
+    })
   }
 
   // ── Business closed dates ──────────────────────────────────────────────────
@@ -225,8 +150,6 @@ export default function AppointmentSettings() {
   }
 
   if (loading) return <div className="text-center py-16 text-sm text-gray-400">{t.ad_loading}</div>
-
-  const editingService = services.find(s => s.id === editingTechsFor)
 
   return (
     <div className="max-w-3xl mx-auto">
@@ -343,106 +266,15 @@ export default function AppointmentSettings() {
             </Row>
           </Section>
 
-          <div>
-            <button
-              type="submit"
-              className="w-full flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-pink-700"
-            >
-              {saved ? <><Check size={16} /> {t.ad_saved}</> : t.as_saveRules}
-            </button>
-            {error && <p className="text-sm text-red-600 text-center mt-2">{error}</p>}
-          </div>
+          {/* Enter key saves; the floating Save bar is the button. */}
+          <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
         </form>
 
-        {/* ── Services ── */}
-        <Section
-          icon={Clock}
-          title={t.as_svcTitle}
-          desc={t.as_svcDesc}
-        >
-          {orderError && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 mb-3">{orderError}</p>}
-          {categories.length === 0 && <p className="text-sm text-gray-400">{t.ad_noServices}</p>}
-          <div className="flex flex-col gap-4">
-            {categories.map((cat, ci) => (
-              <div key={cat} className="border border-gray-100 rounded-lg overflow-hidden">
-                <div className="flex items-center gap-2 px-2 py-1.5 bg-gray-50">
-                  <OrderArrows
-                    label={cat}
-                    onUp={ci > 0 ? () => moveCategory(cat, -1) : null}
-                    onDown={ci < categories.length - 1 ? () => moveCategory(cat, 1) : null}
-                  />
-                  <span className="text-xs font-semibold text-gray-700 flex-1">{cat}</span>
-                  <span className="text-[11px] text-gray-400">{ci === 0 ? t.as_firstTab : fill(t.as_tab, { n: ci + 1 })}</span>
-                </div>
-                {servicesIn(cat).map((svc, si, arr) => {
-                  const count = techsFor(svc.id).length
-                  return (
-                    <div key={svc.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-2 py-2 border-t border-gray-100">
-                      <OrderArrows
-                        label={svc.name}
-                        onUp={si > 0 ? () => moveService(cat, svc.id, -1) : null}
-                        onDown={si < arr.length - 1 ? () => moveService(cat, svc.id, 1) : null}
-                      />
-                      <div className="flex-1 min-w-[140px]">
-                        <p className="text-sm font-medium text-gray-900">{svc.name}</p>
-                        <p className="text-xs text-gray-500">{svc.price > 0 ? fmt(svc.price) : t.as_customPrice}</p>
-                      </div>
-                      <select
-                        value={svc.duration_min ?? 30}
-                        onChange={e => updateService(svc.id, { duration_min: +e.target.value })}
-                        className="border border-gray-300 rounded-lg px-2 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500"
-                        title={t.as_duration}
-                      >
-                        {DURATIONS.map(m => <option key={m} value={m}>{formatDuration(m)}</option>)}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => setEditingTechsFor(svc.id)}
-                        className={`text-xs font-medium px-2 py-1 rounded-lg border ${
-                          count === 0 ? 'border-red-200 bg-red-50 text-red-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'
-                        }`}
-                      >
-                        {count === 0 ? <span className="flex items-center gap-1"><AlertTriangle size={12} /> {t.as_noTechs}</span>
-                          : fill(t.as_techCount, { n: count })}
-                      </button>
-                      <label className="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={svc.bookable_online ?? true}
-                          onChange={e => updateService(svc.id, { bookable_online: e.target.checked })}
-                          className="rounded"
-                        />
-                        {t.as_onlineChk}
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setEditingDesc(d => (d === svc.id ? null : svc.id))}
-                        className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-lg border ${
-                          svc.description ? 'border-pink-200 bg-pink-50 text-pink-700' : 'border-gray-200 text-gray-500 hover:bg-gray-50'
-                        }`}
-                        title={svc.description || t.as_addDescT}
-                      >
-                        <FileText size={12} /> {svc.description ? t.as_desc : t.as_addDesc}
-                      </button>
-                      {editingDesc === svc.id && (
-                        <DescriptionEditor
-                          initial={svc.description ?? ''}
-                          onSave={async text => {
-                            const value = text.trim() || null
-                            const err = await db.updateServiceStrict(svc.id, { description: value })
-                            if (err) return /description/.test(err) ? 'Run migration 023_service_description.sql in Supabase first.' : err
-                            setServices(list => list.map(s => (s.id === svc.id ? { ...s, description: value } : s)))
-                            return null
-                          }}
-                          onClose={() => setEditingDesc(null)}
-                        />
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            ))}
-          </div>
+        {/* ── Services now live on Admin → Services (one menu for POS + booking) ── */}
+        <Section icon={Clock} title={t.as_svcTitle} desc={t.as_svcMoved}>
+          <Link to="/admin/services" className="inline-flex items-center gap-1.5 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700">
+            {t.as_svcOpen}
+          </Link>
         </Section>
 
         {/* ── Closed dates ── */}
@@ -493,66 +325,10 @@ export default function AppointmentSettings() {
         </Section>
       </div>
 
-      {editingService && (
-        <ServiceTechsModal
-          service={editingService}
-          techs={techs}
-          selected={techsFor(editingService.id)}
-          onClose={() => setEditingTechsFor(null)}
-          onSave={ids => saveServiceTechs(editingService.id, ids)}
-        />
-      )}
+      {loadError && <p className="text-sm text-red-600 text-center mt-3">{loadError}</p>}
+
+      <SaveBar dirty={rulesDirty} {...saveState} onSave={() => saveRules()} onDiscard={() => setRules(savedRules)} />
     </div>
-  )
-}
-
-const DESC_MAX = 300
-
-/** Inline editor for a service's booking-page description. onSave returns an error message or null. */
-function DescriptionEditor({ initial, onSave, onClose }) {
-  const { t } = useLanguage()
-  const [text, setText] = useState(initial)
-  const [state, setState] = useState({ saving: false, error: '' })
-
-  async function save() {
-    setState({ saving: true, error: '' })
-    const error = await onSave(text)
-    if (error) setState({ saving: false, error })
-    else onClose()
-  }
-
-  return (
-    <div className="w-full pl-7 pr-1 pb-1">
-      <textarea
-        autoFocus
-        rows={3}
-        maxLength={DESC_MAX}
-        value={text}
-        onChange={e => setText(e.target.value)}
-        placeholder={t.as_descPh}
-        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500"
-      />
-      <div className="flex items-center gap-2 mt-1">
-        <span className="text-[11px] text-gray-400 flex-1">{fill(t.as_descNote, { n: text.length, max: DESC_MAX })}</span>
-        <button type="button" onClick={onClose} className="text-xs text-gray-500 hover:text-gray-800 px-2 py-1">{t.ad_cancel}</button>
-        <button type="button" onClick={save} disabled={state.saving}
-          className="text-xs font-medium bg-pink-600 text-white rounded-lg px-3 py-1 hover:bg-pink-700 disabled:opacity-50">
-          {state.saving ? t.ad_saving : t.ad_save}
-        </button>
-      </div>
-      {state.error && <p className="text-xs text-red-600 mt-1">{state.error}</p>}
-    </div>
-  )
-}
-
-function OrderArrows({ label, onUp, onDown }) {
-  const { t } = useLanguage()
-  const cls = 'p-0.5 rounded text-gray-400 hover:text-pink-600 hover:bg-white disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-gray-400'
-  return (
-    <span className="flex flex-col shrink-0">
-      <button type="button" disabled={!onUp} onClick={onUp ?? undefined} className={cls} aria-label={fill(t.as_moveUp, { x: label })}><ChevronUp size={15} /></button>
-      <button type="button" disabled={!onDown} onClick={onDown ?? undefined} className={cls} aria-label={fill(t.as_moveDown, { x: label })}><ChevronDown size={15} /></button>
-    </span>
   )
 }
 
@@ -608,52 +384,6 @@ function PublicLink({ label, path }) {
         >
           <ExternalLink size={14} /> <span className="hidden sm:inline">{t.as_open}</span>
         </a>
-      </div>
-    </div>
-  )
-}
-
-function ServiceTechsModal({ service, techs, selected, onClose, onSave }) {
-  const { t } = useLanguage()
-  const [ids, setIds] = useState(new Set(selected))
-  const [saving, setSaving] = useState(false)
-
-  function toggle(id) {
-    setIds(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
-  }
-
-  async function save() {
-    setSaving(true)
-    await onSave([...ids])
-    setSaving(false)
-  }
-
-  return (
-    <div className="fixed inset-0 z-40 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-xl w-full max-w-sm p-5" onClick={e => e.stopPropagation()}>
-        <div className="flex items-start justify-between mb-1">
-          <h3 className="font-semibold text-gray-900">{fill(t.as_whoCan, { x: service.name })}</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={18} /></button>
-        </div>
-        <p className="text-xs text-gray-500 mb-4">{t.as_whoCanH}</p>
-        <div className="flex justify-end gap-3 text-xs mb-2">
-          <button className="text-pink-600 hover:underline" onClick={() => setIds(new Set(techs.map(x => x.id)))}>{t.ad_selectAll}</button>
-          <button className="text-gray-500 hover:underline" onClick={() => setIds(new Set())}>{t.ad_clear}</button>
-        </div>
-        <div className="flex flex-col gap-1 max-h-72 overflow-y-auto mb-4">
-          {techs.map(x => (
-            <label key={x.id} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-gray-50 cursor-pointer text-sm">
-              <input type="checkbox" checked={ids.has(x.id)} onChange={() => toggle(x.id)} className="rounded" />
-              {x.name}
-            </label>
-          ))}
-        </div>
-        <div className="flex gap-2">
-          <button onClick={onClose} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.ad_cancel}</button>
-          <button onClick={save} disabled={saving} className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-medium hover:bg-pink-700 disabled:opacity-50">
-            {saving ? t.ad_saving : t.ad_save}
-          </button>
-        </div>
       </div>
     </div>
   )

@@ -260,6 +260,11 @@ export const db = {
     const rows = list.map(name => ({ name, is_addon: isAddonCategory(name) }))
     await supabase.from('service_categories').upsert(rows, { onConflict: 'name', ignoreDuplicates: true })
   },
+  /** Delete a category row (the UI only offers this for categories with no services). */
+  async deleteCategory(id) {
+    const { error } = await supabase.from('service_categories').delete().eq('id', id)
+    if (error) throw new Error(error.message)
+  },
   async saveCategory(id, patch) {
     const { error } = await supabase.from('service_categories').update(patch).eq('id', id)
     if (error) throw new Error(error.message)

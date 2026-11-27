@@ -9,9 +9,10 @@ import {
 import ShiftEditor from '../../components/booking/ShiftEditor.jsx'
 import { useLanguage } from '../../context/LanguageContext'
 import { fill } from '../../utils/adminTranslations.js'
-import { ChevronLeft, Check, User, Scissors, CalendarDays, Plane, Plus, Trash2, Copy } from 'lucide-react'
+import { ChevronLeft, User, Scissors, CalendarDays, Plane, Plus, Trash2, Copy } from 'lucide-react'
 import ArchiveTechDialog from '../../components/ArchiveTechDialog.jsx'
 import Switch from '../../components/Switch.jsx'
+import SaveBar, { useSaveGroup } from '../../components/SaveBar.jsx'
 
 const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
@@ -27,20 +28,6 @@ function Card({ icon: Icon, title, desc, action, children }) {
       </div>
       <div className="mt-4">{children}</div>
     </div>
-  )
-}
-
-function SaveButton({ onClick, saving, saved, label }) {
-  const { t } = useLanguage()
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={saving}
-      className="flex items-center justify-center gap-1.5 bg-pink-600 text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-pink-700 disabled:opacity-50 min-w-[96px]"
-    >
-      {saved ? <><Check size={15} /> {t.ad_saved}</> : saving ? t.ad_saving : (label ?? t.ad_save)}
-    </button>
   )
 }
 
@@ -72,6 +59,7 @@ export default function TechProfile() {
   const [qualified, setQualified] = useState(new Set())
   const [patterns, setPatterns] = useState([])
   const [timeOff,  setTimeOff]  = useState([])
+  const group = useSaveGroup() // one floating Save bar for the profile, services and hours cards
 
   useEffect(() => {
     Promise.all([
@@ -110,9 +98,10 @@ export default function TechProfile() {
       </div>
 
       <div className="flex flex-col gap-5">
-        <DetailsCard tech={tech} onSaved={setTech} />
-        <ServicesCard techId={id} services={services} qualified={qualified} onSaved={setQualified} />
+        <DetailsCard tech={tech} onSaved={setTech} report={group.report} />
+        <ServicesCard techId={id} services={services} qualified={qualified} onSaved={setQualified} report={group.report} />
         <ShiftsCard
+          report={group.report}
           techId={id}
           today={today}
           patterns={patterns}
@@ -120,22 +109,29 @@ export default function TechProfile() {
         />
         <TimeOffCard techId={id} today={today} timeOff={timeOff} setTimeOff={setTimeOff} />
       </div>
+
+      <SaveBar dirty={group.dirty} count={group.count} saving={group.saving} saved={group.saved} error={group.error}
+        onSave={group.saveAll} onDiscard={group.discardAll} />
     </div>
   )
 }
 
 // ── Details ─────────────────────────────────────────────────────────────────
-function DetailsCard({ tech, onSaved }) {
-  const { t } = useLanguage()
-  const [form, setForm] = useState({
+function detailsForm(tech) {
+  return {
     name: tech.name,
     commission: String((tech.commission_pct * 100).toFixed(1)),
     bookable_online: tech.bookable_online ?? true,
     calendar_color: techColor(tech),
     bio: tech.bio ?? '',
     station: tech.station ?? '',
-  })
-  const [state, run] = useFlash()
+  }
+}
+
+function DetailsCard({ tech, onSaved, report }) {
+  const { t } = useLanguage()
+  const [form, setForm] = useState(() => detailsForm(tech))
+  const dirty = JSON.stringify(form) !== JSON.stringify(detailsForm(tech))
   const [archiving, setArchiving] = useState(false)
 
   async function restore() {
@@ -143,8 +139,7 @@ function DetailsCard({ tech, onSaved }) {
     onSaved({ ...tech, is_active: true })
   }
 
-  function save() {
-    return run(async () => {
+  async function save() {
       if (!form.name.trim()) throw new Error(t.ad_nameReq)
       const pct = parseFloat(form.commission)
       if (isNaN(pct) || pct < 0 || pct > 100) throw new Error(t.tp_commRange)
@@ -158,11 +153,12 @@ function DetailsCard({ tech, onSaved }) {
       }
       await db.updateTech(tech.id, patch)
       onSaved({ ...tech, ...patch })
-    })
+      setForm(detailsForm({ ...tech, ...patch }))
   }
+  useEffect(() => { report('details', dirty, save, () => setForm(detailsForm(tech))) })
 
   return (
-    <Card icon={User} title={t.tp_profile} action={<SaveButton onClick={save} {...state} />}>
+    <Card icon={User} title={t.tp_profile}>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-xs font-medium text-gray-600 mb-1">{t.tp_name}</label>
@@ -203,7 +199,6 @@ function DetailsCard({ tech, onSaved }) {
           {t.tp_bookable}
         </label>
       </div>
-      {state.error && <p className="text-sm text-red-600 mt-3">{state.error}</p>}
       <div className="border-t border-gray-100 mt-4 pt-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <Switch on={tech.is_active} title={tech.is_active ? t.ar_archive : t.ar_restoreT}
@@ -220,10 +215,11 @@ function DetailsCard({ tech, onSaved }) {
 }
 
 // ── Services ────────────────────────────────────────────────────────────────
-function ServicesCard({ techId, services, qualified, onSaved }) {
+function ServicesCard({ techId, services, qualified, onSaved, report }) {
   const { t } = useLanguage()
   const [ids, setIds] = useState(new Set(qualified))
-  const [state, run] = useFlash()
+  const shown = new Set(services.map(s => s.id))
+  const dirty = services.some(s => ids.has(s.id) !== qualified.has(s.id))
   const categories = [...new Set(services.map(s => s.category))].sort()
 
   function toggle(sid) {
@@ -237,23 +233,22 @@ function ServicesCard({ techId, services, qualified, onSaved }) {
     })
   }
 
-  function save() {
-    return run(async () => {
+  async function save() {
       // Keep qualifications for inactive services (not shown here)
       const activeIds = new Set(services.map(s => s.id))
       const hidden = [...qualified].filter(sid => !activeIds.has(sid))
       const all = [...new Set([...ids, ...hidden])]
       await db.setTechServices(techId, all)
       onSaved(new Set(all))
-    })
+      setIds(new Set(all))
   }
+  useEffect(() => { report('services', dirty, save, () => setIds(new Set(qualified))) })
 
   return (
     <Card
       icon={Scissors}
       title={t.tp_services}
-      desc={fill(t.tp_servicesD, { a: [...ids].filter(i => services.some(s => s.id === i)).length, b: services.length })}
-      action={<SaveButton onClick={save} {...state} />}
+      desc={fill(t.tp_servicesD, { a: [...ids].filter(i => shown.has(i)).length, b: services.length })}
     >
       <div className="flex flex-col gap-4">
         {categories.map(cat => {
@@ -281,7 +276,6 @@ function ServicesCard({ techId, services, qualified, onSaved }) {
         })}
         {categories.length === 0 && <p className="text-sm text-gray-400">{t.ad_noServices}</p>}
       </div>
-      {state.error && <p className="text-sm text-red-600 mt-3">{state.error}</p>}
     </Card>
   )
 }
@@ -297,7 +291,7 @@ function patternToGrid(pattern, weeks) {
   return grid
 }
 
-function ShiftsCard({ techId, today, patterns, onSaved }) {
+function ShiftsCard({ techId, today, patterns, onSaved, report }) {
   const { t } = useLanguage()
   const current = patternForDate(patterns, techId, today)
   const upcoming = patterns.filter(p => p.start_date > today)
@@ -308,6 +302,9 @@ function ShiftsCard({ techId, today, patterns, onSaved }) {
   const [grid, setGrid] = useState(() => patternToGrid(current, 4))
   const [activeWeek, setActiveWeek] = useState(0)
   const [state, run] = useFlash()
+  const [startSnap, setStartSnap] = useState('') // editor contents when opened, to tell if anything changed
+  const snap = JSON.stringify([repeatWeeks, startDate, grid])
+  const dirty = editing && snap !== startSnap
 
   function startEditing() {
     const base = upcoming[upcoming.length - 1] ?? current
@@ -315,6 +312,7 @@ function ShiftsCard({ techId, today, patterns, onSaved }) {
     setGrid(patternToGrid(base, 4))
     setStartDate(today)
     setActiveWeek(0)
+    setStartSnap(JSON.stringify([base?.repeat_weeks ?? 1, today, patternToGrid(base, 4)]))
     setEditing(true)
   }
 
@@ -327,8 +325,7 @@ function ShiftsCard({ techId, today, patterns, onSaved }) {
     setGrid(g => g.map((w, wi) => (wi !== week ? w : w.map((d, di) => (di === dayIdx || d.length === 0 ? d : src.map(s => ({ ...s })))))))
   }
 
-  function save() {
-    return run(async () => {
+  async function save() {
       for (let w = 0; w < repeatWeeks; w++) {
         for (let d = 0; d < 7; d++) {
           const err = validateShifts(grid[w][d])
@@ -345,8 +342,8 @@ function ShiftsCard({ techId, today, patterns, onSaved }) {
       await db.saveShiftPattern(techId, { startDate, repeatWeeks, shifts })
       await onSaved()
       setEditing(false)
-    })
   }
+  useEffect(() => { report('shifts', dirty, save, () => setEditing(false)) })
 
   async function clearShifts() {
     if (!confirm(t.tp_confirmClear)) return
@@ -423,7 +420,6 @@ function ShiftsCard({ techId, today, patterns, onSaved }) {
         <div className="flex gap-2">
           <button type="button" onClick={() => setEditing(false)}
             className="border border-gray-300 text-gray-700 rounded-lg px-4 py-2 text-sm hover:bg-gray-50">{t.ad_cancel}</button>
-          <SaveButton onClick={save} {...state} />
         </div>
       }
     >

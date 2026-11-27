@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
-import { Settings2, Check, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin, Image as ImageIcon, Globe, Loader2 } from 'lucide-react'
+import { Settings2, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin, Image as ImageIcon, Globe, Loader2 } from 'lucide-react'
 import { supabase } from '../../lib/supabase.js'
 import { useAuth } from '../../context/AuthContext'
 import { isLoyaltyOn, notifyLoyaltyChanged } from '../../hooks/useLoyalty.js'
@@ -14,6 +14,7 @@ import { parseNotifyEmails, isValidEmail } from '../../utils/notifyEmails.mjs'
 import RichTextEditor from '../../components/RichTextEditor.jsx'
 import Switch from '../../components/Switch.jsx'
 import { EMAIL_TYPES, parseEmailPrefs } from '../../utils/emailPrefs.mjs'
+import SaveBar, { useSaveStatus } from '../../components/SaveBar.jsx'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -27,12 +28,26 @@ function SettingRow({ label, hint, children }) {
 
 const EMPTY_PRESET = { name: '', mode: 'percent', value: '' }
 
+/** The "Set up email details" fields, from saved settings. */
+function emailSetupFrom(s) {
+  return {
+    address: s?.salon_address ?? '',
+    mapsUrl: s?.salon_maps_url ?? '',
+    extra: s?.client_email_extra ?? '',
+    websiteUrl: s?.salon_website_url ?? '',
+    websiteLabel: s?.salon_website_label ?? '',
+  }
+}
+
 export default function AdminSettings() {
   const { t } = useLanguage()
   const [settings, setSettings] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [saved, setSaved]       = useState(false)
-  const [saveError, setSaveError] = useState('')
+  // Last-saved values: the Save bar compares against these. Things that save
+  // instantly (switches, logo, notify list) update both via commit().
+  const [baseline, setBaseline] = useState(null)
+  const [saveState, runSave] = useSaveStatus()
+  const [emailSetup, setEmailSetup] = useState(() => emailSetupFrom({})) // "Set up email details" fields
 
   const setupReview = useSetupReview()
   const [presets, setPresets]       = useState([])
@@ -42,6 +57,8 @@ export default function AdminSettings() {
   useEffect(() => {
     Promise.all([db.getSettings(), db.getDiscountPresets()]).then(([data, ps]) => {
       setSettings(data)
+      setBaseline(data)
+      setEmailSetup(emailSetupFrom(data))
       setPresets(ps)
       setLoading(false)
     })
@@ -69,6 +86,8 @@ export default function AdminSettings() {
   }
 
   function set(key, value) { setSettings(s => ({ ...s, [key]: value })) }
+  /** Value already saved to the DB: update the form and the saved baseline. */
+  function commit(key, value) { set(key, value); setBaseline(b => ({ ...b, [key]: value })) }
 
   // Notification emails — a JSON array string in settings.notify_emails, saved
   // with the rest of the form (same batched Save button).
@@ -88,7 +107,7 @@ export default function AdminSettings() {
     const next = JSON.stringify([...notifyEmails, email])
     try {
       await db.updateSettings({ notify_emails: next })
-      set('notify_emails', next)
+      commit('notify_emails', next)
       setNewNotifyEmail('')
     } catch (err) {
       setNotifyError(err.message || t.ad_saveFailed)
@@ -99,7 +118,7 @@ export default function AdminSettings() {
     const next = JSON.stringify(notifyEmails.filter(e => e !== email))
     try {
       await db.updateSettings({ notify_emails: next })
-      set('notify_emails', next)
+      commit('notify_emails', next)
     } catch { /* leave the list as-is; user can retry */ }
   }
 
@@ -115,7 +134,7 @@ export default function AdminSettings() {
     setCeError('')
     try {
       await db.updateSettings({ client_emails_disabled: next })
-      set('client_emails_disabled', next)
+      commit('client_emails_disabled', next)
     } catch (err) {
       setCeError(err.message || t.ad_switchFail)
     } finally {
@@ -126,42 +145,23 @@ export default function AdminSettings() {
   // Client email extras (address, map link, "More info") — saved right away
   // from their own panel, like the notification emails.
   const [emailSetupOpen, setEmailSetupOpen] = useState(false)
-  const [emailSetup, setEmailSetup] = useState({ address: '', mapsUrl: '', extra: '', websiteUrl: '', websiteLabel: '' })
-  const [esSaving, setEsSaving] = useState(false)
-  const [esMsg, setEsMsg] = useState({ ok: false, error: '' })
 
-  function openEmailSetup() {
-    setEmailSetup({
-      address: settings?.salon_address ?? '',
-      mapsUrl: settings?.salon_maps_url ?? '',
-      extra: settings?.client_email_extra ?? '',
-      websiteUrl: settings?.salon_website_url ?? '',
-      websiteLabel: settings?.salon_website_label ?? '',
-    })
-    setEsMsg({ ok: false, error: '' })
-    setEmailSetupOpen(o => !o)
-  }
+  function openEmailSetup() { setEmailSetupOpen(o => !o) }
+  const emailSetupDirty = !!baseline && JSON.stringify(emailSetup) !== JSON.stringify(emailSetupFrom(baseline))
 
-  async function saveEmailSetup(e) {
-    e.preventDefault()
+  // Validates + saves the email details (throws a message the Save bar shows).
+  async function saveEmailSetup() {
     const mapsUrl = emailSetup.mapsUrl.trim()
-    if (mapsUrl && !/^https:\/\/\S+$/i.test(mapsUrl)) { setEsMsg({ ok: false, error: t.ad_ceMapsBad }); return }
+    if (mapsUrl && !/^https:\/\/\S+$/i.test(mapsUrl)) { setEmailSetupOpen(true); throw new Error(t.ad_ceMapsBad) }
     const websiteUrl = emailSetup.websiteUrl.trim()
-    if (websiteUrl && !/^https?:\/\/\S+$/i.test(websiteUrl)) { setEsMsg({ ok: false, error: t.ad_ceWebBad }); return }
+    if (websiteUrl && !/^https?:\/\/\S+$/i.test(websiteUrl)) { setEmailSetupOpen(true); throw new Error(t.ad_ceWebBad) }
     const patch = {
       salon_address: emailSetup.address.trim(), salon_maps_url: mapsUrl, client_email_extra: emailSetup.extra,
       salon_website_url: websiteUrl, salon_website_label: emailSetup.websiteLabel.trim(),
     }
-    setEsSaving(true); setEsMsg({ ok: false, error: '' })
-    try {
-      await db.updateSettings(patch)
-      Object.entries(patch).forEach(([k, v]) => set(k, v))
-      setEsMsg({ ok: true, error: '' })
-    } catch (err) {
-      setEsMsg({ ok: false, error: err.message || t.ad_saveFailed })
-    } finally {
-      setEsSaving(false)
-    }
+    await db.updateSettings(patch)
+    Object.entries(patch).forEach(([k, v]) => commit(k, v))
+    setEmailSetup(emailSetupFrom({ ...baseline, ...patch }))
   }
 
   // Per-email switches — each saves immediately (app_settings.email_prefs JSON).
@@ -171,7 +171,7 @@ export default function AdminSettings() {
   async function toggleEmailPref(key, on) {
     const next = JSON.stringify({ ...emailPrefs, [key]: on })
     setPrefBusy(key); setPrefError('')
-    try { await db.updateSettings({ email_prefs: next }); set('email_prefs', next) }
+    try { await db.updateSettings({ email_prefs: next }); commit('email_prefs', next) }
     catch (err) { setPrefError(err.message || t.ad_switchFail) }
     finally { setPrefBusy('') }
   }
@@ -185,13 +185,13 @@ export default function AdminSettings() {
     e.target.value = ''
     if (!file) return
     setLogoBusy(true); setLogoError('')
-    try { set('salon_logo_url', await db.uploadSalonLogo(file)) }
+    try { commit('salon_logo_url', await db.uploadSalonLogo(file)) }
     catch (err) { setLogoError(err.message || t.ad_saveFailed) }
     finally { setLogoBusy(false) }
   }
   async function removeLogo() {
     setLogoBusy(true); setLogoError('')
-    try { await db.updateSettings({ salon_logo_url: '' }); set('salon_logo_url', '') }
+    try { await db.updateSettings({ salon_logo_url: '' }); commit('salon_logo_url', '') }
     catch (err) { setLogoError(err.message || t.ad_saveFailed) }
     finally { setLogoBusy(false) }
   }
@@ -208,7 +208,7 @@ export default function AdminSettings() {
     setSwitchError('')
     try {
       await db.updateSettings({ loyalty_enabled: next })
-      set('loyalty_enabled', next)
+      commit('loyalty_enabled', next)
       notifyLoyaltyChanged()
     } catch (err) {
       setSwitchError(err.message || t.ad_switchFail)
@@ -217,17 +217,29 @@ export default function AdminSettings() {
     }
   }
 
-  async function handleSave(e) {
-    e.preventDefault()
-    setSaveError('')
-    try {
-      await db.updateSettings(settings)
-      notifyLoyaltyChanged()
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
-    } catch (err) {
-      setSaveError(err.message || t.ad_saveFailed)
-    }
+  // Main form: only the keys that changed since the last save.
+  const changedKeys = settings && baseline
+    ? Object.keys(settings).filter(k => JSON.stringify(settings[k] ?? null) !== JSON.stringify(baseline[k] ?? null))
+    : []
+  const dirty = changedKeys.length > 0 || emailSetupDirty
+
+  function saveAll(e) {
+    e?.preventDefault()
+    if (!dirty) return
+    return runSave(async () => {
+      if (changedKeys.length) {
+        const patch = Object.fromEntries(changedKeys.map(k => [k, settings[k]]))
+        try { await db.updateSettings(patch) } catch (err) { throw new Error(err.message || t.ad_saveFailed, { cause: err }) }
+        setBaseline(b => ({ ...b, ...patch }))
+        notifyLoyaltyChanged()
+      }
+      if (emailSetupDirty) await saveEmailSetup()
+    })
+  }
+
+  function discardAll() {
+    setSettings(s => ({ ...s, ...baseline }))
+    setEmailSetup(emailSetupFrom(baseline))
   }
 
   const adminLinks = [
@@ -235,6 +247,7 @@ export default function AdminSettings() {
     { to: '/admin/techs',    label: t.ad_linkTechs,    desc: t.ad_linkTechsD, area: 'techs' },
     { to: '/admin/shifts',   label: t.ad_linkShifts,   desc: t.ad_linkShiftsD, area: 'shifts' },
     { to: '/admin/appointments', label: t.ad_linkAppt, desc: t.ad_linkApptD, area: 'booking' },
+    { to: '/admin/logins',   label: t.ad_linkLogins,   desc: t.ad_linkLoginsD },
     { to: '/activity',       label: t.ad_linkActivity, desc: t.ad_linkActivityD },
   ]
 
@@ -258,7 +271,7 @@ export default function AdminSettings() {
         ))}
       </div>
 
-      <form onSubmit={handleSave} className="flex flex-col gap-5">
+      <form onSubmit={saveAll} className="flex flex-col gap-5">
 
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="font-semibold text-gray-800 mb-4 flex items-center gap-2">
@@ -442,15 +455,8 @@ export default function AdminSettings() {
           </div>
         </div>
 
-        <button
-          type="submit"
-          className="w-full flex items-center justify-center gap-2 bg-pink-600 text-white rounded-lg py-2.5 text-sm font-medium hover:bg-pink-700"
-        >
-          {saved ? <><Check size={16} /> {t.settings_saved}</> : t.settings_save}
-        </button>
-        {saveError && (
-          <p className="text-sm text-red-600 text-center">{saveError}</p>
-        )}
+        {/* Enter key saves; the floating Save bar is the button. */}
+        <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
       </form>
 
       {/* ── Notification Emails ── */}
@@ -540,7 +546,7 @@ export default function AdminSettings() {
           <Settings2 size={14} /> {emailSetupOpen ? t.ad_ceSetupClose : t.ad_ceSetup}
         </button>
         {emailSetupOpen && (
-          <form onSubmit={saveEmailSetup} className="mt-4 border-t border-gray-100 pt-4 flex flex-col gap-4">
+          <form onSubmit={saveAll} className="mt-4 border-t border-gray-100 pt-4 flex flex-col gap-4">
             <p className="text-xs text-gray-500">{t.ad_ceSetupD}</p>
             <details className="rounded-lg border border-pink-100 bg-pink-50/60 px-4 py-3 text-sm text-gray-700 [&_summary::-webkit-details-marker]:hidden">
               <summary className="cursor-pointer select-none font-semibold text-pink-700 list-none flex items-center gap-1.5">
@@ -605,17 +611,11 @@ export default function AdminSettings() {
             </SettingRow>
             <SettingRow label={t.ad_ceExtra} hint={t.ad_ceExtraHint}>
               <RichTextEditor value={emailSetup.extra} onChange={v => setEmailSetup(s => ({ ...s, extra: v }))}
-                placeholder={t.ad_ceExtraPh} disabled={esSaving} />
+                placeholder={t.ad_ceExtraPh} disabled={saveState.saving} />
             </SettingRow>
             <p className="text-[11px] text-gray-400">{t.ad_ceButtonsNote}</p>
-            {esMsg.error && <p className="text-xs text-red-600">{esMsg.error}</p>}
-            {esMsg.ok && <p className="text-xs text-green-700">{t.ad_ceSaved}</p>}
-            <div>
-              <button type="submit" disabled={esSaving}
-                className="inline-flex items-center gap-1.5 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700 disabled:opacity-60">
-                <Check size={14} /> {esSaving ? t.loading : t.ad_ceSave}
-              </button>
-            </div>
+            <p className="text-[11px] text-gray-500">{t.ad_ceSaveBarNote}</p>
+            <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
           </form>
         )}
       </div>
@@ -696,6 +696,8 @@ export default function AdminSettings() {
       </div>
 
       {resetOpen && <ResetCreditsModal onClose={() => setResetOpen(false)} />}
+
+      <SaveBar dirty={dirty} {...saveState} onSave={() => saveAll()} onDiscard={discardAll} />
     </div>
   )
 }

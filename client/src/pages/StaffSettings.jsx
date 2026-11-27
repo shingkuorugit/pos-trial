@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { supabase } from '../lib/supabase.js'
 import { useLanguage } from '../context/LanguageContext'
-import { Plus, Edit2, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck, Scissors } from 'lucide-react'
+import { Plus, Edit2, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck, Scissors, ChevronLeft } from 'lucide-react'
 import { SetupReviewBanner } from '../components/SetupReview.jsx'
 import { ROLES } from '../utils/roles.js'
 import SearchableSelect from '../components/SearchableSelect.jsx'
@@ -73,7 +73,12 @@ async function apiRequest(method, body) {
   return { ok: res.ok, data }
 }
 
-export default function StaffSettings() {
+/**
+ * section 'techs'  → Admin → Nail Techs (tech list)
+ * section 'logins' → Admin → Logins & Security (staff logins, roles, passwords)
+ * One component so both share the same data loading (logins link to techs).
+ */
+export default function StaffSettings({ section = 'techs' }) {
   const { user: currentUser } = useAuth()
   const { t } = useLanguage()
 
@@ -258,6 +263,7 @@ export default function StaffSettings() {
 
   return (
     <div className="max-w-xl mx-auto">
+      {section === 'techs' && <>
       <SetupReviewBanner area="techs" />
 
       {/* ── Tech Profiles ─────────────────────────────────────────────────── */}
@@ -320,12 +326,20 @@ export default function StaffSettings() {
         <ArchiveTechDialog tech={archiving} onClose={() => setArchiving(null)}
           onDone={async () => { setArchiving(null); await refreshTechs() }} />
       )}
+      <p className="text-xs text-gray-500 text-center -mt-6">
+        {t.st_loginsMoved} <Link to="/admin/logins" className="text-pink-600 hover:underline">{t.ad_linkLogins}</Link>
+      </p>
+      </>}
 
       {/* ── Logins ────────────────────────────────────────────────────────── */}
-      <div className="border-t border-gray-200 pt-8">
-        <div className="flex items-center justify-between mb-5">
+      {section === 'logins' && (
+      <div>
+        <Link to="/admin/settings" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 mb-3">
+          <ChevronLeft size={16} /> {t.ad_admin}
+        </Link>
+        <div className="flex items-center justify-between gap-3 mb-5">
           <div>
-            <h2 className="text-lg font-bold text-gray-900">{t.staff_loginsTitle}</h2>
+            <h1 className="text-2xl font-bold text-gray-900">{t.ad_linkLogins}</h1>
             <p className="text-sm text-gray-500">{t.staff_loginsSubtitle}</p>
           </div>
           <button
@@ -598,6 +612,7 @@ export default function StaffSettings() {
           </div>
         )}
       </div>
+      )}
     </div>
   )
 }

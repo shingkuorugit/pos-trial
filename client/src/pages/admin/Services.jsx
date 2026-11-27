@@ -2,15 +2,27 @@ import { useState, useEffect, useRef } from 'react'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import { fmt } from '../../utils/calculations.js'
-import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2, Loader2, Settings2, EyeOff, Check, Image as ImageIcon } from 'lucide-react'
+import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2, Loader2, Settings2, EyeOff, Check, Image as ImageIcon, GripVertical, ChevronUp, ChevronDown, AlertTriangle } from 'lucide-react'
 import { quickPricesOf } from '../../utils/fairDay.js'
-import { isAddonCategory } from '../../utils/serviceOrder.mjs'
+import { isAddonCategory, orderCategories, parseCategoryOrder } from '../../utils/serviceOrder.mjs'
+import { formatDuration } from '../../utils/schedule.mjs'
 import { fill } from '../../utils/adminTranslations.js'
 import * as XLSX from 'xlsx'
 import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 import StarterMenuModal from '../../components/StarterMenuModal.jsx'
+import SaveBar from '../../components/SaveBar.jsx'
+import ServiceTechsModal from '../../components/ServiceTechsModal.jsx'
 
-const EMPTY = { name: '', category: '', price: '', is_active: true, is_addon: false, exclusive_group: '', description: '' }
+const EMPTY = { name: '', category: '', price: '', is_active: true, is_addon: false, exclusive_group: '', description: '', duration_min: 30 }
+const DURATIONS = Array.from({ length: 60 }, (_, i) => (i + 1) * 5) // 5min … 5h
+
+/** Move item at index `from` to index `to` (returns a new array). */
+function moveItem(list, from, to) {
+  const next = [...list]
+  const [x] = next.splice(from, 1)
+  next.splice(to, 0, x)
+  return next
+}
 
 /** "5, 10, 15" → [5, 10, 15] (positive, unique, sorted) */
 function parseQuick(text) {
@@ -32,20 +44,36 @@ export default function Services() {
   const [offers, setOffers] = useState([])       // main_category_addons rows
   const [exclusions, setExclusions] = useState([]) // main_category_addon_exclusions rows
   const [editingCat, setEditingCat] = useState(null) // category name being edited
+  const [newCat, setNewCat] = useState(null)       // null = closed, string = "Add category" box open
+  const [catBusy, setCatBusy] = useState(false)
+  const [catError, setCatError] = useState('')
   const [drafts, setDrafts] = useState({})       // serviceId → pending edit, saved all at once
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [showStarter, setShowStarter] = useState(false)
+  const [savedFlash, setSavedFlash] = useState(false)
+  // Booking side of the menu (was Appointment Settings → Services).
+  const [techs, setTechs] = useState([])               // active techs
+  const [techServices, setTechServices] = useState([]) // tech_services rows
+  const [editingTechsFor, setEditingTechsFor] = useState(null)
+  const [categoryOrder, setCategoryOrder] = useState([]) // saved app_settings.booking_category_order
+  const [catOrderDraft, setCatOrderDraft] = useState(null) // unsaved category order (array) or null
+  const [drag, setDrag] = useState(null)   // { kind: 'cat' | 'svc', cat, id? } being dragged
+  const [dragOver, setDragOver] = useState(null) // key of the drop target under the pointer
+  const [gripArmed, setGripArmed] = useState(null) // only rows grabbed by the grip handle are draggable
   const fileInputRef = useRef(null)
 
   async function load() {
-    let [data, categories, off, excl] = await Promise.all([
+    let [data, categories, off, excl, allTechs, tsv, settings] = await Promise.all([
       db.getServices(), db.getServiceCategories(), db.getMainCategoryAddons(), db.getCategoryAddonExclusions(),
+      db.getTechs(), db.getTechServices(), db.getSettings(),
     ])
     // Make sure every category used by a service has a row (so it can carry attributes).
     const missing = [...new Set(data.map(s => s.category).filter(Boolean))].filter(n => !categories.some(c => c.name === n))
     if (missing.length) { await db.ensureCategories(missing); categories = await db.getServiceCategories() }
     setServices(data); setCats(categories); setOffers(off); setExclusions(excl)
+    setTechs(allTechs.filter(x => x.is_active)); setTechServices(tsv)
+    setCategoryOrder(parseCategoryOrder(settings?.booking_category_order))
   }
 
   useEffect(() => {
@@ -55,7 +83,43 @@ export default function Services() {
   }, [])
   async function refresh() { await load() }
 
-  function startAdd() { setEditing(null); setForm(EMPTY); setShowForm(true) }
+  // Releasing the grip without dragging disarms it (so text in the row stays selectable).
+  useEffect(() => {
+    if (!gripArmed || drag) return
+    const off = () => setGripArmed(null)
+    window.addEventListener('mouseup', off)
+    window.addEventListener('touchend', off)
+    return () => { window.removeEventListener('mouseup', off); window.removeEventListener('touchend', off) }
+  }, [gripArmed, drag])
+
+  function startAdd(category = '') {
+    setEditing(null); setForm({ ...EMPTY, category: typeof category === 'string' ? category : '' }); setShowForm(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  // Create an empty category (it shows right away; add services to it after).
+  async function createCategory(e) {
+    e.preventDefault()
+    const name = (newCat || '').trim().replace(/\s+/g, ' ')
+    if (!name) return
+    if (categories.some(c => c.toLowerCase() === name.toLowerCase())) { setCatError(t.cat_exists); return }
+    setCatBusy(true); setCatError('')
+    try {
+      await db.ensureCategories([name])
+      await refresh()
+      setNewCat(null)
+      setEditingCat(name)
+    } catch (err) { setCatError(err.message) }
+    finally { setCatBusy(false) }
+  }
+
+  async function removeCategory(cat) {
+    const row = catByName.get(cat)
+    if (!row || servicesView.some(s => s.category === cat)) return
+    if (!window.confirm(fill(t.cat_deleteConfirm, { name: cat }))) return
+    try { await db.deleteCategory(row.id); if (editingCat === cat) setEditingCat(null); await refresh() }
+    catch (err) { alert(err.message) }
+  }
   function startEdit(svc) {
     const d = drafts[svc.id]
     setEditing(svc.id)
@@ -80,7 +144,13 @@ export default function Services() {
       name: svc.name, category: svc.category, price: Number(svc.price) || 0,
       is_active: svc.is_active, exclusive_group: svc.exclusive_group ?? null, quick: quickPricesOf(svc),
       description: svc.description ?? null,
+      duration_min: svc.duration_min ?? 30, bookable_online: svc.bookable_online ?? true, sort_order: svc.sort_order ?? 0,
     }
+  }
+
+  // Change one or more fields of a service as a draft (saved with the Save bar).
+  function setDraftField(id, patch) {
+    setDrafts(d => ({ ...d, [id]: { ...(d[id] ?? snapshotFor(id)), ...patch } }))
   }
 
   // Edit form → stash into drafts (saved later with "Save all changes").
@@ -91,6 +161,7 @@ export default function Services() {
     setDrafts(d => ({
       ...d,
       [editing]: {
+        ...(d[editing] ?? snapshotFor(editing)),
         name: form.name.trim(), category: form.category.trim(), price,
         is_active: form.is_active,
         // Add-on status is category-driven; add-on categories carry no conflict group.
@@ -108,6 +179,7 @@ export default function Services() {
     await db.addService({
       name: form.name.trim(), category: form.category.trim(), price: parseFloat(form.price) || 0,
       is_active: form.is_active, description: form.description.trim() || null,
+      duration_min: Number(form.duration_min) || 30,
     })
     await db.ensureCategories([form.category.trim()])
     cancel()
@@ -120,14 +192,26 @@ export default function Services() {
   }
 
   async function saveAll() {
-    setSaving(true); setSaveError('')
+    setSaving(true); setSaveError(''); setSavedFlash(false)
     try {
+      // Category order: one order for the POS and /book — the booking order
+      // setting plus each category row's sort_order (add-on list order).
+      if (catOrderDraft) {
+        await db.updateSettings({ booking_category_order: JSON.stringify(catOrderDraft) })
+        for (const [i, name] of catOrderDraft.entries()) {
+          const row = catByName.get(name)
+          if (row && (row.sort_order ?? 0) !== i) await db.saveCategory(row.id, { sort_order: i })
+        }
+        setCategoryOrder(catOrderDraft); setCatOrderDraft(null)
+      }
       const touchedCats = new Set()
       for (const [id, d] of Object.entries(drafts)) {
-        await db.updateService(id, {
+        const err = await db.updateServiceStrict(id, {
           name: d.name, category: d.category, price: d.price,
           is_active: d.is_active, exclusive_group: d.exclusive_group, description: d.description,
+          duration_min: d.duration_min, bookable_online: d.bookable_online, sort_order: d.sort_order,
         })
+        if (err) { setSaveError(err); setSaving(false); await refresh(); return }
         touchedCats.add(d.category)
         const svc = services.find(s => s.id === id)
         if ((d.quick ?? []).join(',') !== quickPricesOf(svc).join(',')) {
@@ -138,12 +222,60 @@ export default function Services() {
       await db.ensureCategories([...touchedCats])
       setDrafts({})
       await refresh()
+      setSavedFlash(true)
+      setTimeout(() => setSavedFlash(false), 2500)
+    } catch (err) {
+      setSaveError(err.message || t.ad_saveFailed)
     } finally {
       setSaving(false)
     }
   }
 
-  function discardAll() { setDrafts({}); cancel() }
+  function discardAll() { setDrafts({}); setCatOrderDraft(null); setSaveError(''); cancel() }
+
+  // ── Who can do each service (saved immediately from its pop-up) ──
+  const activeTechIds = new Set(techs.map(x => x.id))
+  const techsFor = serviceId => techServices.filter(r => r.service_id === serviceId && activeTechIds.has(r.tech_id)).map(r => r.tech_id)
+  async function saveServiceTechs(serviceId, techIds) {
+    // Keep rows for inactive techs untouched.
+    const inactiveKept = techServices.filter(r => r.service_id === serviceId && !activeTechIds.has(r.tech_id)).map(r => r.tech_id)
+    const all = [...new Set([...techIds, ...inactiveKept])]
+    await db.setServiceTechs(serviceId, all)
+    setTechServices(rows => [...rows.filter(r => r.service_id !== serviceId), ...all.map(tech_id => ({ tech_id, service_id: serviceId }))])
+    setEditingTechsFor(null)
+  }
+
+  // ── Ordering (arrows or drag) — drafts, saved with the Save bar ──
+  function moveCategoryTo(cat, to) {
+    const from = categories.indexOf(cat)
+    if (from === -1 || to < 0 || to >= categories.length || from === to) return
+    setCatOrderDraft(moveItem(categories, from, to))
+  }
+  function moveServiceTo(cat, id, to) {
+    const list = servicesIn(cat)
+    const from = list.findIndex(s => s.id === id)
+    if (from === -1 || to < 0 || to >= list.length || from === to) return
+    moveItem(list, from, to).forEach((s, idx) => { if ((s.sort_order ?? 0) !== idx) setDraftField(s.id, { sort_order: idx }) })
+  }
+  // A renamed category keeps its place in the saved booking order.
+  async function renameInOrder(oldName, newName) {
+    const swap = list => list.map(n => (n === oldName ? newName : n))
+    if (categoryOrder.includes(oldName)) {
+      const next = swap(categoryOrder)
+      await db.updateSettings({ booking_category_order: JSON.stringify(next) })
+      setCategoryOrder(next)
+    }
+    setCatOrderDraft(d => (d ? swap(d) : d))
+  }
+  function endDrag() { setDrag(null); setDragOver(null); setGripArmed(null) }
+  function dropOnCategory(cat) {
+    if (drag?.kind === 'cat') moveCategoryTo(drag.cat, categories.indexOf(cat))
+    endDrag()
+  }
+  function dropOnService(cat, id) {
+    if (drag?.kind === 'svc' && drag.cat === cat) moveServiceTo(cat, drag.id, servicesIn(cat).findIndex(s => s.id === id))
+    endDrag()
+  }
 
   async function handleDelete(id) {
     await db.deleteService(id)
@@ -240,21 +372,22 @@ export default function Services() {
   // Each service merged with its pending draft, so the list shows unsaved edits.
   const draftView = svc => {
     const d = drafts[svc.id]
-    return d ? { ...svc, name: d.name, category: d.category, price: d.price, is_active: d.is_active, exclusive_group: d.exclusive_group, quick_prices: d.quick, description: d.description } : svc
+    return d ? {
+      ...svc, name: d.name, category: d.category, price: d.price, is_active: d.is_active, exclusive_group: d.exclusive_group,
+      quick_prices: d.quick, description: d.description, duration_min: d.duration_min, bookable_online: d.bookable_online, sort_order: d.sort_order,
+    } : svc
   }
   const servicesView = services.map(draftView)
-  const catOrder = name => (catByName.get(name)?.sort_order ?? 9999)
-  const categories = [...new Set(servicesView.map(s => s.category))].sort((a, b) => catOrder(a) - catOrder(b) || a.localeCompare(b))
+  // One order for the POS and the booking page (orderCategories = same as /book).
+  const categories = orderCategories(
+    [...servicesView.map(s => s.category), ...cats.map(c => c.name)].filter(Boolean),
+    catOrderDraft ?? categoryOrder,
+  )
+  const servicesIn = cat => servicesView
+    .filter(s => s.category === cat)
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name))
   const groups = [...new Set(servicesView.map(s => s.exclusive_group).filter(Boolean))].sort()
-  const dirtyCount = Object.keys(drafts).length
-
-  // Warn before leaving with unsaved edits.
-  useEffect(() => {
-    if (!dirtyCount) return
-    const warn = e => { e.preventDefault(); e.returnValue = '' }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirtyCount])
+  const dirtyCount = Object.keys(drafts).length + (catOrderDraft ? 1 : 0)
 
   if (loading) {
     return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
@@ -292,7 +425,13 @@ export default function Services() {
             className="hidden"
           />
           <button
-            onClick={startAdd}
+            onClick={() => { setNewCat(newCat === null ? '' : null); setCatError('') }}
+            className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50"
+          >
+            <Plus size={15} /> {t.cat_add}
+          </button>
+          <button
+            onClick={() => startAdd()}
             className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700"
           >
             <Plus size={16} /> {t.services_addService}
@@ -323,6 +462,31 @@ export default function Services() {
         </div>
       )}
 
+      {newCat !== null && (
+        <form onSubmit={createCategory} className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
+          <h2 className="font-semibold text-gray-800 mb-1">{t.cat_add}</h2>
+          <p className="text-xs text-gray-500 mb-3">{t.cat_addHint}</p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              autoFocus
+              required
+              maxLength={60}
+              value={newCat}
+              onChange={e => { setNewCat(e.target.value); setCatError('') }}
+              placeholder={t.cat_newName}
+              className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+            />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => { setNewCat(null); setCatError('') }} className="border border-gray-300 text-gray-700 rounded-lg px-4 py-2 text-sm hover:bg-gray-50">{t.services_cancel}</button>
+              <button type="submit" disabled={catBusy || !newCat.trim()} className="bg-pink-600 text-white rounded-lg px-4 py-2 text-sm font-medium hover:bg-pink-700 disabled:opacity-50 inline-flex items-center gap-1.5">
+                {catBusy && <Loader2 size={14} className="animate-spin" />}{t.cat_create}
+              </button>
+            </div>
+          </div>
+          {catError && <p className="text-xs text-red-600 mt-2">{catError}</p>}
+        </form>
+      )}
+
       {showForm && (
         <form onSubmit={handleAddNew} className="bg-white rounded-xl border border-gray-200 p-5 mb-6">
           <h2 className="font-semibold text-gray-800 mb-4">{editing ? t.services_editService : t.services_newService}</h2>
@@ -339,17 +503,13 @@ export default function Services() {
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">{t.services_category} *</label>
-              <input
-                required
-                value={form.category}
-                onChange={e => setForm(f => ({ ...f, category: e.target.value }))}
-                list="categories"
-                placeholder="e.g. Manicure"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-              />
-              <datalist id="categories">
-                {categories.map(c => <option key={c} value={c} />)}
-              </datalist>
+              <CategorySelect value={form.category} categories={categories} t={t}
+                onChange={v => setForm(f => ({ ...f, category: v }))} />
+              {categories.length === 0 && (
+                <button type="button" onClick={() => { setNewCat(''); setCatError('') }} className="text-[11px] text-pink-600 hover:underline mt-1">
+                  {t.sv_noCatsYet}
+                </button>
+              )}
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">{t.services_price} *</label>
@@ -362,6 +522,13 @@ export default function Services() {
                 onChange={e => setForm(f => ({ ...f, price: e.target.value }))}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">{t.as_duration}</label>
+              <select value={form.duration_min} onChange={e => setForm(f => ({ ...f, duration_min: +e.target.value }))}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500">
+                {DURATIONS.map(m => <option key={m} value={m}>{formatDuration(m)}</option>)}
+              </select>
             </div>
           </div>
           <div className="flex gap-2">
@@ -377,10 +544,28 @@ export default function Services() {
             {t.services_noServices}
           </div>
         )}
-        {categories.map(cat => (
-          <div key={cat} className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            <div className="px-5 py-2 bg-gray-50 border-b border-gray-100 flex items-center justify-between gap-2">
+        {categories.length > 0 && <p className="text-xs text-gray-500 -mb-1">{t.sv_orderHint}</p>}
+        {categories.map((cat, ci) => (
+          <div key={cat}
+            draggable={gripArmed === 'cat:' + cat}
+            onDragStart={e => { if (gripArmed !== 'cat:' + cat) return; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', cat); setDrag({ kind: 'cat', cat }) }}
+            onDragEnd={endDrag}
+            onDragOver={e => { if (drag?.kind === 'cat') { e.preventDefault(); setDragOver('cat:' + cat) } }}
+            onDrop={e => { if (drag?.kind === 'cat') { e.preventDefault(); dropOnCategory(cat) } }}
+            className={`bg-white rounded-xl border overflow-hidden transition-shadow ${
+              drag?.kind === 'cat' && dragOver === 'cat:' + cat && drag.cat !== cat ? 'border-pink-400 ring-2 ring-pink-200' : 'border-gray-200'
+            } ${drag?.kind === 'cat' && drag.cat === cat ? 'opacity-50' : ''}`}>
+            <div className="pl-2 pr-5 py-2 bg-gray-50 border-b border-gray-100 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 p-0.5 touch-none" title={t.sv_drag}
+                  onMouseDown={() => setGripArmed('cat:' + cat)} onTouchStart={() => setGripArmed('cat:' + cat)} onMouseUp={() => setGripArmed(null)}>
+                  <GripVertical size={16} />
+                </span>
+                <OrderArrows label={cat} t={t}
+                  onUp={ci > 0 ? () => moveCategoryTo(cat, ci - 1) : null}
+                  onDown={ci < categories.length - 1 ? () => moveCategoryTo(cat, ci + 1) : null} />
               <h2 className="font-semibold text-gray-700 text-sm flex items-center gap-1.5 flex-wrap">
+                {catOrderDraft && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title={t.sv_edited} />}
                 {cat}
                 {categoryIsAddon(cat) && <span className="text-[10px] font-semibold uppercase tracking-wide text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded">{categoryAlsoMain(cat) ? t.cat_addonAndMain : t.sv_addonBadge}</span>}
                 {categoryHidden(cat) && <span className="text-[10px] font-medium text-gray-600 bg-gray-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1"><EyeOff size={10} />{t.cat_hidden}</span>}
@@ -388,48 +573,68 @@ export default function Services() {
                   <span className="text-[10px] font-medium text-pink-700 bg-pink-50 px-1.5 py-0.5 rounded">{fill(t.cat_offersN, { n: offersCountFor(catByName.get(cat).id) })}</span>
                 )}
               </h2>
-              {catByName.get(cat) && (
-                <button onClick={() => setEditingCat(editingCat === cat ? null : cat)} className="p-1 rounded hover:bg-gray-200 text-gray-500" title={t.cat_edit}>
-                  <Settings2 size={15} />
+              </div>
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button onClick={() => startAdd(cat)} className="p-1 rounded hover:bg-gray-200 text-gray-500" title={t.cat_addService}>
+                  <Plus size={15} />
                 </button>
-              )}
+                {catByName.get(cat) && !servicesView.some(s => s.category === cat) && (
+                  <button onClick={() => removeCategory(cat)} className="p-1 rounded hover:bg-red-100 text-gray-500 hover:text-red-600" title={t.cat_delete}>
+                    <Trash2 size={15} />
+                  </button>
+                )}
+                {catByName.get(cat) && (
+                  <button onClick={() => setEditingCat(editingCat === cat ? null : cat)} className="p-1 rounded hover:bg-gray-200 text-gray-500" title={t.cat_edit}>
+                    <Settings2 size={15} />
+                  </button>
+                )}
+              </div>
             </div>
+            {!servicesView.some(s => s.category === cat) && (
+              <div className="px-5 py-4 text-sm text-gray-400 flex items-center justify-between gap-3 flex-wrap">
+                <span>{t.cat_empty}</span>
+                <button onClick={() => startAdd(cat)} className="inline-flex items-center gap-1 text-pink-600 hover:text-pink-700 font-medium">
+                  <Plus size={14} /> {t.cat_addService}
+                </button>
+              </div>
+            )}
             {editingCat === cat && catByName.get(cat) && (
               <CategoryEditor cat={catByName.get(cat)} allCats={cats} services={servicesView}
                 offers={offers} exclusions={exclusions} t={t}
+                onRenamed={renameInOrder}
                 onClose={() => setEditingCat(null)} onSaved={refresh} />
             )}
-            {servicesView.filter(s => s.category === cat).map(svc => (
+            {servicesIn(cat).map((svc, si, catList) => (
               editing === svc.id ? (
                 <form key={svc.id} onSubmit={applyEdit} className="px-5 py-3 border-b border-gray-100 last:border-0 bg-pink-50">
                   <div className="grid grid-cols-2 gap-2 mb-2">
                     <div className="col-span-2">
+                      <label className="block text-xs font-medium text-gray-600 mb-1">{t.sv_nameLabel}</label>
                       <input
                         required
                         value={form.name}
                         onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                        placeholder="Name"
                         className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                       />
                     </div>
-                    <input
-                      required
-                      value={form.category}
-                      onChange={e => setForm(f => ({ ...f, category: e.target.value }))}
-                      list="categories"
-                      placeholder="Category"
-                      className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                    />
-                    <input
-                      required
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={form.price}
-                      onChange={e => setForm(f => ({ ...f, price: e.target.value }))}
-                      placeholder="Price ($)"
-                      className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-                    />
+                    <div>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">{t.sv_categoryLabel}</label>
+                      <CategorySelect value={form.category} categories={categories} t={t}
+                        onChange={v => setForm(f => ({ ...f, category: v }))} />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">{t.sv_priceLabel}</label>
+                      <input
+                        required
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={form.price}
+                        onChange={e => setForm(f => ({ ...f, price: e.target.value }))}
+                        className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                      />
+                      <p className="text-[11px] text-gray-400 mt-0.5">{t.sv_priceHint}</p>
+                    </div>
                     {!(parseFloat(form.price) > 0) && (
                       <div className="col-span-2">
                         <label className="block text-xs font-medium text-gray-600 mb-1">{t.qp_label}</label>
@@ -468,9 +673,24 @@ export default function Services() {
               ) : (
                 <div
                   key={svc.id}
-                  className={`flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0 ${!svc.is_active ? 'opacity-50' : ''}`}
+                  draggable={gripArmed === 'svc:' + svc.id}
+                  onDragStart={e => { if (gripArmed !== 'svc:' + svc.id) return; e.stopPropagation(); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', svc.id); setDrag({ kind: 'svc', cat, id: svc.id }) }}
+                  onDragEnd={endDrag}
+                  onDragOver={e => { if (drag?.kind === 'svc' && drag.cat === cat) { e.preventDefault(); e.stopPropagation(); setDragOver('svc:' + svc.id) } }}
+                  onDrop={e => { if (drag?.kind === 'svc') { e.preventDefault(); e.stopPropagation(); dropOnService(cat, svc.id) } }}
+                  className={`flex items-center justify-between gap-3 pl-2 pr-5 py-3 border-b border-gray-100 last:border-0 ${
+                    drag?.kind === 'svc' && dragOver === 'svc:' + svc.id && drag.id !== svc.id ? 'bg-pink-50 ring-2 ring-inset ring-pink-300' : ''
+                  } ${drag?.kind === 'svc' && drag.id === svc.id ? 'opacity-40' : !svc.is_active ? 'opacity-50' : ''}`}
                 >
-                  <div>
+                  <div className="flex items-start gap-1 min-w-0">
+                  <span className="cursor-grab active:cursor-grabbing text-gray-300 hover:text-gray-600 p-0.5 mt-0.5 touch-none" title={t.sv_drag}
+                    onMouseDown={() => setGripArmed('svc:' + svc.id)} onTouchStart={() => setGripArmed('svc:' + svc.id)} onMouseUp={() => setGripArmed(null)}>
+                    <GripVertical size={16} />
+                  </span>
+                  <OrderArrows label={svc.name} t={t}
+                    onUp={si > 0 ? () => moveServiceTo(cat, svc.id, si - 1) : null}
+                    onDown={si < catList.length - 1 ? () => moveServiceTo(cat, svc.id, si + 1) : null} />
+                  <div className="min-w-0">
                     <p className="font-medium text-gray-900 text-sm flex items-center gap-1.5 flex-wrap">
                       {drafts[svc.id] && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title={t.sv_edited} />}
                       {svc.name}
@@ -485,8 +705,36 @@ export default function Services() {
                       <p className="text-[11px] text-gray-400">{t.qp_label}: {quickPricesOf(svc).map(p => fmt(p)).join(' · ')}</p>
                     )}
                     {!svc.is_active && <span className="text-xs text-red-500">{t.services_inactive}</span>}
+                    {/* Booking side: length, who does it, shown online */}
+                    <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                      <select
+                        value={svc.duration_min ?? 30}
+                        onChange={e => setDraftField(svc.id, { duration_min: +e.target.value })}
+                        className="border border-gray-300 rounded-lg px-2 py-1 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-pink-500"
+                        title={t.as_duration} aria-label={t.as_duration}
+                      >
+                        {DURATIONS.map(m => <option key={m} value={m}>{formatDuration(m)}</option>)}
+                      </select>
+                      {(() => {
+                        const count = techsFor(svc.id).length
+                        // Add-ons inherit the main service's tech, so "no techs" isn't a problem for them.
+                        const warn = count === 0 && !categoryPureAddon(svc.category)
+                        return (
+                          <button type="button" onClick={() => setEditingTechsFor(svc.id)}
+                            className={`text-xs font-medium px-2 py-1 rounded-lg border ${warn ? 'border-red-200 bg-red-50 text-red-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
+                            {warn ? <span className="flex items-center gap-1"><AlertTriangle size={12} /> {t.as_noTechs}</span> : fill(t.as_techCount, { n: count })}
+                          </button>
+                        )
+                      })()}
+                      <label className="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer">
+                        <input type="checkbox" checked={svc.bookable_online ?? true}
+                          onChange={e => setDraftField(svc.id, { bookable_online: e.target.checked })} className="rounded" />
+                        {t.as_onlineChk}
+                      </label>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
                     <span className="font-semibold text-gray-700">{svc.price > 0 ? fmt(svc.price) : t.services_custom}</span>
                     <button onClick={() => startEdit(svc)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-700">
                       <Edit2 size={14} />
@@ -515,42 +763,51 @@ export default function Services() {
         ))}
       </div>
 
-      {dirtyCount > 0 && (
-        <>
-          <div className="h-20" />
-          <div className="fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-gray-200 shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
-            <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-gray-900">
-                  {dirtyCount} {dirtyCount === 1 ? t.sv_unsaved1 : t.sv_unsaved}
-                </p>
-                {saveError && <p className="text-xs text-red-600">{saveError}</p>}
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button onClick={discardAll} disabled={saving}
-                  className="border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-50">
-                  {t.sv_discard}
-                </button>
-                <button onClick={saveAll} disabled={saving}
-                  className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-pink-700 disabled:opacity-60">
-                  {saving && <Loader2 size={15} className="animate-spin" />} {t.sv_saveAll}
-                </button>
-              </div>
-            </div>
-          </div>
-        </>
+      {editingTechsFor && services.find(s => s.id === editingTechsFor) && (
+        <ServiceTechsModal
+          service={services.find(s => s.id === editingTechsFor)}
+          techs={techs}
+          selected={techsFor(editingTechsFor)}
+          onClose={() => setEditingTechsFor(null)}
+          onSave={ids => saveServiceTechs(editingTechsFor, ids)}
+        />
       )}
+
+      <SaveBar dirty={dirtyCount > 0} count={dirtyCount} saving={saving} saved={savedFlash} error={saveError}
+        onSave={saveAll} onDiscard={discardAll} />
     </div>
   )
 }
 
+/** Pick an existing category (create new ones with "Add category"). */
+function CategorySelect({ value, categories, onChange, t }) {
+  // Keep an unknown current value selectable (e.g. an imported service whose category was just renamed).
+  const options = value && !categories.includes(value) ? [value, ...categories] : categories
+  return (
+    <select required value={value} onChange={e => onChange(e.target.value)}
+      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500">
+      <option value="" disabled>{t.sv_pickCategory}</option>
+      {options.map(c => <option key={c} value={c}>{c}</option>)}
+    </select>
+  )
+}
+
+function OrderArrows({ label, onUp, onDown, t }) {
+  const cls = 'p-0.5 rounded text-gray-400 hover:text-pink-600 hover:bg-white disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-gray-400'
+  return (
+    <span className="flex flex-col shrink-0">
+      <button type="button" disabled={!onUp} onClick={onUp ?? undefined} className={cls} aria-label={fill(t.as_moveUp, { x: label })}><ChevronUp size={14} /></button>
+      <button type="button" disabled={!onDown} onClick={onDown ?? undefined} className={cls} aria-label={fill(t.as_moveDown, { x: label })}><ChevronDown size={14} /></button>
+    </span>
+  )
+}
+
 // ── Category editor: attributes + which add-on categories this main offers ──
-function CategoryEditor({ cat, allCats, services, offers, exclusions, onClose, onSaved, t }) {
+function CategoryEditor({ cat, allCats, services, offers, exclusions, onClose, onSaved, onRenamed, t }) {
   const [name, setName] = useState(cat.name)
   const [isAddon, setIsAddon] = useState(cat.is_addon)
   const [alsoMain, setAlsoMain] = useState(cat.also_main === true)
   const [hidden, setHidden] = useState(cat.hidden_online)
-  const [order, setOrder] = useState(String(cat.sort_order ?? 0))
   const [offered, setOffered] = useState(new Set(offers.filter(o => o.main_category_id === cat.id).map(o => o.addon_category_id)))
   const [excluded, setExcluded] = useState(new Set(exclusions.filter(e => e.main_category_id === cat.id).map(e => e.addon_service_id)))
   const [busy, setBusy] = useState(false)
@@ -566,9 +823,10 @@ function CategoryEditor({ cat, allCats, services, offers, exclusions, onClose, o
     setBusy(true); setErr('')
     try {
       const nm = name.trim() || cat.name
-      if (nm !== cat.name) await db.renameCategory(cat.name, nm)
+      if (nm !== cat.name) { await db.renameCategory(cat.name, nm); await onRenamed?.(cat.name, nm) }
+      // Order is set with the arrows / drag on the list, not here.
       // also_main only exists once migration 040 has run; don't break saves before that.
-      const patch = { name: nm, is_addon: isAddon, hidden_online: hidden, sort_order: Number(order) || 0 }
+      const patch = { name: nm, is_addon: isAddon, hidden_online: hidden }
       if ('also_main' in cat) patch.also_main = isAddon && alsoMain
       await db.saveCategory(cat.id, patch)
       if (isAddon && !alsoMain) {
@@ -586,15 +844,9 @@ function CategoryEditor({ cat, allCats, services, offers, exclusions, onClose, o
   const FIELD = 'w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500'
   return (
     <div className="px-5 py-4 bg-pink-50 border-b border-gray-100 space-y-3">
-      <div className="grid grid-cols-3 gap-2">
-        <div className="col-span-2">
-          <label className="block text-xs font-medium text-gray-600 mb-1">{t.cat_name}</label>
-          <input value={name} onChange={e => setName(e.target.value)} className={FIELD} />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">{t.cat_order}</label>
-          <input type="number" value={order} onChange={e => setOrder(e.target.value)} className={FIELD} />
-        </div>
+      <div>
+        <label className="block text-xs font-medium text-gray-600 mb-1">{t.cat_name}</label>
+        <input value={name} onChange={e => setName(e.target.value)} className={FIELD} />
       </div>
       <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
         <input type="checkbox" checked={isAddon} onChange={e => setIsAddon(e.target.checked)} className="rounded" />

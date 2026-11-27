@@ -97,7 +97,7 @@ export default function Activity() {
 
   function openLink(r) {
     if (r.entity === 'shift') return '/staff-hours'
-    if (r.entity === 'user') return '/admin/techs'
+    if (r.entity === 'user') return '/admin/logins'
     if (r.entity === 'slip') return r.action === 'deleted' ? null : `/slips/${r.entity_id}`
     if (r.action === 'deleted') return null
     const d = r.ref_time ? utcToSalon(r.ref_time).date : utcToSalon(r.at).date
