@@ -4,8 +4,9 @@ import { useLanguage } from '../context/LanguageContext'
 import { supabase } from '../lib/supabase.js'
 import { db } from '../lib/db.js'
 import {
-  ClipboardList, Plus, BarChart2, Users, Settings,
-  LogOut, DollarSign, BookOpen, Menu, X, Gift, Home, Lock, CalendarDays, CalendarClock, Clock3
+  ClipboardList, Plus, BarChart2, Users, LogOut, DollarSign, BookOpen, Menu, X, Gift, Home, Lock,
+  CalendarDays, CalendarClock, Clock3, Store, Scissors, UserCog, Globe, Mail, ShieldCheck, History,
+  ChevronsLeft, ChevronsRight,
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { isFrontDesk } from '../utils/roles.js'
@@ -142,22 +143,43 @@ export default function Layout({ children }) {
     }
   }, [])
 
-  const navItems = [
-    ...(isFrontDesk(role) ? [{ to: '/today', label: t.nav_today, icon: Home }] : []),
-    { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: isFrontDesk(role) ? bookingAlerts : 0 },
-    ...(techId && !isOwner ? [{ to: '/my-schedule', label: t.ms_nav, icon: CalendarClock }] : []),
-    ...(isFrontDesk(role) ? [{ to: '/staff-hours', label: t.nav_staffHours, icon: Clock3 }] : []),
-    { to: '/slips/new', label: t.nav_newEntry, icon: Plus },
-    { to: '/slips', label: t.nav_transactions, icon: ClipboardList },
-    ...(isFrontDesk(role) ? [{ to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen }] : []),
-    ...(isOwner   ? [{ to: '/payroll', label: t.nav_payroll, icon: DollarSign }] : []),
-    // Reports, Close history and Slip report share one item (tabs on the page).
-    ...(isManager ? [{ to: '/reports', label: t.nav_reports, icon: BarChart2, also: ['/close-history', '/raw-report'] }] : []),
-    // Owner: Loyalty is a tab on Clients. Others (no Clients page) keep their Loyalty item.
-    ...(isOwner   ? [{ to: '/clients', label: t.nav_clients, icon: Users, also: ['/referrals'] }] : []),
-    ...(loyaltyOn && !isOwner ? [{ to: '/referrals', label: t.nav_loyalty, icon: Gift }] : []),
-    ...(isOwner   ? [{ to: '/admin/settings', label: t.nav_admin, icon: Settings, warn: Object.keys(setupReview).length > 0 }] : []),
-  ]
+  // Left sidebar (desktop / iPad) and slide-down menu (phone), in three groups:
+  // day-to-day work, business numbers, and the owner's settings.
+  const sections = [
+    { key: 'daily', title: t.nav_secDaily, items: [
+      ...(isFrontDesk(role) ? [{ to: '/today', label: t.nav_today, icon: Home }] : []),
+      { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: isFrontDesk(role) ? bookingAlerts : 0 },
+      ...(techId && !isOwner ? [{ to: '/my-schedule', label: t.ms_nav, icon: CalendarClock }] : []),
+      { to: '/slips/new', label: t.nav_newEntry, icon: Plus },
+      { to: '/slips', label: t.nav_transactions, icon: ClipboardList },
+      ...(isFrontDesk(role) ? [{ to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen }] : []),
+      ...(isFrontDesk(role) ? [{ to: '/staff-hours', label: t.nav_staffHours, icon: Clock3, warn: !!setupReview.shifts?.length }] : []),
+      // Owner: Loyalty is a tab on Clients. Others (no Clients page) keep their Loyalty item.
+      ...(isOwner ? [{ to: '/clients', label: t.nav_clients, icon: Users, also: ['/referrals'] }] : []),
+      ...(loyaltyOn && !isOwner ? [{ to: '/referrals', label: t.nav_loyalty, icon: Gift }] : []),
+    ] },
+    { key: 'business', title: t.nav_secBusiness, items: [
+      // Reports, Close history and Slip report share one item (tabs on the page).
+      ...(isManager ? [{ to: '/reports', label: t.nav_reports, icon: BarChart2, also: ['/close-history', '/raw-report'] }] : []),
+      ...(isOwner ? [{ to: '/payroll', label: t.nav_payroll, icon: DollarSign }] : []),
+    ] },
+    { key: 'settings', title: t.nav_secSettings, items: isOwner ? [
+      { to: '/admin/settings', label: t.nav_setSalon, icon: Store },
+      { to: '/admin/services', label: t.nav_setServices, icon: Scissors, warn: !!setupReview.services?.length },
+      { to: '/admin/techs', label: t.nav_setTechs, icon: UserCog, warn: !!setupReview.techs?.length },
+      { to: '/admin/appointments', label: t.nav_setBooking, icon: Globe, warn: !!setupReview.booking?.length },
+      { to: '/admin/emails', label: t.nav_setEmails, icon: Mail },
+      { to: '/admin/loyalty', label: t.nav_setLoyalty, icon: Gift },
+      { to: '/admin/logins', label: t.nav_setLogins, icon: ShieldCheck },
+      { to: '/activity', label: t.nav_setActivity, icon: History },
+    ] : [] },
+  ].filter(sec => sec.items.length)
+
+  // Sidebar can shrink to icons only (handy for the calendar on an iPad); remembered per device.
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('sidebar_collapsed') === '1' } catch { return false } })
+  function toggleCollapsed() {
+    setCollapsed(c => { const n = !c; try { localStorage.setItem('sidebar_collapsed', n ? '1' : '0') } catch { /* ignore */ } return n })
+  }
 
   // Active when on the item's page or one of the pages it groups (e.g. Reports tabs).
   // '/slips' must not light up on '/slips/new' (that has its own item).
@@ -173,30 +195,9 @@ export default function Layout({ children }) {
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
       <header className="bg-white border-b border-gray-200 sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+        <div className="px-4 h-14 flex items-center justify-between gap-2">
           <Link to="/" className="font-bold text-pink-600 text-lg truncate max-w-[45vw] shrink-0">{salonName || 'Nail POS'}</Link>
 
-          {/* Desktop nav — min-w-0 + overflow-x-auto so a long list (owner has 10+ items)
-              scrolls within the nav itself on a narrower screen (e.g. an iPad), instead of
-              forcing the whole page wider and dragging the page content along with it. */}
-          <nav className="hidden md:flex items-center gap-1 min-w-0 overflow-x-auto">
-            {navItems.map(({ to, label, icon: Icon, badge, warn, also }) => (
-              <Link
-                key={to}
-                to={to}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors shrink-0 whitespace-nowrap ${
-                  navActive(to, also)
-                    ? 'bg-pink-50 text-pink-700'
-                    : 'text-gray-600 hover:bg-gray-100'
-                }`}
-              >
-                <Icon size={15} />
-                {label}
-                {warn && <ReviewMark />}
-                {badge > 0 && <span className="ml-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-pink-600 text-white text-[10px] font-bold flex items-center justify-center">{badge}</span>}
-              </Link>
-            ))}
-          </nav>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -222,25 +223,16 @@ export default function Layout({ children }) {
           </div>
         </div>
 
-        {/* Mobile menu */}
+        {/* Phone menu */}
         {menuOpen && (
-          <div className="md:hidden border-t border-gray-200 bg-white px-4 py-3 flex flex-col gap-1">
-            {navItems.map(({ to, label, icon: Icon, badge, warn, also }) => (
-              <Link
-                key={to}
-                to={to}
-                onClick={() => setMenuOpen(false)}
-                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium ${
-                  navActive(to, also)
-                    ? 'bg-pink-50 text-pink-700'
-                    : 'text-gray-600 hover:bg-gray-100'
-                }`}
-              >
-                <Icon size={16} />
-                {label}
-                {warn && <ReviewMark />}
-                {badge > 0 && <span className="ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-pink-600 text-white text-[10px] font-bold flex items-center justify-center">{badge}</span>}
-              </Link>
+          <div className="md:hidden border-t border-gray-200 bg-white px-4 py-3 flex flex-col gap-1 max-h-[calc(100vh-3.5rem)] overflow-y-auto">
+            {sections.map(sec => (
+              <div key={sec.key} className="mb-1">
+                <p className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{sec.title}</p>
+                {sec.items.map(item => (
+                  <NavLink key={item.to} item={item} active={navActive(item.to, item.also)} onClick={() => setMenuOpen(false)} />
+                ))}
+              </div>
             ))}
             <button
               onClick={handleSignOut}
@@ -252,9 +244,37 @@ export default function Layout({ children }) {
         )}
       </header>
 
-      <main className={`flex-1 w-full mx-auto px-4 ${location.pathname.startsWith('/calendar') ? 'max-w-none py-4' : 'max-w-6xl py-6'}`}>
-        {children}
-      </main>
+      {/* The sidebar width is shared through --app-sidebar-w so bottom bars (Save bar)
+          start where the page content starts instead of sliding under the sidebar. */}
+      <div className={`flex flex-1 min-w-0 ${collapsed ? 'md:[--app-sidebar-w:4rem]' : 'md:[--app-sidebar-w:14rem]'}`}>
+        <aside className={`hidden md:flex flex-col shrink-0 bg-white border-r border-gray-200 sticky top-14 h-[calc(100vh-3.5rem)] ${collapsed ? 'w-16' : 'w-56'}`}>
+          <nav className="flex-1 overflow-y-auto px-2 py-3 flex flex-col gap-3">
+            {sections.map(sec => (
+              <div key={sec.key}>
+                {collapsed
+                  ? <div className="mx-2 mb-2 border-t border-gray-100" />
+                  : <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{sec.title}</p>}
+                <div className="flex flex-col gap-0.5">
+                  {sec.items.map(item => (
+                    <NavLink key={item.to} item={item} active={navActive(item.to, item.also)} compact={collapsed} />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </nav>
+          <button type="button" onClick={toggleCollapsed}
+            title={collapsed ? t.nav_expand : t.nav_collapse}
+            className="m-2 flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs text-gray-500 hover:bg-gray-100">
+            {collapsed ? <ChevronsRight size={16} /> : <><ChevronsLeft size={16} /> {t.nav_collapse}</>}
+          </button>
+        </aside>
+
+        <main className="flex-1 min-w-0">
+          <div className={`mx-auto px-4 ${location.pathname.startsWith('/calendar') ? 'max-w-none py-4' : 'max-w-6xl py-6'}`}>
+            {children}
+          </div>
+        </main>
+      </div>
       <Toaster />
 
       {/* ── Lock screen overlay ──────────────────────────────────────────────── */}
@@ -334,5 +354,29 @@ export default function Layout({ children }) {
         </div>
       )}
     </div>
+  )
+}
+
+/** One menu entry; compact = icon only (collapsed sidebar), with the name as a tooltip. */
+function NavLink({ item, active, compact, onClick }) {
+  const { to, label, icon: Icon, badge, warn } = item
+  return (
+    <Link
+      to={to}
+      onClick={onClick}
+      title={compact ? label : undefined}
+      aria-current={active ? 'page' : undefined}
+      className={`relative flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors ${
+        compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
+      } ${active ? 'bg-pink-50 text-pink-700' : 'text-gray-600 hover:bg-gray-100'}`}
+    >
+      <Icon size={17} className="shrink-0" />
+      {!compact && <span className="truncate">{label}</span>}
+      {!compact && warn && <ReviewMark />}
+      {badge > 0 && (
+        <span className={`${compact ? 'absolute top-0.5 right-0.5' : 'ml-auto'} min-w-[18px] h-[18px] px-1 rounded-full bg-pink-600 text-white text-[10px] font-bold flex items-center justify-center`}>{badge}</span>
+      )}
+      {compact && warn && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400" />}
+    </Link>
   )
 }

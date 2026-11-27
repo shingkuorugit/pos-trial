@@ -41,8 +41,8 @@ export function buildSteps(d, t) {
   ]
   const optional = [
     { key: 'booking', to: '/admin/appointments', done: String(s.booking_enabled) === 'true' },
-    { key: 'notify', to: '/admin/settings', done: (() => { try { return JSON.parse(s.notify_emails || '[]').length > 0 } catch { return false } })() },
-    { key: 'emailDetails', to: '/admin/settings', done: !!String(s.salon_address ?? '').trim() },
+    { key: 'notify', to: '/admin/emails', done: (() => { try { return JSON.parse(s.notify_emails || '[]').length > 0 } catch { return false } })() },
+    { key: 'emailDetails', to: '/admin/emails', done: !!String(s.salon_address ?? '').trim() },
     { key: 'clients', to: '/clients', done: (d.clients ?? 0) > 0 },
   ]
   for (const step of [...essential, ...optional]) {

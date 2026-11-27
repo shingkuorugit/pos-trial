@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ShieldAlert, Loader2, ArrowRight, ChevronLeft } from 'lucide-react'
+import { ShieldAlert, Loader2, ArrowRight } from 'lucide-react'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
@@ -109,9 +109,6 @@ export default function Activity() {
 
   return (
     <div className="max-w-4xl mx-auto">
-      <Link to="/admin/settings" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 mb-3">
-        <ChevronLeft size={16} /> Admin
-      </Link>
       <h1 className="text-2xl font-bold text-gray-900">{t.act_title}</h1>
       <p className="text-sm text-gray-500 mt-1 mb-5">{t.act_sub}</p>
 

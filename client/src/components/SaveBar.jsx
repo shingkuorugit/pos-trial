@@ -30,7 +30,7 @@ export default function SaveBar({ dirty, saving, saved, error, onSave, onDiscard
   return (
     <>
       <div className="h-20" aria-hidden />
-      <div className={`fixed bottom-0 inset-x-0 z-30 border-t shadow-[0_-2px_8px_rgba(0,0,0,0.06)] transition-colors ${dirty ? 'bg-pink-50 border-pink-200' : 'bg-white border-gray-200'}`}>
+      <div style={{ left: 'var(--app-sidebar-w, 0px)' }} className={`fixed bottom-0 right-0 z-30 border-t shadow-[0_-2px_8px_rgba(0,0,0,0.06)] transition-colors ${dirty ? 'bg-pink-50 border-pink-200' : 'bg-white border-gray-200'}`}>
         <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <p className="text-sm min-w-0 truncate">{status}</p>
           <div className="flex items-center gap-2 shrink-0">
