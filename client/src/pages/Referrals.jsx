@@ -32,7 +32,7 @@ export default function Loyalty() {
         <p className="font-semibold text-gray-800">The loyalty program is off</p>
         <p className="text-sm text-gray-500 mt-1">
           {role === 'owner'
-            ? <>Turn it on in <Link to="/admin/settings" className="text-pink-600 underline">Admin settings</Link>.</>
+            ? <>Turn it on in <Link to="/admin/loyalty" className="text-pink-600 underline">Settings → Loyalty</Link>.</>
             : 'Ask the owner to turn it on.'}
         </p>
       </div>

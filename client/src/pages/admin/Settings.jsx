@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef } from 'react'
-import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import { Settings2, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin, Image as ImageIcon, Globe, Loader2 } from 'lucide-react'
@@ -7,8 +6,6 @@ import { supabase } from '../../lib/supabase.js'
 import { useAuth } from '../../context/AuthContext'
 import { isLoyaltyOn, notifyLoyaltyChanged } from '../../hooks/useLoyalty.js'
 import { fill } from '../../utils/adminTranslations.js'
-import { ReviewMark } from '../../components/SetupReview.jsx'
-import { useSetupReview } from '../../hooks/useSetupReview.js'
 import ResetRequestBanner from '../../components/ResetRequestBanner.jsx'
 import { parseNotifyEmails, isValidEmail } from '../../utils/notifyEmails.mjs'
 import RichTextEditor from '../../components/RichTextEditor.jsx'
@@ -42,7 +39,14 @@ function emailSetupFrom(s) {
   }
 }
 
-export default function AdminSettings() {
+/**
+ * One component, three Settings pages (sidebar → Settings):
+ *   section 'salon'   → Salon & payments (/admin/settings)
+ *   section 'emails'  → Emails (/admin/emails)
+ *   section 'loyalty' → Loyalty (/admin/loyalty)
+ * They share loading and the floating Save bar; each page only shows its own cards.
+ */
+export default function AdminSettings({ section = 'salon' }) {
   const { t } = useLanguage()
   const [settings, setSettings] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -52,7 +56,6 @@ export default function AdminSettings() {
   const [saveState, runSave] = useSaveStatus()
   const [emailSetup, setEmailSetup] = useState(() => emailSetupFrom({})) // "Set up email details" fields
 
-  const setupReview = useSetupReview()
   const [presets, setPresets]       = useState([])
   const [newPreset, setNewPreset]   = useState(EMPTY_PRESET)
   const [presetError, setPresetError] = useState('')
@@ -261,39 +264,24 @@ export default function AdminSettings() {
     setEmailSetup(emailSetupFrom(baseline))
   }
 
-  const adminLinks = [
-    { to: '/admin/services', label: t.ad_linkServices, desc: t.ad_linkServicesD, area: 'services' },
-    { to: '/admin/techs',    label: t.ad_linkTechs,    desc: t.ad_linkTechsD, area: 'techs' },
-    { to: '/staff-hours',    label: t.ad_linkShifts,   desc: t.ad_linkShiftsD, area: 'shifts' },
-    { to: '/admin/appointments', label: t.ad_linkAppt, desc: t.ad_linkApptD, area: 'booking' },
-    { to: '/admin/logins',   label: t.ad_linkLogins,   desc: t.ad_linkLoginsD },
-    { to: '/activity',       label: t.ad_linkActivity, desc: t.ad_linkActivityD },
-  ]
-
   if (loading || !settings) {
     return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
   }
 
   return (
     <div className="max-w-xl mx-auto">
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">{t.settings_title}</h1>
+      <h1 className="text-2xl font-bold text-gray-900 mb-1">{{ salon: t.nav_setSalon, emails: t.nav_setEmails, loyalty: t.nav_setLoyalty }[section]}</h1>
+      <p className="text-sm text-gray-500 mb-6">{{ salon: t.set_salonD, emails: t.set_emailsD, loyalty: t.set_loyaltyD }[section]}</p>
 
-      <ResetRequestBanner salonName={settings.salon_name || ''} />
+      {section === 'salon' && <>
+        <ResetRequestBanner salonName={settings.salon_name || ''} />
+        <SetupChecklist />
+      </>}
 
-      <SetupChecklist />
-
-      <div className="grid grid-cols-2 gap-3 mb-6">
-        {adminLinks.map(link => (
-          <Link key={link.to} to={link.to}
-            className="bg-white rounded-xl border border-gray-200 p-4 hover:border-pink-300 hover:bg-pink-50 transition-colors">
-            <p className="font-semibold text-gray-800 flex items-center gap-1.5">{link.label}{setupReview[link.area] && <ReviewMark />}</p>
-            <p className="text-xs text-gray-500 mt-0.5">{link.desc}</p>
-          </Link>
-        ))}
-      </div>
-
+      {(section === 'salon' || section === 'loyalty') && (
       <form onSubmit={saveAll} className="flex flex-col gap-5">
 
+        {section === 'salon' && <>
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="font-semibold text-gray-800 mb-4 flex items-center gap-2">
             <Settings2 size={16} /> {t.ad_global}
@@ -427,7 +415,10 @@ export default function AdminSettings() {
           )}
         </div>
 
+        </>}
+
         {/* ── Loyalty Program ── */}
+        {section === 'loyalty' && (
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <div className="flex items-start justify-between gap-3 mb-1">
             <h2 className="font-semibold text-gray-800 flex items-center gap-2">
@@ -475,13 +466,16 @@ export default function AdminSettings() {
             </button>
           </div>
         </div>
+        )}
 
         {/* Enter key saves; the floating Save bar is the button. */}
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
       </form>
+      )}
 
+      {section === 'emails' && <>
       {/* ── Notification Emails ── */}
-      <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
+      <div className="bg-white rounded-xl border border-gray-200 p-5">
         <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
           <Mail size={16} /> {t.ad_notifyEmails}
         </h2>
@@ -641,7 +635,10 @@ export default function AdminSettings() {
         )}
       </div>
 
-      {/* ── Discount Presets ── */}
+      </>}
+
+      {/* ── Discount Presets ── (Salon & payments) */}
+      {section === 'salon' && (
       <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
         <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
           <Tag size={16} /> {t.ad_presets}
@@ -718,6 +715,7 @@ export default function AdminSettings() {
           {presetError && <p className="text-xs text-red-600">{presetError}</p>}
         </form>
       </div>
+      )}
 
       {resetOpen && <ResetCreditsModal onClose={() => setResetOpen(false)} />}
 

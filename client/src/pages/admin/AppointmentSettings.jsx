@@ -9,7 +9,7 @@ import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 import SaveBar, { useSaveStatus } from '../../components/SaveBar.jsx'
 import {
   CalendarClock, Check, Clock, Users, Mail, CalendarX, Plus, Trash2,
-  ToggleLeft, ToggleRight, ChevronLeft, Link2, Copy, ExternalLink,
+  ToggleLeft, ToggleRight, Link2, Copy, ExternalLink,
 } from 'lucide-react'
 
 const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -153,12 +153,9 @@ export default function AppointmentSettings() {
 
   return (
     <div className="max-w-3xl mx-auto">
-      <Link to="/admin/settings" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 mb-3">
-        <ChevronLeft size={16} /> {t.ad_admin}
-      </Link>
       <SetupReviewBanner area="booking" />
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h1 className="text-2xl font-bold text-gray-900">{t.ad_linkAppt}</h1>
+        <h1 className="text-2xl font-bold text-gray-900">{t.nav_setBooking}</h1>
         <a href="/book" target="_blank" rel="noopener noreferrer" className="text-sm text-pink-600 hover:underline inline-flex items-center gap-1">{t.link_previewBooking} <ExternalLink size={13} /></a>
       </div>
       <p className="text-sm text-gray-500 mt-0.5 mb-6">
@@ -263,10 +260,10 @@ export default function AppointmentSettings() {
             )}
           </Section>
 
-          <Section icon={Mail} title={t.as_emails}>
-            <Row label={t.as_sendEmails} hint={t.as_sendEmailsH}>
-              <Toggle on={false} disabled onClick={() => {}} />
-            </Row>
+          <Section icon={Mail} title={t.as_emails} desc={t.as_emailsMoved}>
+            <Link to="/admin/emails" className="inline-flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm font-medium hover:bg-gray-50">
+              <Mail size={14} /> {t.as_emailsOpen}
+            </Link>
           </Section>
 
           {/* Enter key saves; the floating Save bar is the button. */}

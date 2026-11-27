@@ -54,11 +54,6 @@ export default function Shifts() {
 
   return (
     <div>
-      {isOwner && (
-        <Link to="/admin/settings" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 mb-3">
-          <ChevronLeft size={16} /> {t.ad_admin}
-        </Link>
-      )}
       <SetupReviewBanner area="shifts" />
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>

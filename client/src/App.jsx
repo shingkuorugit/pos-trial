@@ -121,6 +121,14 @@ function AppRoutes() {
                   element={<ProtectedRoute requiredRole="owner"><AdminGuard><AppointmentSettings /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
+                  path="/admin/emails"
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><AdminSettings section="emails" /></AdminGuard></ProtectedRoute>}
+                />
+                <Route
+                  path="/admin/loyalty"
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><AdminSettings section="loyalty" /></AdminGuard></ProtectedRoute>}
+                />
+                <Route
                   path="/admin/settings"
                   element={<ProtectedRoute requiredRole="owner"><AdminGuard><AdminSettings /></AdminGuard></ProtectedRoute>}
                 />
