@@ -4,6 +4,7 @@ import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday, formatPhone, phoneDigits } from '../utils/calculations.js'
 import { Search, UserPlus, X, ChevronDown, ChevronUp, Download, Upload, AlertCircle } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
+import { ClientTabs } from '../components/SectionTabs.jsx'
 import { useLoyaltyOn } from '../hooks/useLoyalty.js'
 import * as XLSX from 'xlsx'
 
@@ -898,6 +899,7 @@ export default function Clients() {
 
   return (
     <div>
+      <ClientTabs />
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{t.clients_title}</h1>

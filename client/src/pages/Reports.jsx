@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { BarChart2 } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
 import BookingReport from './reports/BookingReport.jsx'
+import { ReportTabs } from '../components/SectionTabs.jsx'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 
 const TODAY = torontoToday()
 
@@ -197,26 +199,24 @@ function SalesReport() {
 
 export default function Reports() {
   const { t } = useLanguage()
-  const [tab, setTab] = useState(() => {
-    try { return localStorage.getItem('reports_tab') || 'sales' } catch { return 'sales' }
-  })
-  function pick(next) {
-    setTab(next)
-    try { localStorage.setItem('reports_tab', next) } catch { /* ignore */ }
-  }
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const fromUrl = params.get('tab')
+  // No ?tab= -> reopen the last one used, and put it in the URL so the tab strip highlights it.
+  useEffect(() => {
+    if (fromUrl === 'sales' || fromUrl === 'bookings') {
+      try { localStorage.setItem('reports_tab', fromUrl) } catch { /* ignore */ }
+      return
+    }
+    let last = 'sales'
+    try { last = localStorage.getItem('reports_tab') === 'bookings' ? 'bookings' : 'sales' } catch { /* ignore */ }
+    navigate(`/reports?tab=${last}`, { replace: true })
+  }, [fromUrl, navigate])
+  const tab = fromUrl === 'bookings' ? 'bookings' : 'sales'
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">{t.reports_title}</h1>
-        <div className="flex rounded-lg overflow-hidden border border-gray-300 bg-white">
-          {[['sales', 'Sales'], ['bookings', 'Bookings']].map(([key, label]) => (
-            <button key={key} type="button" onClick={() => pick(key)}
-              className={`px-4 py-1.5 text-sm font-medium ${tab === key ? 'bg-pink-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <ReportTabs />
+      <h1 className="text-2xl font-bold text-gray-900 mb-6">{t.reports_title}</h1>
       {tab === 'bookings' ? <BookingReport /> : <SalesReport />}
     </div>
   )

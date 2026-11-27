@@ -94,6 +94,11 @@ export default function TechProfile() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{tech.name}</h1>
           {!tech.is_active && <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full">{t.ar_archived}</span>}
+          <p className="text-xs mt-1 flex flex-wrap gap-x-3">
+            <Link to="/staff-hours" className="text-pink-600 hover:underline">{t.link_weekHours}</Link>
+            <Link to="/admin/logins" className="text-pink-600 hover:underline">{t.link_logins}</Link>
+            <Link to="/admin/services" className="text-pink-600 hover:underline">{t.link_servicesMenu}</Link>
+          </p>
         </div>
       </div>
 
@@ -198,6 +203,7 @@ function DetailsCard({ tech, onSaved, report }) {
           <input type="checkbox" checked={form.bookable_online} onChange={e => setForm(f => ({ ...f, bookable_online: e.target.checked }))} className="rounded" />
           {t.tp_bookable}
         </label>
+        <p className="text-[11px] text-gray-500 -mt-2 sm:col-span-2 ml-6">{t.hint_techBookable}</p>
       </div>
       <div className="border-t border-gray-100 mt-4 pt-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">

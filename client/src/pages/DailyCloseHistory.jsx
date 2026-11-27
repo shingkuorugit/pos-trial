@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt } from '../utils/calculations.js'
 import { BookOpen, ChevronRight, Activity } from 'lucide-react'
+import { ReportTabs } from '../components/SectionTabs.jsx'
 
 export default function DailyCloseHistory() {
   const { role } = useAuth()
@@ -36,6 +37,7 @@ export default function DailyCloseHistory() {
 
   return (
     <div className="max-w-3xl mx-auto">
+      <ReportTabs />
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{t.history_title}</h1>

@@ -157,10 +157,13 @@ export default function AppointmentSettings() {
         <ChevronLeft size={16} /> {t.ad_admin}
       </Link>
       <SetupReviewBanner area="booking" />
-      <h1 className="text-2xl font-bold text-gray-900">{t.ad_linkAppt}</h1>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h1 className="text-2xl font-bold text-gray-900">{t.ad_linkAppt}</h1>
+        <a href="/book" target="_blank" rel="noopener noreferrer" className="text-sm text-pink-600 hover:underline inline-flex items-center gap-1">{t.link_previewBooking} <ExternalLink size={13} /></a>
+      </div>
       <p className="text-sm text-gray-500 mt-0.5 mb-6">
         {t.as_intro}{' '}
-        {t.as_introA} <Link to="/admin/shifts" className="text-pink-600 hover:underline">{t.ad_linkShifts}</Link> {t.as_introB}
+        {t.as_introA} <Link to="/staff-hours" className="text-pink-600 hover:underline">{t.ad_linkShifts}</Link> {t.as_introB}
       </p>
 
       <div className="flex flex-col gap-5">

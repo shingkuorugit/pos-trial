@@ -5,13 +5,14 @@ import { supabase } from '../lib/supabase.js'
 import { db } from '../lib/db.js'
 import {
   ClipboardList, Plus, BarChart2, Users, Settings,
-  LogOut, DollarSign, BookOpen, Menu, X, FileSpreadsheet, History, Gift, Lock, CalendarDays, CalendarClock, Clock3
+  LogOut, DollarSign, BookOpen, Menu, X, Gift, Home, Lock, CalendarDays, CalendarClock, Clock3
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { isFrontDesk } from '../utils/roles.js'
 import { useLoyaltyOn, LOYALTY_EVENT } from '../hooks/useLoyalty.js'
 import { ReviewMark } from './SetupReview.jsx'
 import { useSetupReview } from '../hooks/useSetupReview.js'
+import { Toaster } from './Toast.jsx'
 
 const INACTIVITY_MS = 60 * 60 * 1000 // 1 hour
 
@@ -142,20 +143,27 @@ export default function Layout({ children }) {
   }, [])
 
   const navItems = [
+    ...(isFrontDesk(role) ? [{ to: '/today', label: t.nav_today, icon: Home }] : []),
     { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: isFrontDesk(role) ? bookingAlerts : 0 },
     ...(techId && !isOwner ? [{ to: '/my-schedule', label: t.ms_nav, icon: CalendarClock }] : []),
     ...(isFrontDesk(role) ? [{ to: '/staff-hours', label: t.nav_staffHours, icon: Clock3 }] : []),
     { to: '/slips/new', label: t.nav_newEntry, icon: Plus },
     { to: '/slips', label: t.nav_transactions, icon: ClipboardList },
     ...(isFrontDesk(role) ? [{ to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen }] : []),
-    ...(isManager ? [{ to: '/close-history', label: t.nav_closeHistory, icon: History }] : []),
     ...(isOwner   ? [{ to: '/payroll', label: t.nav_payroll, icon: DollarSign }] : []),
-    ...(isManager ? [{ to: '/reports', label: t.nav_reports, icon: BarChart2 }] : []),
-    ...(isOwner   ? [{ to: '/raw-report', label: t.nav_slipReport, icon: FileSpreadsheet }] : []),
-    ...(isOwner   ? [{ to: '/clients', label: t.nav_clients, icon: Users }] : []),
-    ...(loyaltyOn ? [{ to: '/referrals', label: t.nav_loyalty, icon: Gift }] : []),
+    // Reports, Close history and Slip report share one item (tabs on the page).
+    ...(isManager ? [{ to: '/reports', label: t.nav_reports, icon: BarChart2, also: ['/close-history', '/raw-report'] }] : []),
+    // Owner: Loyalty is a tab on Clients. Others (no Clients page) keep their Loyalty item.
+    ...(isOwner   ? [{ to: '/clients', label: t.nav_clients, icon: Users, also: ['/referrals'] }] : []),
+    ...(loyaltyOn && !isOwner ? [{ to: '/referrals', label: t.nav_loyalty, icon: Gift }] : []),
     ...(isOwner   ? [{ to: '/admin/settings', label: t.nav_admin, icon: Settings, warn: Object.keys(setupReview).length > 0 }] : []),
   ]
+
+  // Active when on the item's page or one of the pages it groups (e.g. Reports tabs).
+  // '/slips' must not light up on '/slips/new' (that has its own item).
+  const navActive = (to, also = []) => [to, ...also].some(p =>
+    location.pathname === p ||
+    (location.pathname.startsWith(p + '/') && !(p === '/slips' && location.pathname.startsWith('/slips/new'))))
 
   async function handleSignOut() {
     await signOut()
@@ -166,18 +174,18 @@ export default function Layout({ children }) {
     <div className="min-h-screen bg-gray-50 flex flex-col">
       <header className="bg-white border-b border-gray-200 sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
-          <Link to="/slips" className="font-bold text-pink-600 text-lg truncate max-w-[45vw] shrink-0">{salonName || 'Nail POS'}</Link>
+          <Link to="/" className="font-bold text-pink-600 text-lg truncate max-w-[45vw] shrink-0">{salonName || 'Nail POS'}</Link>
 
           {/* Desktop nav — min-w-0 + overflow-x-auto so a long list (owner has 10+ items)
               scrolls within the nav itself on a narrower screen (e.g. an iPad), instead of
               forcing the whole page wider and dragging the page content along with it. */}
           <nav className="hidden md:flex items-center gap-1 min-w-0 overflow-x-auto">
-            {navItems.map(({ to, label, icon: Icon, badge, warn }) => (
+            {navItems.map(({ to, label, icon: Icon, badge, warn, also }) => (
               <Link
                 key={to}
                 to={to}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors shrink-0 whitespace-nowrap ${
-                  location.pathname.startsWith(to)
+                  navActive(to, also)
                     ? 'bg-pink-50 text-pink-700'
                     : 'text-gray-600 hover:bg-gray-100'
                 }`}
@@ -217,13 +225,13 @@ export default function Layout({ children }) {
         {/* Mobile menu */}
         {menuOpen && (
           <div className="md:hidden border-t border-gray-200 bg-white px-4 py-3 flex flex-col gap-1">
-            {navItems.map(({ to, label, icon: Icon, badge, warn }) => (
+            {navItems.map(({ to, label, icon: Icon, badge, warn, also }) => (
               <Link
                 key={to}
                 to={to}
                 onClick={() => setMenuOpen(false)}
                 className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium ${
-                  location.pathname.startsWith(to)
+                  navActive(to, also)
                     ? 'bg-pink-50 text-pink-700'
                     : 'text-gray-600 hover:bg-gray-100'
                 }`}
@@ -247,6 +255,7 @@ export default function Layout({ children }) {
       <main className={`flex-1 w-full mx-auto px-4 ${location.pathname.startsWith('/calendar') ? 'max-w-none py-4' : 'max-w-6xl py-6'}`}>
         {children}
       </main>
+      <Toaster />
 
       {/* ── Lock screen overlay ──────────────────────────────────────────────── */}
       {locked && (

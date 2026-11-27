@@ -10,6 +10,8 @@ import SearchableSelect from '../components/SearchableSelect.jsx'
 import { useAuth } from '../context/AuthContext'
 import ArchiveTechDialog from '../components/ArchiveTechDialog.jsx'
 import Switch from '../components/Switch.jsx'
+import { toast } from '../components/Toast.jsx'
+import { useDragSort, moveItem, DragHandle, OrderArrows } from '../components/DragSort.jsx'
 
 
 const ROLE_COLORS = {
@@ -133,15 +135,17 @@ export default function StaffSettings({ section = 'techs' }) {
     const pct = parseFloat(draft.commission_pct)
     if (isNaN(pct) || pct < 0 || pct > 100) return
     const payload = { name: draft.name.trim(), commission_pct: pct / 100, is_active: draft.is_active }
-    if (editingId === 'new') await db.addTech(payload)
+    if (editingId === 'new') await db.addTech({ ...payload, sort_order: techs.length })
     else await db.updateTech(editingId, payload)
     cancelEdit()
     await refreshTechs()
+    toast(t.sb_saved)
   }
 
   async function restore(tech) {
     await db.setTechArchived(tech.id, false)
     await refreshTechs()
+    toast(t.sb_saved)
   }
 
   // ── Password reset state ───────────────────────────────────────────────────
@@ -222,6 +226,7 @@ export default function StaffSettings({ section = 'techs' }) {
       const { ok, data } = await apiRequest('PATCH', body)
       if (!ok) { setAccessError(data.error ?? 'Could not save'); setAccessSaving(false); return }
       await fetchUsers()
+      toast(t.sb_saved)
     }
     setAccessSaving(false)
     setAccessFor(null)
@@ -248,16 +253,30 @@ export default function StaffSettings({ section = 'techs' }) {
     setLoginDraft(EMPTY_LOGIN)
     await fetchUsers()
     setLoginSaving(false)
+    toast(t.toast_loginCreated)
   }
 
   async function handleDeleteLogin(userId, name) {
     if (!confirm(`Remove login for ${name}? They will no longer be able to sign in.`)) return
     await apiRequest('DELETE', { userId })
     await fetchUsers()
+    toast(t.toast_deleted)
   }
 
-  const activeTechs   = techs.filter(t => t.is_active)
+  const byOrder = (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name)
+  const activeTechs   = techs.filter(t => t.is_active).sort(byOrder)
   const inactiveTechs = techs.filter(t => !t.is_active)
+
+  // Order of active techs = calendar columns, Staff hours and the booking page list.
+  const techSort = useDragSort(activeTechs.length, async (from, to) => {
+    const next = moveItem(activeTechs, from, to)
+    const changed = next.map((x, i) => ({ id: x.id, sort_order: i, was: x.sort_order ?? 0 })).filter(c => c.sort_order !== c.was)
+    setTechs(list => list.map(x => { const c = changed.find(y => y.id === x.id); return c ? { ...x, sort_order: c.sort_order } : x }))
+    try {
+      for (const c of changed) await db.updateTech(c.id, { sort_order: c.sort_order })
+      toast(t.toast_orderSaved)
+    } catch (err) { toast(err.message || t.ad_saveFailed, 'error'); await refreshTechs() }
+  })
 
   if (loading) return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
 
@@ -272,6 +291,7 @@ export default function StaffSettings({ section = 'techs' }) {
           <h1 className="text-2xl font-bold text-gray-900">{t.techs_title}</h1>
           <p className="text-sm text-gray-500 mt-0.5">{activeTechs.length} {t.staff_activeCount} · {inactiveTechs.length} {t.staff_inactiveCount}</p>
           <p className="text-xs text-gray-400 mt-1">{t.st_techsIntro}</p>
+          {activeTechs.length > 1 && <p className="text-xs text-gray-400 mt-1">{t.st_orderHint}</p>}
         </div>
         <button
           onClick={startAdd}
@@ -286,12 +306,19 @@ export default function StaffSettings({ section = 'techs' }) {
         {editingId === 'new' && (
           <TechEditForm draft={draft} setDraft={setDraft} onSave={handleSave} onCancel={cancelEdit} title={t.staff_newTech} />
         )}
-        {[...activeTechs, ...inactiveTechs].map(tech => (
+        {[...activeTechs, ...inactiveTechs].map((tech, ti) => (
           editingId === tech.id ? (
             <TechEditForm key={tech.id} draft={draft} setDraft={setDraft} onSave={handleSave} onCancel={cancelEdit} title={`${t.staff_editing} — ${tech.name}`} />
           ) : (
-            <div key={tech.id} className={`bg-white rounded-xl border border-gray-200 px-5 py-4 flex items-center justify-between gap-4 ${!tech.is_active ? 'opacity-50' : ''}`}>
-              <div className="flex items-center gap-3 min-w-0">
+            <div key={tech.id} {...(tech.is_active ? techSort.rowProps(ti) : {})}
+              className={`bg-white rounded-xl border border-gray-200 pl-2 pr-5 py-4 flex items-center justify-between gap-4 ${!tech.is_active ? 'opacity-50' : ''} ${tech.is_active ? techSort.rowClass(ti) : ''}`}>
+              <div className="flex items-center gap-2 min-w-0">
+                {tech.is_active ? (
+                  <>
+                    <DragHandle {...techSort.handleProps(ti)} title={t.sv_drag} />
+                    <OrderArrows onUp={techSort.up(ti)} onDown={techSort.down(ti)} />
+                  </>
+                ) : <span className="w-10 shrink-0" />}
                 <div className="w-10 h-10 rounded-full bg-pink-100 flex items-center justify-center shrink-0">
                   <span className="text-base font-bold text-pink-700">{tech.name.charAt(0).toUpperCase()}</span>
                 </div>
@@ -302,6 +329,11 @@ export default function StaffSettings({ section = 'techs' }) {
                     {tech.is_active
                       ? <span className="text-xs font-medium text-green-700 bg-green-50 px-2 py-0.5 rounded-full">{t.staff_activeBadge}</span>
                       : <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full">{t.ar_archived}</span>}
+                    {!usersLoading && !usersError && (
+                      users.some(u => u.tech_id === tech.id)
+                        ? <Link to="/admin/logins" className="text-xs text-gray-500 hover:text-pink-700 hover:underline">{t.st_hasLogin}</Link>
+                        : <Link to="/admin/logins" className="text-xs text-gray-400 hover:text-pink-700 hover:underline">{t.st_noLogin}</Link>
+                    )}
                   </div>
                 </div>
               </div>
@@ -458,7 +490,11 @@ export default function StaffSettings({ section = 'techs' }) {
                       <p className="font-medium text-gray-900 truncate">{u.name}</p>
                       <p className="text-xs text-gray-400 truncate">{u.email}</p>
                       {u.tech_id && (
-                        <p className="text-[11px] text-pink-700 truncate">Tech profile: {techs.find(x => x.id === u.tech_id)?.name ?? '—'}</p>
+                        <p className="text-[11px] text-pink-700 truncate">{t.st_techProfile}{' '}
+                          {techs.some(x => x.id === u.tech_id)
+                            ? <Link to={`/admin/techs/${u.tech_id}`} className="underline hover:text-pink-900">{techs.find(x => x.id === u.tech_id).name}</Link>
+                            : '—'}
+                        </p>
                       )}
                     </div>
                   </div>

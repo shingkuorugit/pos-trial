@@ -6,6 +6,7 @@ import { Gift } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { isLoyaltyOn } from '../hooks/useLoyalty.js'
 import { useAuth } from '../context/AuthContext'
+import { ClientTabs } from '../components/SectionTabs.jsx'
 
 export default function Loyalty() {
   const [data,     setData]     = useState(null)
@@ -43,6 +44,7 @@ export default function Loyalty() {
 
   return (
     <div className="max-w-3xl mx-auto">
+      <ClientTabs />
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900">{t.loyalty_title}</h1>
         <p className="text-sm text-gray-500 mt-0.5">{t.loyalty_subtitle}</p>

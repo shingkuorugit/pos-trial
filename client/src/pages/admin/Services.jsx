@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import { fmt } from '../../utils/calculations.js'
-import { Plus, Edit2, ToggleLeft, ToggleRight, Download, Upload, Trash2, Loader2, Settings2, EyeOff, Check, Image as ImageIcon, GripVertical, ChevronUp, ChevronDown, AlertTriangle } from 'lucide-react'
+import { Plus, Edit2, ToggleLeft, ToggleRight, ExternalLink, CheckSquare, Download, Upload, Trash2, Loader2, Settings2, EyeOff, Check, Image as ImageIcon, GripVertical, ChevronUp, ChevronDown, AlertTriangle } from 'lucide-react'
 import { quickPricesOf } from '../../utils/fairDay.js'
 import { isAddonCategory, orderCategories, parseCategoryOrder } from '../../utils/serviceOrder.mjs'
 import { formatDuration } from '../../utils/schedule.mjs'
@@ -12,6 +13,7 @@ import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 import StarterMenuModal from '../../components/StarterMenuModal.jsx'
 import SaveBar from '../../components/SaveBar.jsx'
 import ServiceTechsModal from '../../components/ServiceTechsModal.jsx'
+import { toast } from '../../components/Toast.jsx'
 
 const EMPTY = { name: '', category: '', price: '', is_active: true, is_addon: false, exclusive_group: '', description: '', duration_min: 30 }
 const DURATIONS = Array.from({ length: 60 }, (_, i) => (i + 1) * 5) // 5min … 5h
@@ -61,6 +63,10 @@ export default function Services() {
   const [drag, setDrag] = useState(null)   // { kind: 'cat' | 'svc', cat, id? } being dragged
   const [dragOver, setDragOver] = useState(null) // key of the drop target under the pointer
   const [gripArmed, setGripArmed] = useState(null) // only rows grabbed by the grip handle are draggable
+  // Bulk edit: tick several services, change them together (drafts → Save bar).
+  const [selectMode, setSelectMode] = useState(false)
+  const [selected, setSelected] = useState(() => new Set())
+  const [bulkTechs, setBulkTechs] = useState(false)
   const fileInputRef = useRef(null)
 
   async function load() {
@@ -109,6 +115,7 @@ export default function Services() {
       await refresh()
       setNewCat(null)
       setEditingCat(name)
+      toast(t.toast_catAdded)
     } catch (err) { setCatError(err.message) }
     finally { setCatBusy(false) }
   }
@@ -117,7 +124,7 @@ export default function Services() {
     const row = catByName.get(cat)
     if (!row || servicesView.some(s => s.category === cat)) return
     if (!window.confirm(fill(t.cat_deleteConfirm, { name: cat }))) return
-    try { await db.deleteCategory(row.id); if (editingCat === cat) setEditingCat(null); await refresh() }
+    try { await db.deleteCategory(row.id); if (editingCat === cat) setEditingCat(null); await refresh(); toast(t.toast_deleted) }
     catch (err) { alert(err.message) }
   }
   function startEdit(svc) {
@@ -184,6 +191,7 @@ export default function Services() {
     await db.ensureCategories([form.category.trim()])
     cancel()
     await refresh()
+    toast(t.toast_svcAdded)
   }
 
   function toggleActive(svc) {
@@ -236,13 +244,47 @@ export default function Services() {
   // ── Who can do each service (saved immediately from its pop-up) ──
   const activeTechIds = new Set(techs.map(x => x.id))
   const techsFor = serviceId => techServices.filter(r => r.service_id === serviceId && activeTechIds.has(r.tech_id)).map(r => r.tech_id)
-  async function saveServiceTechs(serviceId, techIds) {
+  async function saveServiceTechs(serviceId, techIds, quiet = false) {
     // Keep rows for inactive techs untouched.
     const inactiveKept = techServices.filter(r => r.service_id === serviceId && !activeTechIds.has(r.tech_id)).map(r => r.tech_id)
     const all = [...new Set([...techIds, ...inactiveKept])]
     await db.setServiceTechs(serviceId, all)
     setTechServices(rows => [...rows.filter(r => r.service_id !== serviceId), ...all.map(tech_id => ({ tech_id, service_id: serviceId }))])
     setEditingTechsFor(null)
+    if (!quiet) toast(t.sb_saved)
+  }
+
+  // ── Bulk edit ──
+  function toggleMany(ids, on) {
+    setSelected(prev => { const n = new Set(prev); ids.forEach(id => (on ? n.add(id) : n.delete(id))); return n })
+  }
+  /** Apply one change to every selected service as drafts (nothing saved until the Save bar). */
+  function applyBulk(change) {
+    const ids = [...selected]
+    setDrafts(d => {
+      const next = { ...d }
+      for (const id of ids) {
+        const cur = next[id] ?? snapshotFor(id)
+        const patch = {}
+        if (change.kind === 'price') {
+          const v = Number(change.value)
+          // "Set to" needs 0 or more; "+$" / "+%" may be negative to lower prices.
+          if (!Number.isFinite(v) || (change.mode === 'set' && v < 0)) continue
+          if (change.mode === 'set') patch.price = Math.round(v * 100) / 100
+          else if (cur.price > 0) { // custom-price (0) services are left alone by +$ / +%
+            const p = change.mode === 'add' ? cur.price + v : cur.price * (1 + v / 100)
+            patch.price = Math.max(0, Math.round(p * 100) / 100)
+          }
+        }
+        if (change.kind === 'duration') patch.duration_min = Number(change.value)
+        if (change.kind === 'online') patch.bookable_online = change.value
+        if (change.kind === 'active') patch.is_active = change.value
+        if (change.kind === 'category') patch.category = change.value
+        if (Object.keys(patch).length) next[id] = { ...cur, ...patch }
+      }
+      return next
+    })
+    toast(fill(t.bk_applied, { n: ids.length }))
   }
 
   // ── Ordering (arrows or drag) — drafts, saved with the Save bar ──
@@ -282,6 +324,7 @@ export default function Services() {
     setConfirmDelete(null)
     setDrafts(d => { const n = { ...d }; delete n[id]; return n })
     await refresh()
+    toast(t.toast_deleted)
   }
 
   function downloadTemplate() {
@@ -396,9 +439,17 @@ export default function Services() {
   return (
     <div>
       <SetupReviewBanner area="services" />
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between gap-3 flex-wrap mb-2">
         <h1 className="text-2xl font-bold text-gray-900">{t.services_title}</h1>
         <div className="flex items-center gap-2">
+          {services.length > 1 && (
+            <button
+              onClick={() => { setSelectMode(m => !m); setSelected(new Set()) }}
+              className={`flex items-center gap-1.5 border px-3 py-2 rounded-lg text-sm ${selectMode ? 'border-pink-600 bg-pink-600 text-white' : 'border-gray-300 text-gray-700 hover:bg-gray-50'}`}
+            >
+              <CheckSquare size={15} /> {selectMode ? t.bk_done : t.bk_select}
+            </button>
+          )}
           <button
             onClick={() => setShowStarter(true)}
             className="flex items-center gap-1.5 border border-pink-300 text-pink-700 px-3 py-2 rounded-lg text-sm hover:bg-pink-50"
@@ -438,6 +489,13 @@ export default function Services() {
           </button>
         </div>
       </div>
+
+      <p className="text-sm text-gray-500 mb-6 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span>{t.hint_servicesBoth}</span>
+        <a href="/book" target="_blank" rel="noopener noreferrer" className="text-pink-600 hover:underline inline-flex items-center gap-1">{t.link_previewBooking} <ExternalLink size={12} /></a>
+        <Link to="/admin/appointments" className="text-pink-600 hover:underline">{t.link_bookingRules}</Link>
+        <Link to="/admin/techs" className="text-pink-600 hover:underline">{t.link_techs}</Link>
+      </p>
 
       {showStarter && (
         <StarterMenuModal
@@ -557,6 +615,11 @@ export default function Services() {
             } ${drag?.kind === 'cat' && drag.cat === cat ? 'opacity-50' : ''}`}>
             <div className="pl-2 pr-5 py-2 bg-gray-50 border-b border-gray-100 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 min-w-0">
+                {selectMode && servicesIn(cat).length > 0 && (
+                  <input type="checkbox" className="rounded mr-1" title={t.bk_selectCat}
+                    checked={servicesIn(cat).every(s => selected.has(s.id))}
+                    onChange={e => toggleMany(servicesIn(cat).map(s => s.id), e.target.checked)} />
+                )}
                 <span className="cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 p-0.5 touch-none" title={t.sv_drag}
                   onMouseDown={() => setGripArmed('cat:' + cat)} onTouchStart={() => setGripArmed('cat:' + cat)} onMouseUp={() => setGripArmed(null)}>
                   <GripVertical size={16} />
@@ -683,6 +746,10 @@ export default function Services() {
                   } ${drag?.kind === 'svc' && drag.id === svc.id ? 'opacity-40' : !svc.is_active ? 'opacity-50' : ''}`}
                 >
                   <div className="flex items-start gap-1 min-w-0">
+                  {selectMode && (
+                    <input type="checkbox" className="rounded mt-1.5 mr-1" aria-label={svc.name}
+                      checked={selected.has(svc.id)} onChange={e => toggleMany([svc.id], e.target.checked)} />
+                  )}
                   <span className="cursor-grab active:cursor-grabbing text-gray-300 hover:text-gray-600 p-0.5 mt-0.5 touch-none" title={t.sv_drag}
                     onMouseDown={() => setGripArmed('svc:' + svc.id)} onTouchStart={() => setGripArmed('svc:' + svc.id)} onMouseUp={() => setGripArmed(null)}>
                     <GripVertical size={16} />
@@ -726,7 +793,7 @@ export default function Services() {
                           </button>
                         )
                       })()}
-                      <label className="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer">
+                      <label className="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer" title={t.hint_svcOnline}>
                         <input type="checkbox" checked={svc.bookable_online ?? true}
                           onChange={e => setDraftField(svc.id, { bookable_online: e.target.checked })} className="rounded" />
                         {t.as_onlineChk}
@@ -773,8 +840,72 @@ export default function Services() {
         />
       )}
 
+      {selectMode && selected.size > 0 && (
+        <BulkBar t={t} count={selected.size} categories={categories}
+          onApply={applyBulk} onTechs={() => setBulkTechs(true)} onClear={() => setSelected(new Set())} />
+      )}
+      {bulkTechs && (
+        <ServiceTechsModal
+          service={{ name: fill(t.bk_nServices, { n: selected.size }) }}
+          techs={techs}
+          selected={techs.filter(x => [...selected].every(id => techsFor(id).includes(x.id))).map(x => x.id)}
+          onClose={() => setBulkTechs(false)}
+          onSave={async ids => {
+            for (const id of selected) await saveServiceTechs(id, ids, true)
+            setBulkTechs(false)
+            toast(fill(t.bk_techsDone, { n: selected.size }))
+          }}
+        />
+      )}
+
       <SaveBar dirty={dirtyCount > 0} count={dirtyCount} saving={saving} saved={savedFlash} error={saveError}
         onSave={saveAll} onDiscard={discardAll} />
+    </div>
+  )
+}
+
+/** Bulk actions for the ticked services. Every change becomes a draft (Save bar to keep it). */
+function BulkBar({ t, count, categories, onApply, onTechs, onClear }) {
+  const [priceMode, setPriceMode] = useState('set')
+  const [price, setPrice] = useState('')
+  const SEL = 'border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
+  const BTN = 'border border-gray-300 bg-white rounded-lg px-3 py-1.5 text-sm hover:bg-gray-50'
+  return (
+    <div className="sticky top-16 z-20 mt-4 mb-2 rounded-xl border border-pink-300 bg-pink-50 shadow-sm px-4 py-3">
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <p className="text-sm font-semibold text-pink-900">{fill(t.bk_nSelected, { n: count })}</p>
+        <button type="button" onClick={onClear} className="text-xs text-pink-700 hover:underline">{t.bk_clear}</button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="flex items-center gap-1">
+          <select value={priceMode} onChange={e => setPriceMode(e.target.value)} className={SEL} aria-label={t.bk_price}>
+            <option value="set">{t.bk_priceSet}</option>
+            <option value="add">{t.bk_priceAdd}</option>
+            <option value="pct">{t.bk_pricePct}</option>
+          </select>
+          <input type="number" step="0.01" value={price} onChange={e => setPrice(e.target.value)} placeholder={priceMode === 'pct' ? '%' : '$'}
+            className={`${SEL} w-20`} aria-label={t.bk_price} />
+          <button type="button" className={BTN} disabled={price === ''}
+            onClick={() => { onApply({ kind: 'price', mode: priceMode, value: price }); setPrice('') }}>{t.bk_apply}</button>
+        </span>
+        <select value="" onChange={e => e.target.value && onApply({ kind: 'duration', value: e.target.value })} className={SEL} aria-label={t.as_duration}>
+          <option value="">{t.bk_length}</option>
+          {DURATIONS.map(m => <option key={m} value={m}>{formatDuration(m)}</option>)}
+        </select>
+        <select value="" onChange={e => e.target.value && onApply({ kind: 'category', value: e.target.value })} className={SEL} aria-label={t.sv_categoryLabel}>
+          <option value="">{t.bk_moveTo}</option>
+          {categories.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <select value="" onChange={e => e.target.value && onApply({ kind: e.target.value.split(':')[0], value: e.target.value.endsWith(':on') })} className={SEL} aria-label={t.bk_onOff}>
+          <option value="">{t.bk_onOff}</option>
+          <option value="online:on">{t.bk_onlineOn}</option>
+          <option value="online:off">{t.bk_onlineOff}</option>
+          <option value="active:on">{t.bk_activeOn}</option>
+          <option value="active:off">{t.bk_activeOff}</option>
+        </select>
+        <button type="button" className={BTN} onClick={onTechs}>{t.bk_whoDoes}</button>
+      </div>
+      <p className="text-[11px] text-pink-800 mt-2">{t.bk_hint}</p>
     </div>
   )
 }
@@ -838,6 +969,7 @@ function CategoryEditor({ cat, allCats, services, offers, exclusions, onClose, o
       }
       await onSaved()
       onClose()
+      toast(t.sb_saved)
     } catch (e) { setErr(e.message); setBusy(false) }
   }
 
@@ -863,6 +995,7 @@ function CategoryEditor({ cat, allCats, services, offers, exclusions, onClose, o
         <input type="checkbox" checked={hidden} onChange={e => setHidden(e.target.checked)} className="rounded" />
         <span className="font-medium">{t.cat_hiddenOnline}</span>
       </label>
+      <p className="text-[11px] text-gray-500 -mt-2 ml-6">{t.hint_catHidden}</p>
 
       {(!isAddon || alsoMain) && (
         <div className="border-t border-pink-200 pt-3">
@@ -932,6 +1065,7 @@ function ServicePhotoEditor({ svc, t, onChanged }) {
     try {
       await db.uploadServiceImage(svc.id, file)
       await onChanged()
+      toast(t.sb_saved)
     } catch (ex) { setErr(ex.message) }
     setBusy(false)
   }
@@ -941,6 +1075,7 @@ function ServicePhotoEditor({ svc, t, onChanged }) {
     try {
       await db.removeServiceImage(svc.id)
       await onChanged()
+      toast(t.sb_saved)
     } catch (ex) { setErr(ex.message) }
     setBusy(false)
   }
