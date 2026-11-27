@@ -4,6 +4,7 @@ import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { Search, ChevronDown, Upload, X } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
+import { ReportTabs } from '../components/SectionTabs.jsx'
 import * as XLSX from 'xlsx'
 
 function parseExcelDate(val) {
@@ -364,6 +365,7 @@ export default function RawSlipReport() {
 
   return (
     <div>
+      <ReportTabs />
       <div className="flex items-start justify-between mb-4 gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{t.rawReport_title}</h1>

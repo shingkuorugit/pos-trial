@@ -15,6 +15,9 @@ import RichTextEditor from '../../components/RichTextEditor.jsx'
 import Switch from '../../components/Switch.jsx'
 import { EMAIL_TYPES, parseEmailPrefs } from '../../utils/emailPrefs.mjs'
 import SaveBar, { useSaveStatus } from '../../components/SaveBar.jsx'
+import { toast } from '../../components/Toast.jsx'
+import { useDragSort, moveItem, DragHandle, OrderArrows } from '../../components/DragSort.jsx'
+import SetupChecklist from '../../components/SetupChecklist.jsx'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -78,16 +81,32 @@ export default function AdminSettings() {
     if (!saved) { setPresetError(t.ad_saveFailed); return }
     setPresets(prev => [...prev, saved])
     setNewPreset(EMPTY_PRESET)
+    toast(t.sb_saved)
   }
+
+  // Order of the discount buttons on the slip form — drag or arrows, saved straight away.
+  const presetSort = useDragSort(presets.length, async (from, to) => {
+    const next = moveItem(presets, from, to).map((p, i) => ({ ...p, sort_order: i }))
+    const changed = next.filter(p => p.sort_order !== presets.find(x => x.id === p.id)?.sort_order)
+    setPresets(next)
+    try {
+      for (const p of changed) await db.updateDiscountPreset(p.id, { sort_order: p.sort_order })
+      toast(t.toast_orderSaved)
+    } catch (err) { toast(err.message || t.ad_saveFailed, 'error') }
+  })
 
   async function handleDeletePreset(id) {
     await db.deleteDiscountPreset(id)
     setPresets(prev => prev.filter(p => p.id !== id))
+    toast(t.toast_deleted)
   }
 
   function set(key, value) { setSettings(s => ({ ...s, [key]: value })) }
   /** Value already saved to the DB: update the form and the saved baseline. */
-  function commit(key, value) { set(key, value); setBaseline(b => ({ ...b, [key]: value })) }
+  function commit(key, value, quiet = false) {
+    set(key, value); setBaseline(b => ({ ...b, [key]: value }))
+    if (!quiet) toast(t.sb_saved)
+  }
 
   // Notification emails — a JSON array string in settings.notify_emails, saved
   // with the rest of the form (same batched Save button).
@@ -160,7 +179,7 @@ export default function AdminSettings() {
       salon_website_url: websiteUrl, salon_website_label: emailSetup.websiteLabel.trim(),
     }
     await db.updateSettings(patch)
-    Object.entries(patch).forEach(([k, v]) => commit(k, v))
+    Object.entries(patch).forEach(([k, v]) => commit(k, v, true))
     setEmailSetup(emailSetupFrom({ ...baseline, ...patch }))
   }
 
@@ -245,7 +264,7 @@ export default function AdminSettings() {
   const adminLinks = [
     { to: '/admin/services', label: t.ad_linkServices, desc: t.ad_linkServicesD, area: 'services' },
     { to: '/admin/techs',    label: t.ad_linkTechs,    desc: t.ad_linkTechsD, area: 'techs' },
-    { to: '/admin/shifts',   label: t.ad_linkShifts,   desc: t.ad_linkShiftsD, area: 'shifts' },
+    { to: '/staff-hours',    label: t.ad_linkShifts,   desc: t.ad_linkShiftsD, area: 'shifts' },
     { to: '/admin/appointments', label: t.ad_linkAppt, desc: t.ad_linkApptD, area: 'booking' },
     { to: '/admin/logins',   label: t.ad_linkLogins,   desc: t.ad_linkLoginsD },
     { to: '/activity',       label: t.ad_linkActivity, desc: t.ad_linkActivityD },
@@ -260,6 +279,8 @@ export default function AdminSettings() {
       <h1 className="text-2xl font-bold text-gray-900 mb-6">{t.settings_title}</h1>
 
       <ResetRequestBanner salonName={settings.salon_name || ''} />
+
+      <SetupChecklist />
 
       <div className="grid grid-cols-2 gap-3 mb-6">
         {adminLinks.map(link => (
@@ -632,9 +653,12 @@ export default function AdminSettings() {
         {/* Existing presets */}
         {presets.length > 0 && (
           <div className="flex flex-col gap-2 mb-4">
-            {presets.map(p => (
-              <div key={p.id} className="flex items-center justify-between px-3 py-2 bg-gray-50 rounded-lg text-sm">
-                <span className="font-medium text-gray-800">{p.name}</span>
+            {presets.map((p, pi) => (
+              <div key={p.id} {...presetSort.rowProps(pi)} className={`flex items-center justify-between pl-1 pr-3 py-2 bg-gray-50 rounded-lg text-sm ${presetSort.rowClass(pi)}`}>
+                <span className="flex items-center gap-1 min-w-0">
+                  {presets.length > 1 && <><DragHandle {...presetSort.handleProps(pi)} title={t.sv_drag} /><OrderArrows onUp={presetSort.up(pi)} onDown={presetSort.down(pi)} /></>}
+                  <span className="font-medium text-gray-800 truncate">{p.name}</span>
+                </span>
                 <div className="flex items-center gap-3">
                   <span className="text-gray-500">
                     {fill(t.ad_presetOff, { x: p.mode === 'percent' ? `${parseFloat(p.value)}%` : `${parseFloat(p.value).toFixed(2)}` })}

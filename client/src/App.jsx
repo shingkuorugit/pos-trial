@@ -27,6 +27,15 @@ import Calendar from './pages/Calendar'
 import BookingPage from './pages/book/BookingPage'
 import ManageBooking from './pages/book/ManageBooking'
 import MyAppointments from './pages/book/MyAppointments'
+import Today from './pages/Today.jsx'
+import { useAuth } from './context/AuthContext'
+import { isFrontDesk } from './utils/roles.js'
+
+// Home: front desk (reception, manager, owner) lands on Today; techs on their slips.
+function HomeRedirect() {
+  const { role } = useAuth()
+  return <Navigate to={isFrontDesk(role) ? '/today' : '/slips'} replace />
+}
 
 function AppRoutes() {
   return (
@@ -42,7 +51,11 @@ function AppRoutes() {
           <ProtectedRoute>
             <Layout>
               <Routes>
-                <Route path="/" element={<Navigate to="/slips" replace />} />
+                <Route path="/" element={<HomeRedirect />} />
+                <Route
+                  path="/today"
+                  element={<ProtectedRoute requiredRole="receptionist"><Today /></ProtectedRoute>}
+                />
                 <Route path="/calendar" element={<Calendar />} />
                 <Route path="/slips" element={<SlipList />} />
                 <Route path="/slips/new" element={<SlipForm />} />
@@ -101,10 +114,8 @@ function AppRoutes() {
                   path="/admin/techs/:id"
                   element={<ProtectedRoute requiredRole="owner"><AdminGuard><TechProfile /></AdminGuard></ProtectedRoute>}
                 />
-                <Route
-                  path="/admin/shifts"
-                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><Shifts /></AdminGuard></ProtectedRoute>}
-                />
+                {/* Staff hours and Admin -> Shifts were the same page: one page now. */}
+                <Route path="/admin/shifts" element={<Navigate to="/staff-hours" replace />} />
                 <Route
                   path="/admin/appointments"
                   element={<ProtectedRoute requiredRole="owner"><AdminGuard><AppointmentSettings /></AdminGuard></ProtectedRoute>}

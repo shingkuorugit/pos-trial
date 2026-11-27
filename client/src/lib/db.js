@@ -631,6 +631,26 @@ export const db = {
     return { patterns: patterns.data ?? [], overrides: overrides.data ?? [], timeOff: timeOff.data ?? [] }
   },
 
+  /**
+   * Everything the owner's setup checklist needs, in one go (read-only).
+   * Each count that fails to load comes back as null ("unknown"), never 0,
+   * so a permissions hiccup can't make a done step look undone.
+   */
+  async getSetupStatus() {
+    const count = async q => { const { count, error } = await q; return error ? null : (count ?? 0) }
+    const [settings, techs, services, categories, techServices, patterns, logins, clients] = await Promise.all([
+      db.getSettings(),
+      db.getTechs(),
+      db.getServices(),
+      db.getServiceCategories().catch(() => []),
+      db.getTechServices().catch(() => null),
+      supabase.from('tech_shift_patterns').select('tech_id').then(r => (r.error ? null : r.data ?? [])),
+      count(supabase.from('user_profiles').select('id', { count: 'exact', head: true })),
+      count(supabase.from('clients').select('id', { count: 'exact', head: true })),
+    ])
+    return { settings, techs, services, categories, techServices, patterns, logins, clients }
+  },
+
   async getShiftPatterns(techId) {
     const { data, error } = await supabase
       .from('tech_shift_patterns').select('*').eq('tech_id', techId).order('start_date')

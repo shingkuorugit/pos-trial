@@ -37,7 +37,7 @@ export const opsEn = {
   eod_review:     'Review',
 
   // Quick prices
-  qp_label:       'Quick prices',
+  qp_label:       'Quick price buttons',
   qp_hint:        'For custom-price services: one-tap amounts, e.g. 5, 10, 15, 20',
   qp_saveError:   'Quick prices were not saved — run migration 024_activity_log.sql in Supabase first.',
 
@@ -145,7 +145,7 @@ export const opsVi = {
   eod_flagged:    '{n} thao tác của nhân viên hôm nay cần xem lại',
   eod_review:     'Xem',
 
-  qp_label:       'Giá nhanh',
+  qp_label:       'Nút giá nhanh',
   qp_hint:        'Cho dịch vụ giá tùy chọn: bấm một lần, ví dụ 5, 10, 15, 20',
   qp_saveError:   'Chưa lưu giá nhanh — hãy chạy migration 024_activity_log.sql trong Supabase.',
 
