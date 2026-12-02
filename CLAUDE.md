@@ -414,6 +414,7 @@ nail-salon-app/
 - New salon DB = run `supabase/setup.sql` (generated from `supabase/migrations/` by `node supabase/build-setup.mjs`; never edit it by hand). `schema.sql` is outdated: don't use it.
 - Every migration must run cleanly on a brand-new DB **and** be safe to re-run (if not exists / to_regclass guards). After adding one, rebuild setup.sql.
 - Salon-only migrations are numbered 100+.
+- **Avoid editing `.github/workflows/` in core.** The Core update action pushes with the salon repo's built-in token, which GitHub forbids from changing workflow files: any core change there makes every salon's next Core update fail at "Open or update the pull request" (`refusing to allow a GitHub App to create or update workflow`). If it must change, each salon needs one hand merge (`git fetch core && git merge core/main` in the salon repo with the owner's own login, push `core-update`, open the PR); later updates then work again.
 - **Core version**: `client/src/version.js` `CORE_VERSION`, shown at the bottom of Admin → Settings (Salon & payments) with the build date + commit (`vite.config.js` injects `VITE_BUILD_SHA` / `VITE_BUILD_TIME`). **Bump it with every core change** (new feature → minor, fix → patch). Salon repos never edit it, so after a Core update the salon shows core's number; the Core update PR body states the version it brings.
 
 ## Key Constraints & Non-Goals
