@@ -27,9 +27,9 @@ body {
 .book-themed { background-color: var(--book-bg, var(--color-gray-50)); }
 .book-themed h1, .book-themed .book-heading { font-family: var(--book-heading-font, inherit); font-weight: var(--book-heading-weight, 700); }
 /* Bars that stick under the header (category chips) take the page background */
-.book-themed .book-sticky { background-color: var(--book-bg, var(--color-gray-50)); top: var(--book-header-h, 3.5rem); }
-.book-themed[data-glass] .book-sticky { background-color: color-mix(in srgb, var(--book-bg, #f9fafb) 75%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-.book-themed[data-glass] .book-header { background-color: rgb(255 255 255 / 0.72); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+/* Solid (never see-through), so scrolling content can't show behind their text */
+.book-themed .book-sticky { background-color: var(--book-bg, var(--color-gray-50)); top: var(--book-header-h, 3.5rem); scrollbar-width: thin; }
+.book-themed[data-glass] .book-header { background-color: var(--book-bg, #ffffff); }
 
 /* Corners: Tailwind's rounded-* read these variables */
 .book-themed[data-shape='pill'] { --radius-lg: 1rem; --radius-xl: 1.25rem; --radius-2xl: 1.5rem; }
