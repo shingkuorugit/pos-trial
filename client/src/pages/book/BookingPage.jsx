@@ -370,7 +370,7 @@ export default function BookingPage() {
               {guests.map((g, i) => (
                 <div key={i} className={`flex items-center shrink-0 rounded-full border text-sm font-medium ${i === activeGuest ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-200 text-gray-700'}`}>
                   <button type="button" onClick={() => { setActiveGuest(i); setPreview(null) }} className="pl-3 pr-2 py-1.5">
-                    {i === 0 ? 'Me' : `Guest ${i + 1}`}
+                    {i === 0 ? 'Myself' : `Guest ${i + 1}`}
                     {g.items.length > 0 && <span className="opacity-70"> · {guestServiceIds(g).length}</span>}
                   </button>
                   {i > 0 && <button type="button" onClick={() => removeGuest(i)} className="pr-2 opacity-70 hover:opacity-100" aria-label="Remove guest"><X size={14} /></button>}
@@ -385,7 +385,7 @@ export default function BookingPage() {
             </div>
           )}
           {guests.length > 1 && (
-            <p className="text-xs text-gray-500 mb-3">Choosing for <strong>{activeGuest === 0 ? 'you' : `guest ${activeGuest + 1}`}</strong>. You can choose to start together or take turns when you pick a time.</p>
+            <p className="text-xs text-gray-500 mb-3">Choosing for <strong>{activeGuest === 0 ? 'yourself' : `guest ${activeGuest + 1}`}</strong>. You can choose to start together or take turns when you pick a time.</p>
           )}
 
           {(() => {
@@ -414,7 +414,7 @@ export default function BookingPage() {
                   </div>
                 )}
 
-                <div className="book-sticky flex gap-2 overflow-x-auto pb-3 -mx-4 px-4 sticky top-14 bg-gray-50 z-10 pt-1">
+                <div className="book-sticky flex gap-2 overflow-x-auto pb-3 mb-3 -mx-4 px-4 sticky top-14 bg-gray-50 z-10 pt-1">
                   {categories.map(c => (
                     <button key={c} type="button" onClick={() => setCategory(c)}
                       className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium border ${c === currentCategory ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
@@ -475,7 +475,7 @@ export default function BookingPage() {
         <div className="flex flex-col gap-6">
           {guests.map((g, gi) => (
             <div key={gi}>
-              {guests.length > 1 && <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{gi === 0 ? 'You' : `Guest ${gi + 1}`}</p>}
+              {guests.length > 1 && <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{gi === 0 ? 'Yourself' : `Guest ${gi + 1}`}</p>}
               <div className="flex flex-col gap-4">
                 {g.items.map(it => {
                   const svc = serviceMap.get(it.mainId)
@@ -594,7 +594,7 @@ export default function BookingPage() {
         <form onSubmit={submit} className="flex flex-col gap-4">
           <BookingSummary summary={{
             ...planData,
-            guests: planData.guests.map(g => ({ ...g, name: g.index === 0 ? 'You' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
+            guests: planData.guests.map(g => ({ ...g, name: g.index === 0 ? 'Yourself' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
           }}>
             <p className="text-xs text-gray-400 mt-1">
               Pay at the salon.{priceVaries && ' TBD prices are set at the salon.'}
@@ -776,7 +776,7 @@ function ScheduleBreakdown({ plan, staggered }) {
         <div key={g.index} className="pt-3">
           {plan.guests.length > 1 && (
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">
-              {g.index === 0 ? 'You' : `Guest ${g.index + 1}`}
+              {g.index === 0 ? 'Yourself' : `Guest ${g.index + 1}`}
               {staggered && <span className="normal-case font-normal"> · starts {formatMinutes(g.services[0].start)}</span>}
             </p>
           )}
@@ -823,7 +823,7 @@ function ServicePreviewModal({ main, preview, serviceMap, onToggleAddon, onCance
   const n = preview.draftAddonIds.length
   return (
     <div className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center" onClick={onCancel}>
-      <div className="bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-2xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+      <div className="bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-2xl max-h-[85dvh] sm:max-h-[calc(100dvh-11rem)] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="sticky top-0 bg-white border-b border-gray-100 px-4 py-3 flex items-center justify-between">
           <p className="font-semibold text-gray-900 truncate pr-2">{main.name}</p>
           <button type="button" onClick={onCancel} className="text-gray-400 hover:text-gray-700 shrink-0" aria-label="Close"><X size={18} /></button>

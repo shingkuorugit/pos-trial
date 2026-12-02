@@ -702,7 +702,7 @@ const actions = {
     if (!date) throw new PublicError(400, 'Please pick a date.')
     const assignment = await planAt(admin, catalog, settings, guests, date, body.start, null, validMaxStay(body.maxStay, guests))
     const rows = itemRows(null, guests, assignment, date)
-    return { plan: summarize({ customer_name: 'You', status: 'booked', items: rows }, catalog.techMap, new Map(), settings.taxRate) }
+    return { plan: summarize({ customer_name: 'Yourself', status: 'booked', items: rows }, catalog.techMap, new Map(), settings.taxRate) }
   },
 
   async book(admin, body, req) {
