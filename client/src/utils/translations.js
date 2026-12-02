@@ -1,6 +1,7 @@
 import { calEn, calVi } from './calendarTranslations.js'
 import { opsEn, opsVi } from './opsTranslations.js'
 import { adminEn, adminVi } from './adminTranslations.js'
+import { brandEn, brandVi } from './brandTranslations.js'
 
 export const en = {
   // ── Nav ──────────────────────────────────────────────────────────────────
@@ -1602,3 +1603,5 @@ Object.assign(en, opsEn)
 Object.assign(vi, opsVi)
 Object.assign(en, adminEn)
 Object.assign(vi, adminVi)
+Object.assign(en, brandEn)
+Object.assign(vi, brandVi)
