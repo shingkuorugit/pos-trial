@@ -1,6 +1,8 @@
 // Admin → Branding (pages/admin/Branding.jsx)
 export const brandEn = {
   nav_setBranding: 'Branding',
+  set_version: 'Core version {v}',
+  set_versionBuilt: 'updated {date}',
   br_title: 'Branding',
   br_intro: 'Match your booking site (and staff app) to your salon\'s look: colour, font, logo and welcome text.',
   br_scanTitle: 'Copy the look of your website',
@@ -59,6 +61,8 @@ export const brandEn = {
 
 export const brandVi = {
   nav_setBranding: 'Thương hiệu',
+  set_version: 'Phiên bản core {v}',
+  set_versionBuilt: 'cập nhật {date}',
   br_title: 'Thương hiệu',
   br_intro: 'Làm trang đặt lịch (và ứng dụng nhân viên) giống phong cách tiệm: màu, phông chữ, logo và lời chào.',
   br_scanTitle: 'Lấy phong cách từ trang web của tiệm',

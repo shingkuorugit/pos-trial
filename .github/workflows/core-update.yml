@@ -97,7 +97,12 @@ jobs:
           git push -f origin core-update
           new_migrations=$(git diff --name-only --diff-filter=A origin/main..core-update -- supabase/migrations || true)
           {
+            core_version=$(grep -oE "CORE_VERSION = '[^']+'" client/src/version.js 2>/dev/null | cut -d"'" -f2 || true)
             echo "Latest changes from core (\`${{ vars.CORE_REPO }}\`). Nothing goes live until this is merged."
+            if [ -n "$core_version" ]; then
+              echo
+              echo "**Core version after merging: ${core_version}** (shown at the bottom of Admin → Settings)"
+            fi
             echo
             if [ "${{ steps.build.outcome }}" = "success" ]; then
               echo "✅ Build check passed."

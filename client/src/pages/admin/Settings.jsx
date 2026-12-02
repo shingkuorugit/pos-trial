@@ -15,6 +15,7 @@ import SaveBar, { useSaveStatus } from '../../components/SaveBar.jsx'
 import { toast } from '../../components/Toast.jsx'
 import { useDragSort, moveItem, DragHandle, OrderArrows } from '../../components/DragSort.jsx'
 import SetupChecklist from '../../components/SetupChecklist.jsx'
+import { CORE_VERSION, BUILD_SHA, BUILD_TIME } from '../../version.js'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -718,6 +719,15 @@ export default function AdminSettings({ section = 'salon' }) {
       )}
 
       {resetOpen && <ResetCreditsModal onClose={() => setResetOpen(false)} />}
+
+      {/* Which core this portal runs (src/version.js) — compare across salons after a Core update */}
+      {section === 'salon' && (
+        <p className="mt-10 text-center text-xs text-gray-400">
+          {fill(t.set_version, { v: CORE_VERSION })}
+          {BUILD_TIME && <> · {fill(t.set_versionBuilt, { date: new Date(BUILD_TIME).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) })}</>}
+          {BUILD_SHA && <> · <span className="font-mono">{BUILD_SHA}</span></>}
+        </p>
+      )}
 
       <SaveBar dirty={dirty} {...saveState} onSave={() => saveAll()} onDiscard={discardAll} />
     </div>
