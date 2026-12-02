@@ -6,6 +6,7 @@ import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/sche
 import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession, loadFavouriteTechs } from './bookingApi.js'
 import { CreateAccountForm } from './AccountForms.jsx'
 import BookShell from './BookShell.jsx'
+import { AccentText } from './BookTheme.jsx'
 import DateTimePicker from './DateTimePicker.jsx'
 
 const STEPS = ['services', 'techs', 'time', 'details', 'done']
@@ -359,7 +360,7 @@ export default function BookingPage() {
           {/* Salon's own welcome (Admin → Branding) */}
           {(config.brand?.headline || config.brand?.welcome) && (
             <div className="mb-5">
-              {config.brand.headline && <h1 className="text-2xl font-bold text-pink-700 break-words">{config.brand.headline}</h1>}
+              {config.brand.headline && <h1 className="text-3xl font-bold text-gray-900 leading-tight break-words"><AccentText text={config.brand.headline} /></h1>}
               {config.brand.welcome && <p className="text-sm text-gray-600 mt-1 whitespace-pre-line break-words">{config.brand.welcome}</p>}
             </div>
           )}
@@ -413,7 +414,7 @@ export default function BookingPage() {
                   </div>
                 )}
 
-                <div className="flex gap-2 overflow-x-auto pb-3 -mx-4 px-4 sticky top-14 bg-gray-50 z-10 pt-1">
+                <div className="book-sticky flex gap-2 overflow-x-auto pb-3 -mx-4 px-4 sticky top-14 bg-gray-50 z-10 pt-1">
                   {categories.map(c => (
                     <button key={c} type="button" onClick={() => setCategory(c)}
                       className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium border ${c === currentCategory ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>

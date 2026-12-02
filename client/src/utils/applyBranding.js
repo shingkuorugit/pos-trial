@@ -27,12 +27,20 @@ export function applyBranding(brand, surface) {
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v)
   appliedKeys = Object.keys(vars)
   if (brand?.font) loadFont(brand.font)
+  if (brand?.headingFont) loadFont(brand.headingFont) // booking pages only pass this
   if (surface && CACHE[surface]) {
     try {
-      if (brand && (brand.color || brand.font)) localStorage.setItem(CACHE[surface], JSON.stringify({ color: brand.color, font: brand.font }))
+      // Booking pages keep the whole (public) brand, so the page style is right before config loads
+      const keep = surface === 'book' ? brand : { color: brand?.color, font: brand?.font }
+      if (brand) localStorage.setItem(CACHE[surface], JSON.stringify(keep))
       else localStorage.removeItem(CACHE[surface])
     } catch { /* private mode: just no cache */ }
   }
+}
+
+/** The last brand this device saw for a surface, or null. */
+export function cachedBrand(surface) {
+  try { return JSON.parse(localStorage.getItem(CACHE[surface]) || 'null') } catch { return null }
 }
 
 /** Repaint with the last brand this device saw for a surface (before any data loads). */

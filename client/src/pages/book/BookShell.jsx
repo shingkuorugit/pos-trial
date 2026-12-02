@@ -1,44 +1,55 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, UserRound } from 'lucide-react'
 import { getSession } from './bookingApi.js'
-import { applyBranding } from '../../utils/applyBranding.js'
+import { applyBranding, cachedBrand } from '../../utils/applyBranding.js'
+import { bookThemeProps } from '../../utils/branding.mjs'
+import { BookGlow, BookTopBar } from './BookTheme.jsx'
 
 /**
  * Page frame for the public booking pages (no staff navigation).
  * `brand` (from the booking API's config, utils/branding.mjs) = the salon's
- * colours, font, logo and footer text; undefined while still loading.
+ * colours, font, logo, footer text and booking page style; undefined while
+ * still loading (the last one this device saw is used meanwhile).
  */
-export default function BookShell({ salonName, title, onBack, children, footer, brand }) {
+export default function BookShell({ salonName, title, onBack, children, footer, brand: liveBrand }) {
+  const [saved] = useState(() => cachedBrand('book'))
+  const brand = liveBrand ?? saved
+
   // Browser tab: "Book online · Glamour Nails"
   useEffect(() => {
     document.title = salonName ? `${title} · ${salonName}` : title
   }, [title, salonName])
 
-  // Salon colours + font for the booking pages (remembered on this device for next time)
-  const brandKey = brand ? `${brand.color}|${brand.font}` : null
+  // Salon colours + fonts for the booking pages (remembered on this device for next time)
+  const brandJson = liveBrand ? JSON.stringify(liveBrand) : null
   useEffect(() => {
-    if (brandKey === null) return
-    const [color, font] = brandKey.split('|')
-    applyBranding({ color, font }, 'book')
+    if (brandJson === null) return
+    applyBranding(JSON.parse(brandJson), 'book')
     return () => applyBranding(null) // leaving the booking pages: back to the default look
-  }, [brandKey])
+  }, [brandJson])
+
+  const theme = bookThemeProps(brand)
+  const bigLogo = brand?.logoBig && brand?.logoUrl
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-20">
-        <div className="max-w-xl mx-auto px-4 h-14 flex items-center gap-2">
+    <div {...theme} style={{ ...theme.style, '--book-header-h': bigLogo ? '4rem' : '3.5rem' }} className={`${theme.className} relative min-h-screen flex flex-col`}>
+      <BookGlow colors={brand?.glow} fixed />
+      <BookTopBar text={brand?.topbar} />
+      <header className="book-header bg-white border-b border-gray-200 sticky top-0 z-20">
+        <div className={`max-w-xl mx-auto px-4 flex items-center gap-2 ${bigLogo ? 'h-16' : 'h-14'}`}>
           {onBack ? (
             <button type="button" onClick={onBack} className="p-1.5 -ml-1.5 rounded-full hover:bg-gray-100" aria-label="Back">
               <ChevronLeft size={22} />
             </button>
           ) : <span className="w-2" />}
           {brand?.logoUrl && (
-            <img src={brand.logoUrl} alt="" className="h-9 max-w-[96px] object-contain shrink-0" />
+            <img src={brand.logoUrl} alt={bigLogo ? salonName || '' : ''} className={`object-contain shrink-0 ${bigLogo ? 'h-11 max-w-[170px]' : 'h-9 max-w-[96px]'}`} />
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold text-pink-600 uppercase tracking-wide truncate">{salonName || ' '}</p>
-            <p className="text-base font-bold text-gray-900 truncate -mt-0.5">{title}</p>
+            {/* A big logo already shows the salon's name */}
+            {!bigLogo && <p className="text-[11px] font-semibold text-pink-600 uppercase tracking-wide truncate">{salonName || ' '}</p>}
+            <p className={`book-heading font-bold text-gray-900 truncate ${bigLogo ? 'text-sm' : 'text-base -mt-0.5'}`}>{title}</p>
           </div>
           <nav className="flex items-center gap-3 shrink-0">
             <Link to="/book/manage" className="text-xs font-medium text-gray-500 hover:text-pink-600 whitespace-nowrap">Manage booking</Link>
@@ -48,14 +59,14 @@ export default function BookShell({ salonName, title, onBack, children, footer, 
           </nav>
         </div>
       </header>
-      <main className="flex-1 w-full max-w-xl mx-auto px-4 py-5 pb-32">
+      <main className="relative z-10 flex-1 w-full max-w-xl mx-auto px-4 py-5 pb-32">
         {children}
         {brand?.footer && (
           <p className="mt-10 text-center text-xs text-gray-500 whitespace-pre-line break-words">{brand.footer}</p>
         )}
       </main>
       {footer && (
-        <div className="fixed bottom-0 inset-x-0 z-20 bg-white border-t border-gray-200">
+        <div className="book-header fixed bottom-0 inset-x-0 z-20 bg-white border-t border-gray-200">
           <div className="max-w-xl mx-auto px-4 py-3">{footer}</div>
         </div>
       )}
