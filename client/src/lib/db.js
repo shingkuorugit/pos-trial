@@ -900,6 +900,23 @@ export const db = {
     return data
   },
 
+  /**
+   * Admin → Branding "Get my website's look" (api/site-look, owner only).
+   * action 'scan' {url} → { colors, fonts, logos, siteName, description }
+   * action 'image' {url} → { type, data (base64) } — a logo from the site, to re-upload
+   */
+  async siteLook(action, url) {
+    const { data: { session } } = await supabase.auth.getSession()
+    const res = await fetch('/api/site-look', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+      body: JSON.stringify({ action, url }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || 'Couldn\'t read that website.')
+    return data
+  },
+
   /** Fill in a TBD price on one booked service and keep the appointment total in step. */
   async setAppointmentItemPrice(apptId, itemId, price) {
     const { error } = await supabase.from('appointment_items').update({ price }).eq('id', itemId)

@@ -2,7 +2,8 @@
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, sans-serif;
+  /* --brand-font: the salon's font (Admin → Branding, utils/applyBranding.js) */
+  font-family: var(--brand-font, system-ui, -apple-system, sans-serif);
   background-color: #f9fafb;
 }
 

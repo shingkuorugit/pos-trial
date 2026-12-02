@@ -19,6 +19,7 @@ import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
 import { parseCategoryOrder, sortServices, isAddonCategory } from '../../client/src/utils/serviceOrder.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 import { parseEmailPrefs } from '../../client/src/utils/emailPrefs.mjs'
+import { brandFromSettings } from '../../client/src/utils/branding.mjs'
 import { sendStaffNotification, sendClientEmail } from './email.mjs'
 import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import {
@@ -142,6 +143,8 @@ async function loadSettings(admin) {
     logoUrl: String(s.salon_logo_url ?? '').trim(),
     websiteUrl: String(s.salon_website_url ?? '').trim(),
     websiteLabel: String(s.salon_website_label ?? '').trim().slice(0, 80),
+    // Colours, font and booking-page text (Admin → Branding, utils/branding.mjs)
+    brand: brandFromSettings(s),
   }
 }
 
@@ -636,16 +639,24 @@ async function planAt(admin, catalog, settings, guests, date, start, excludeAppt
   return assignment
 }
 
+/** Branding fields the public booking pages may see (not the staff-app switch). */
+function publicBrand(b) {
+  return { color: b.color, font: b.font, headline: b.headline, welcome: b.welcome, footer: b.footer, logoUrl: b.logoUrl }
+}
+
 // ── Actions ─────────────────────────────────────────────────────────────────
 const actions = {
   async config(admin) {
     const settings = await loadSettings(admin)
-    if (!settings.enabled) return { enabled: false, salonName: settings.salonName }
+    // `brand` is sent even when booking is off, so the "unavailable" page is styled too.
+    const brand = publicBrand(settings.brand)
+    if (!settings.enabled) return { enabled: false, salonName: settings.salonName, brand }
     const catalog = await loadCatalog(admin)
     const w = bookingWindow(settings)
     return {
       enabled: true,
       salonName: settings.salonName,
+      brand,
       maxGroup: settings.maxGroup,
       cutoffHours: settings.cutoffHours,
       taxRate: settings.taxRate,

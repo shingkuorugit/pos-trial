@@ -6,7 +6,7 @@ import { db } from '../lib/db.js'
 import {
   ClipboardList, Plus, BarChart2, Users, LogOut, DollarSign, BookOpen, Menu, X, Gift, Home, Lock,
   CalendarDays, CalendarClock, Clock3, Store, Scissors, UserCog, Globe, Mail, ShieldCheck, History,
-  ChevronsLeft, ChevronsRight,
+  ChevronsLeft, ChevronsRight, Palette,
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { isFrontDesk } from '../utils/roles.js'
@@ -14,6 +14,8 @@ import { useLoyaltyOn, LOYALTY_EVENT } from '../hooks/useLoyalty.js'
 import { ReviewMark } from './SetupReview.jsx'
 import { useSetupReview } from '../hooks/useSetupReview.js'
 import { Toaster } from './Toast.jsx'
+import { brandFromSettings } from '../utils/branding.mjs'
+import { applyBranding, BRAND_EVENT } from '../utils/applyBranding.js'
 
 const INACTIVITY_MS = 60 * 60 * 1000 // 1 hour
 
@@ -33,10 +35,17 @@ export default function Layout({ children }) {
   const [salonName, setSalonName] = useState('')
   useEffect(() => {
     let alive = true
-    const refresh = () => db.getSettings().then(s => { if (alive) setSalonName(String(s.salon_name ?? '').trim()) }).catch(() => {})
+    const refresh = () => db.getSettings().then(s => {
+      if (!alive) return
+      setSalonName(String(s.salon_name ?? '').trim())
+      // Salon colours + font (Admin → Branding), unless the owner kept them to the booking site
+      const brand = brandFromSettings(s)
+      applyBranding(brand.staff ? brand : null, 'staff')
+    }).catch(() => {})
     refresh()
     window.addEventListener(LOYALTY_EVENT, refresh)
-    return () => { alive = false; window.removeEventListener(LOYALTY_EVENT, refresh) }
+    window.addEventListener(BRAND_EVENT, refresh)
+    return () => { alive = false; window.removeEventListener(LOYALTY_EVENT, refresh); window.removeEventListener(BRAND_EVENT, refresh) }
   }, [])
   useEffect(() => { document.title = salonName || 'Nail POS' }, [salonName])
 
@@ -169,6 +178,7 @@ export default function Layout({ children }) {
       { to: '/admin/techs', label: t.nav_setTechs, icon: UserCog, warn: !!setupReview.techs?.length },
       { to: '/admin/appointments', label: t.nav_setBooking, icon: Globe, warn: !!setupReview.booking?.length },
       { to: '/admin/emails', label: t.nav_setEmails, icon: Mail },
+      { to: '/admin/branding', label: t.nav_setBranding, icon: Palette },
       { to: '/admin/loyalty', label: t.nav_setLoyalty, icon: Gift },
       { to: '/admin/logins', label: t.nav_setLogins, icon: ShieldCheck },
       { to: '/activity', label: t.nav_setActivity, icon: History },

@@ -315,7 +315,7 @@ export default function BookingPage() {
   }
   if (!config.enabled || services.length === 0) {
     return (
-      <BookShell salonName={config.salonName} title="Book online">
+      <BookShell salonName={config.salonName} brand={config.brand} title="Book online">
         <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center">
           <CalendarCheck className="mx-auto text-pink-500 mb-3" size={36} />
           <p className="font-semibold text-gray-900">Online booking isn't available right now</p>
@@ -350,12 +350,20 @@ export default function BookingPage() {
   }
 
   return (
-    <BookShell salonName={config.salonName} title={TITLES[step]} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
+    <BookShell salonName={config.salonName} brand={config.brand} title={TITLES[step]} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
       {step !== 'done' && <Progress step={step} steps={activeSteps} />}
 
       {/* ── 1. Services ── */}
       {step === 'services' && (
         <div>
+          {/* Salon's own welcome (Admin → Branding) */}
+          {(config.brand?.headline || config.brand?.welcome) && (
+            <div className="mb-5">
+              {config.brand.headline && <h1 className="text-2xl font-bold text-pink-700 break-words">{config.brand.headline}</h1>}
+              {config.brand.welcome && <p className="text-sm text-gray-600 mt-1 whitespace-pre-line break-words">{config.brand.welcome}</p>}
+            </div>
+          )}
+
           {config.maxGroup > 1 && (
             <div className="flex gap-2 overflow-x-auto pb-3 -mx-4 px-4">
               {guests.map((g, i) => (

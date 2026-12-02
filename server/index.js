@@ -6,6 +6,7 @@ import payrollRouter from './routes/payroll.js'
 import { supabase } from './services/supabaseAdmin.js'
 import { createBookingHandler } from '../api/_lib/booking.mjs'
 import { createNotifyHandler } from '../api/_lib/staffNotify.mjs'
+import { createSiteLookHandler } from '../api/_lib/siteLook.mjs'
 
 const app = express()
 app.use(cors())
@@ -16,6 +17,7 @@ app.use('/api/payroll', payrollRouter)
 // Public booking API (same handler Vercel runs from api/booking.mjs)
 app.all('/api/booking', createBookingHandler(() => supabase))
 app.all('/api/notify', createNotifyHandler(() => supabase))
+app.all('/api/site-look', createSiteLookHandler(() => supabase))
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }))
 

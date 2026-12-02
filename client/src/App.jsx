@@ -28,6 +28,7 @@ import BookingPage from './pages/book/BookingPage'
 import ManageBooking from './pages/book/ManageBooking'
 import MyAppointments from './pages/book/MyAppointments'
 import Today from './pages/Today.jsx'
+import Branding from './pages/admin/Branding.jsx'
 import { useAuth } from './context/AuthContext'
 import { isFrontDesk } from './utils/roles.js'
 
@@ -123,6 +124,10 @@ function AppRoutes() {
                 <Route
                   path="/admin/emails"
                   element={<ProtectedRoute requiredRole="owner"><AdminGuard><AdminSettings section="emails" /></AdminGuard></ProtectedRoute>}
+                />
+                <Route
+                  path="/admin/branding"
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><Branding /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/loyalty"

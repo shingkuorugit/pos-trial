@@ -219,7 +219,7 @@ export default function MyAppointments() {
   }
 
   return (
-    <BookShell salonName={salon?.salonName} title="My Appointments">
+    <BookShell salonName={salon?.salonName} brand={salon?.brand} title="My Appointments">
       {loading && (
         <div className="py-16 flex justify-center text-gray-400"><Loader2 className="animate-spin" /></div>
       )}
