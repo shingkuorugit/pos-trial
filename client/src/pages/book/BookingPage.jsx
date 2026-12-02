@@ -7,6 +7,7 @@ import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession, l
 import { CreateAccountForm } from './AccountForms.jsx'
 import BookShell from './BookShell.jsx'
 import { AccentText } from './BookTheme.jsx'
+import { pushBookingComplete } from './gtm.js'
 import DateTimePicker from './DateTimePicker.jsx'
 
 const STEPS = ['services', 'techs', 'time', 'details', 'done']
@@ -270,6 +271,8 @@ export default function BookingPage() {
       saveContact(customer)
       setRemembered(true)
       setResult(res.summary)
+      // Conversion tracking: only now that the server has saved the booking
+      pushBookingComplete(res.summary, config.tracking?.currency)
       setAccountOffer(res.hasAccount || getSession() ? null : { token: res.token, code: res.summary.code, email: res.email })
       setStep('done')
     } catch (err) {
@@ -316,7 +319,7 @@ export default function BookingPage() {
   }
   if (!config.enabled || services.length === 0) {
     return (
-      <BookShell salonName={config.salonName} brand={config.brand} title="Book online">
+      <BookShell salonName={config.salonName} brand={config.brand} gtmId={config.tracking?.gtmId} title="Book online">
         <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center">
           <CalendarCheck className="mx-auto text-pink-500 mb-3" size={36} />
           <p className="font-semibold text-gray-900">Online booking isn't available right now</p>
@@ -351,7 +354,7 @@ export default function BookingPage() {
   }
 
   return (
-    <BookShell salonName={config.salonName} brand={config.brand} title={TITLES[step]} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
+    <BookShell salonName={config.salonName} brand={config.brand} gtmId={config.tracking?.gtmId} title={TITLES[step]} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
       {step !== 'done' && <Progress step={step} steps={activeSteps} />}
 
       {/* ── 1. Services ── */}

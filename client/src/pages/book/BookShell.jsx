@@ -5,6 +5,7 @@ import { getSession } from './bookingApi.js'
 import { applyBranding, cachedBrand } from '../../utils/applyBranding.js'
 import { bookThemeProps } from '../../utils/branding.mjs'
 import { BookGlow, BookTopBar } from './BookTheme.jsx'
+import { loadGtm } from './gtm.js'
 
 /**
  * Page frame for the public booking pages (no staff navigation).
@@ -12,7 +13,7 @@ import { BookGlow, BookTopBar } from './BookTheme.jsx'
  * colours, font, logo, footer text and booking page style; undefined while
  * still loading (the last one this device saw is used meanwhile).
  */
-export default function BookShell({ salonName, title, onBack, children, footer, brand: liveBrand }) {
+export default function BookShell({ salonName, title, onBack, children, footer, brand: liveBrand, gtmId }) {
   const [saved] = useState(() => cachedBrand('book'))
   const brand = liveBrand ?? saved
 
@@ -20,6 +21,9 @@ export default function BookShell({ salonName, title, onBack, children, footer, 
   useEffect(() => {
     document.title = salonName ? `${title} · ${salonName}` : title
   }, [title, salonName])
+
+  // Google Tag Manager, if the salon set one up (booking pages only)
+  useEffect(() => { if (gtmId) loadGtm(gtmId) }, [gtmId])
 
   // Salon colours + fonts for the booking pages (remembered on this device for next time)
   const brandJson = liveBrand ? JSON.stringify(liveBrand) : null

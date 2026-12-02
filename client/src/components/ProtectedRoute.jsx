@@ -1,4 +1,4 @@
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
 import { atLeast } from '../utils/roles.js'
@@ -6,6 +6,7 @@ import { isBookingHost } from '../utils/bookingHost.js'
 
 export default function ProtectedRoute({ children, requiredRole }) {
   const { user, role, loading } = useAuth()
+  const location = useLocation()
 
   if (loading) {
     return (
@@ -17,7 +18,8 @@ export default function ProtectedRoute({ children, requiredRole }) {
 
   // On a customer booking address (book.…), the public sees the booking page;
   // the staff login is only reached by typing /login.
-  if (!user) return <Navigate to={isBookingHost() ? '/book' : '/login'} replace />
+  // Keeps ?utm_source=… etc. so ad/Google tracking still knows where the visitor came from
+  if (!user) return <Navigate to={isBookingHost() ? `/book${location.search}` : '/login'} replace />
 
   if (requiredRole && !atLeast(role, requiredRole)) {
     return <Navigate to="/slips" replace />

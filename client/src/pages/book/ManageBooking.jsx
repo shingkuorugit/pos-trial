@@ -59,7 +59,7 @@ export default function ManageBooking() {
   }
 
   return (
-    <BookShell salonName={salon?.salonName} brand={salon?.brand} title="Manage booking">
+    <BookShell salonName={salon?.salonName} brand={salon?.brand} gtmId={salon?.tracking?.gtmId} title="Manage booking">
       {!data && (
         <form onSubmit={search} className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col gap-3">
           <div className="grid grid-cols-2 gap-1 bg-gray-100 rounded-xl p-1" role="tablist">

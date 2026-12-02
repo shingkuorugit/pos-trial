@@ -31,6 +31,10 @@ export default function Layout({ children }) {
   const loyaltyOn = useLoyaltyOn()
   const setupReview = useSetupReview() // ⚠ after an appointment import (owner only)
 
+  // Google Tag Manager only belongs on the public booking pages. If it was loaded
+  // earlier in this tab (staff opened /book, then came back), reload to drop it.
+  useEffect(() => { if (window.__bookGtm) window.location.reload() }, [])
+
   // Salon name (Admin → Settings) in the header and browser tab; refreshes when settings are saved
   const [salonName, setSalonName] = useState('')
   useEffect(() => {

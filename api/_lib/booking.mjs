@@ -20,6 +20,7 @@ import { parseCategoryOrder, sortServices, isAddonCategory } from '../../client/
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 import { parseEmailPrefs } from '../../client/src/utils/emailPrefs.mjs'
 import { brandFromSettings } from '../../client/src/utils/branding.mjs'
+import { normalizeGtmId } from '../../client/src/utils/tracking.mjs'
 import { sendStaffNotification, sendClientEmail } from './email.mjs'
 import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import {
@@ -145,6 +146,9 @@ async function loadSettings(admin) {
     websiteLabel: String(s.salon_website_label ?? '').trim().slice(0, 80),
     // Colours, font and booking-page text (Admin → Branding, utils/branding.mjs)
     brand: brandFromSettings(s),
+    // Booking conversion tracking (Settings → Online booking → Tracking); '' = off
+    gtmId: normalizeGtmId(s.gtm_id),
+    currency: /^[A-Z]{3}$/.test(String(s.currency ?? '')) ? String(s.currency) : 'CAD',
   }
 }
 
@@ -655,13 +659,15 @@ const actions = {
     const settings = await loadSettings(admin)
     // `brand` is sent even when booking is off, so the "unavailable" page is styled too.
     const brand = publicBrand(settings.brand)
-    if (!settings.enabled) return { enabled: false, salonName: settings.salonName, brand }
+    const tracking = { gtmId: settings.gtmId, currency: settings.currency }
+    if (!settings.enabled) return { enabled: false, salonName: settings.salonName, brand, tracking }
     const catalog = await loadCatalog(admin)
     const w = bookingWindow(settings)
     return {
       enabled: true,
       salonName: settings.salonName,
       brand,
+      tracking,
       maxGroup: settings.maxGroup,
       cutoffHours: settings.cutoffHours,
       taxRate: settings.taxRate,

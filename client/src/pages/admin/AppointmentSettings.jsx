@@ -7,9 +7,10 @@ import { useLanguage } from '../../context/LanguageContext'
 import { fill } from '../../utils/adminTranslations.js'
 import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 import SaveBar, { useSaveStatus } from '../../components/SaveBar.jsx'
+import { normalizeGtmId } from '../../utils/tracking.mjs'
 import {
   CalendarClock, Check, Clock, Users, Mail, CalendarX, Plus, Trash2,
-  ToggleLeft, ToggleRight, Link2, Copy, ExternalLink,
+  ToggleLeft, ToggleRight, Link2, Copy, ExternalLink, BarChart3,
 } from 'lucide-react'
 
 const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -93,6 +94,10 @@ export default function AppointmentSettings() {
   const [loadError, setLoadError] = useState('')
 
 
+  // Google Tag Manager container ID (booking conversion tracking) — saved with the Save bar
+  const [gtm, setGtm] = useState('')
+  const [savedGtm, setSavedGtm] = useState('')
+
   const [closures, setClosures] = useState([])
   const [newClosure, setNewClosure] = useState({ startDate: '', endDate: '', reason: '' })
   const [closureError, setClosureError] = useState('')
@@ -109,21 +114,29 @@ export default function AppointmentSettings() {
       }
       setRules(r)
       setSavedRules(r)
+      const g = normalizeGtmId(settings.gtm_id)
+      setGtm(g); setSavedGtm(g)
       setClosures(closed)
       setLoading(false)
     }).catch(err => { setLoadError(err.message); setLoading(false) })
   }, [])
 
   function setRule(key, value) { setRules(r => ({ ...r, [key]: value })) }
-  const rulesDirty = Object.keys(rules).some(k => rules[k] !== savedRules[k])
+  const gtmClean = gtm.trim().toUpperCase()
+  const gtmValid = !gtmClean || !!normalizeGtmId(gtmClean)
+  const gtmDirty = gtmClean !== savedGtm
+  const rulesDirty = Object.keys(rules).some(k => rules[k] !== savedRules[k]) || gtmDirty
 
   function saveRules(e) {
     e?.preventDefault()
     if (!rulesDirty) return
     const snapshot = rules
+    const gtmSnapshot = gtmClean
     return runSave(async () => {
-      try { await db.updateSettings(snapshot) } catch (err) { throw new Error(err.message || t.ad_saveFailed, { cause: err }) }
+      if (!gtmValid) throw new Error(t.tr_invalid)
+      try { await db.updateSettings({ ...snapshot, gtm_id: gtmSnapshot }) } catch (err) { throw new Error(err.message || t.ad_saveFailed, { cause: err }) }
       setSavedRules(snapshot)
+      setGtm(gtmSnapshot); setSavedGtm(gtmSnapshot)
     })
   }
 
@@ -266,6 +279,62 @@ export default function AppointmentSettings() {
             </Link>
           </Section>
 
+          {/* ── Conversion tracking (Google Tag Manager) ── */}
+          <Section icon={BarChart3} title={t.tr_title} desc={t.tr_desc}>
+            <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="gtm-id">{t.tr_label}</label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input id="gtm-id" value={gtm} onChange={e => setGtm(e.target.value)} placeholder="GTM-XXXXXXX" spellCheck={false} autoCapitalize="characters"
+                className={`${INPUT} w-48 font-mono uppercase ${gtmValid ? '' : 'border-red-400'}`} />
+              {savedGtm
+                ? <span className="text-xs font-medium text-green-700 bg-green-50 px-2 py-1 rounded-full">{t.tr_on}</span>
+                : <span className="text-xs font-medium text-gray-500 bg-gray-100 px-2 py-1 rounded-full">{t.tr_off}</span>}
+            </div>
+            {!gtmValid && <p className="text-xs text-red-600 mt-1">{t.tr_invalid}</p>}
+
+            <details className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700">
+              <summary className="cursor-pointer font-medium text-gray-800">{t.tr_howTitle}</summary>
+              <div className="mt-3 flex flex-col gap-3 text-[13px] leading-relaxed">
+                <div>
+                  <p className="font-semibold text-gray-800">{t.tr_whatTitle}</p>
+                  <ul className="list-disc pl-5 mt-1 space-y-0.5">
+                    <li>{t.tr_what1}</li>
+                    <li>{t.tr_what2}</li>
+                    <li>{t.tr_what3}</li>
+                  </ul>
+                </div>
+                <div>
+                  <p className="font-semibold text-gray-800">{t.tr_eventTitle}</p>
+                  <pre className="mt-1 bg-white border border-gray-200 rounded-lg p-3 text-xs overflow-x-auto">{`{
+  event: 'booking_complete',
+  booking_id: 'K7PQ2MXR',   // booking ID (8 characters)
+  service: 'Gel Manicure, Spa Pedicure',
+  value: 100,               // services before tax; "TBD" prices count as 0
+  currency: 'CAD'
+}`}</pre>
+                  <p className="mt-1">{t.tr_eventNote}</p>
+                </div>
+                <div>
+                  <p className="font-semibold text-gray-800">{t.tr_setupTitle}</p>
+                  <ol className="list-decimal pl-5 mt-1 space-y-0.5">
+                    <li>{t.tr_setup1}</li>
+                    <li>{t.tr_setup2}</li>
+                    <li>{t.tr_setup3}</li>
+                    <li>{t.tr_setup4}</li>
+                  </ol>
+                </div>
+                <div>
+                  <p className="font-semibold text-gray-800">{t.tr_testTitle}</p>
+                  <ol className="list-decimal pl-5 mt-1 space-y-0.5">
+                    <li>{t.tr_test1}</li>
+                    <li>{t.tr_test2}</li>
+                    <li>{t.tr_test3}</li>
+                  </ol>
+                </div>
+                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">{t.tr_trust}</p>
+              </div>
+            </details>
+          </Section>
+
           {/* Enter key saves; the floating Save bar is the button. */}
           <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
         </form>
@@ -327,7 +396,7 @@ export default function AppointmentSettings() {
 
       {loadError && <p className="text-sm text-red-600 text-center mt-3">{loadError}</p>}
 
-      <SaveBar dirty={rulesDirty} {...saveState} onSave={() => saveRules()} onDiscard={() => setRules(savedRules)} />
+      <SaveBar dirty={rulesDirty} {...saveState} onSave={() => saveRules()} onDiscard={() => { setRules(savedRules); setGtm(savedGtm) }} />
     </div>
   )
 }
