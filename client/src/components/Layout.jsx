@@ -40,7 +40,7 @@ export default function Layout({ children }) {
       setSalonName(String(s.salon_name ?? '').trim())
       // Salon colours + font (Admin → Branding), unless the owner kept them to the booking site
       const brand = brandFromSettings(s)
-      applyBranding(brand.staff ? brand : null, 'staff')
+      applyBranding(brand.staff ? { color: brand.color, font: brand.font } : null, 'staff')
     }).catch(() => {})
     refresh()
     window.addEventListener(LOYALTY_EVENT, refresh)

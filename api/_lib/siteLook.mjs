@@ -18,7 +18,7 @@ import https from 'node:https'
 import dns from 'node:dns'
 import net from 'node:net'
 import zlib from 'node:zlib'
-import { matchFont, normalizeHex, rgbToHex, satLight } from '../../client/src/utils/branding.mjs'
+import { matchFont, normalizeHex, rgbToHex, satLight, fontById } from '../../client/src/utils/branding.mjs'
 
 const PAGE_MAX = 1_500_000
 const CSS_MAX = 600_000
@@ -203,6 +203,20 @@ const GENERIC_FONTS = /^(inherit|initial|unset|revert|serif|sans-serif|monospace
 const ICON_FONTS = /awesome|icon|dashicons|eicons|glyph|material|fa-|fontello|ionicons|slick|swiper|etmodules|elementskit|wp-|woocommerce|star|social/i
 
 /**
+ * A font-family name as a person would write it, or '' for generic/icon fonts.
+ * Handles build-tool names like "__Instrument_Serif_3a1f2c" (Next.js fonts).
+ */
+export function cleanFontName(raw) {
+  let n = String(raw ?? '').trim().replace(/^["']|["']$/g, '')
+  if (/^_/.test(n) || /_[0-9a-f]{5,}$/i.test(n)) {
+    n = n.replace(/^_+/, '').replace(/_[0-9a-f]{5,}$/i, '').replace(/_/g, ' ')
+  }
+  n = n.replace(/\s+fallback$/i, '').trim()
+  if (!n || /\d|var\(|\/|^-/.test(n) || GENERIC_FONTS.test(n) || ICON_FONTS.test(n) || n.length >= 40) return ''
+  return n
+}
+
+/**
  * Colour + font tallies from CSS text. Background-ish colours and
  * "primary/brand/accent" custom properties weigh more than plain text colours.
  */
@@ -215,10 +229,8 @@ export function tallyCss(css, colors, fonts) {
     const value = m[2].trim()
     if (prop === 'font-family' || prop === 'font') {
       const famPart = prop === 'font' ? value.replace(/^.*?\d[\w.%/]*\s+/, '') : value
-      const first = famPart.split(',')[0]?.trim().replace(/^["']|["']$/g, '')
-      if (first && !/\d|var\(|\/|^-/.test(first) && !GENERIC_FONTS.test(first) && !ICON_FONTS.test(first) && first.length < 40) {
-        fonts.set(first, (fonts.get(first) ?? 0) + 1)
-      }
+      const first = cleanFontName(famPart.split(',')[0])
+      if (first) fonts.set(first, (fonts.get(first) ?? 0) + 1)
       continue
     }
     let weight = 0
@@ -266,6 +278,141 @@ export function googleFamilies(href) {
   } catch { return [] }
 }
 
+// ── Style detection (booking page look) ─────────────────────────────────────
+
+export function emptySignals() {
+  return { pill: 0, rounded: 0, square: 0, black: 0, outline: 0, brand: 0, glow: 0, serifHeading: 0, headingFonts: new Map(), bgs: [] }
+}
+
+function radiusKind(value) {
+  const v = String(value).trim().toLowerCase()
+  if (/infinity|9999|50%|100%/.test(v)) return 'pill'
+  const px = parseFloat(v) * (/rem|em/.test(v) ? 16 : 1)
+  if (Number.isNaN(px)) return null
+  return px >= 24 ? 'pill' : px <= 4 ? 'square' : 'rounded'
+}
+
+function buttonColorKind(value, hasBorder) {
+  const v = String(value).trim().toLowerCase()
+  if (/^(transparent|none|inherit|initial)/.test(v)) return hasBorder ? 'outline' : null
+  const rgb = parseCssColor(v.match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/)?.[0] ?? v) ?? (/\bblack\b/.test(v) ? [0, 0, 0] : /\bwhite\b/.test(v) ? [255, 255, 255] : null)
+  if (!rgb) return null
+  const { s, l } = satLight(rgb)
+  if (l < 0.18) return 'black'
+  if (l > 0.94) return hasBorder ? 'outline' : null
+  return s >= 0.18 ? 'brand' : 'black'
+}
+
+const BUTTON_SEL = /button|\bbtn|\.cta\b|book-?now|\[type=["']?submit/i
+const HEADING_SEL = /(^|[\s,>])h[12]\b|heading|\btitle|display|hero/i
+const PAGE_SEL = /^\s*(html|body|:root)(\s*,\s*(html|body|:root))*\s*$/i
+
+/** Button shapes/colours, heading fonts, page background and glow hints from CSS rules. */
+export function scanCssRules(css, sig) {
+  const text = String(css).replace(/\/\*[\s\S]*?\*\//g, '')
+  sig.glow += (text.match(/radial-gradient\(/gi) ?? []).length
+  sig.glow += (text.match(/filter\s*:\s*blur\(\s*(?:[3-9]\d|\d{3,})px/gi) ?? []).length
+  const ruleRe = /([^{}@;]+)\{([^{}]*)\}/g
+  let m
+  while ((m = ruleRe.exec(text))) {
+    const sel = m[1].trim()
+    const body = m[2]
+    const decl = name => body.match(new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`, 'i'))?.[1]
+    if (BUTTON_SEL.test(sel)) {
+      const rad = decl('border-radius')
+      const rk = rad && radiusKind(rad)
+      if (rk) sig[rk] += 3
+      const bg = decl('background-color') ?? decl('background')
+      const ck = bg && buttonColorKind(bg, /border\s*:\s*[^;]*\d/i.test(body))
+      if (ck) sig[ck] += 3
+    }
+    if (HEADING_SEL.test(sel)) {
+      const fam = decl('font-family')
+      const name = fam && cleanFontName(fam.split(',')[0])
+      if (name) sig.headingFonts.set(name, (sig.headingFonts.get(name) ?? 0) + 1)
+    }
+    if (PAGE_SEL.test(sel)) {
+      const bg = decl('background-color') ?? decl('background')
+      if (bg) sig.bgs.push(bg)
+      for (const v of body.matchAll(/--(?:color-)?(?:background|bg|page-bg|surface|base)\s*:\s*([^;]+)/gi)) sig.bgs.push(v[1])
+    }
+  }
+}
+
+/** The same hints from HTML classes (Tailwind-style sites) and inline styles. */
+export function scanHtml(html, sig) {
+  for (const tag of html.match(/<(?:a|button)\b[^>]*>/gi) ?? []) {
+    const cls = ` ${attr(tag, 'class')} `
+    const style = attr(tag, 'style')
+    const isButton = /<button/i.test(tag) || /\b(px-\d|py-\d|btn|button)/.test(cls)
+    if (!isButton) continue
+    if (/\srounded-full\s/.test(cls)) sig.pill += 2
+    else if (/\srounded-(none|sm)\s|\srounded\s/.test(cls)) sig.square += 1
+    else if (/\srounded-(md|lg|xl|2xl)\s/.test(cls)) sig.rounded += 1
+    else if (/\srounded-3xl\s/.test(cls)) sig.pill += 1
+    const rad = style.match(/border-radius\s*:\s*([^;]+)/i)?.[1]
+    if (rad) { const k = radiusKind(rad); if (k) sig[k] += 2 }
+    if (/\sbg-(black|(neutral|gray|zinc|stone|slate)-9\d0|foreground|ink|dark)\s/.test(cls)) sig.black += 2
+    else if (/\sborder(-\d)?\s/.test(cls) && /\sbg-(transparent|white|background)\s|^(?!.*\sbg-)/.test(cls)) sig.outline += 1
+    else if (/\sbg-(primary|brand|accent|[a-z]+-[5-7]00)\s/.test(cls)) sig.brand += 1
+  }
+  for (const tag of html.match(/<h[12]\b[^>]*>/gi) ?? []) {
+    if (/\bfont-(serif|display|heading)\b/.test(attr(tag, 'class'))) sig.serifHeading += 1
+  }
+  sig.glow += (html.match(/\bblur-(2xl|3xl|\[\d{2,}px\])|radial-gradient/g) ?? []).length
+}
+
+/** Pick the closest ready-made booking page look from what the site shows. */
+export function detectStyle(sig, fontNames, colorsRanked) {
+  // Heading font: what headings use, else a serif next to a sans on the site
+  let headingName = [...sig.headingFonts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+  if (!headingName) {
+    const kinds = fontNames.map(n => ({ n, f: fontById(matchFont(n, { heading: true })?.id) }))
+    const serif = kinds.find(k => k.f?.kind === 'serif')
+    if (serif && (kinds.some(k => k.f && k.f.kind !== 'serif') || sig.serifHeading)) headingName = serif.n
+  }
+  const heading = headingName ? matchFont(headingName, { heading: true }) : null
+  const serifHeading = fontById(heading?.id)?.kind === 'serif'
+
+  const pick = (keys, fallback) => {
+    const best = keys.reduce((a, k) => (sig[k] > sig[a] ? k : a), keys[0])
+    return sig[best] > 0 ? best : fallback
+  }
+  const shape = pick(['pill', 'rounded', 'square'], 'rounded')
+  const button = pick(['black', 'outline', 'brand'], 'brand')
+
+  let bg = ''
+  for (const v of sig.bgs) {
+    const rgb = parseCssColor(v.match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/i)?.[0] ?? v)
+    if (!rgb) continue
+    const { l } = satLight(rgb)
+    if (l > 0.9) { bg = rgbToHex(rgb); break }
+  }
+  const offWhite = bg && bg !== '#ffffff'
+
+  // Glow colours: the site's soft pastels
+  const pastels = colorsRanked.filter(hex => { const { s, l } = satLight(parseCssColor(hex)); return l >= 0.7 && s >= 0.3 })
+  const glowy = sig.glow >= 2 || pastels.length >= 2
+  const strong = colorsRanked.filter(hex => { const { l } = satLight(parseCssColor(hex)); return l < 0.7 })
+
+  const score = {
+    classic: 1,
+    editorial: (serifHeading ? 2 : 0) + (button === 'black' ? 1 : 0) + (shape === 'pill' ? 1 : 0) + (glowy ? 1 : 0) + (offWhite ? 1 : 0),
+    elegant: (serifHeading ? 2 : 0) + (shape !== 'pill' ? 1 : 0) + (!glowy ? 1 : 0) + (offWhite ? 0.5 : 0),
+    pastel: (shape === 'pill' ? 1.5 : shape === 'rounded' ? 0.5 : 0) + (sig.glow >= 2 ? 1.5 : 0) + (pastels.length >= 2 ? 0.5 : 0) + (!serifHeading ? 0.5 : 0),
+    bold: (!serifHeading ? 1.5 : 0) + (button === 'black' ? 1 : 0) + (shape === 'square' ? 1 : 0) + (!glowy ? 0.5 : 0),
+  }
+  const preset = Object.entries(score).sort((a, b) => b[1] - a[1])[0][0]
+  return {
+    preset,
+    headingFont: heading?.id ?? '',
+    button, shape,
+    bg: offWhite ? bg : '',
+    glow: glowy ? pastels.slice(0, 3) : [],
+    accent: strong[1] ?? '',
+  }
+}
+
 /** Everything we can learn from the page's HTML alone (no extra fetches). */
 export function parsePage(html, pageUrl) {
   const abs = href => { try { const u = new URL(href, pageUrl); return /^https?:$/.test(u.protocol) ? u.href : null } catch { return null } }
@@ -308,9 +455,12 @@ export function parsePage(html, pageUrl) {
     ...[...html.matchAll(/\sstyle\s*=\s*"([^"]*)"/gi)].map(m => `x{${decode(m[1])}}`),
   ].join('\n').slice(0, 800_000)
 
+  const signals = emptySignals()
+  scanHtml(html.slice(0, 1_500_000), signals)
+
   return {
     siteName: siteName.slice(0, 80), description: description.slice(0, 400), themeColor,
-    logos: logos.slice(0, 5), stylesheets: stylesheets.slice(0, 5), googleFonts: [...new Set(googleFonts)], inlineCss,
+    logos: logos.slice(0, 5), stylesheets: stylesheets.slice(0, 5), googleFonts: [...new Set(googleFonts)], inlineCss, signals,
   }
 }
 
@@ -327,9 +477,19 @@ export function buildSuggestions(page, cssTexts) {
   }
   for (const f of page.googleFonts) fonts.set(f, (fonts.get(f) ?? 0) + 50)
 
-  const fontNames = [...fonts.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n).slice(0, 3)
+  const sig = page.signals ?? emptySignals()
+  scanCssRules(page.inlineCss, sig)
+  for (const css of cssTexts) scanCssRules(css, sig)
+
+  const allFonts = [...fonts.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n)
+  const ranked = rankColors(colors, 10)
+  const style = detectStyle(sig, allFonts.slice(0, 6), ranked)
+  // Body font = the most used font that isn't the heading font
+  const headingFamily = fontById(style.headingFont)?.family?.toLowerCase()
+  const fontNames = allFonts.filter(n => n.toLowerCase() !== headingFamily).slice(0, 3)
   return {
-    colors: rankColors(colors),
+    colors: ranked.slice(0, 6),
+    style,
     fonts: fontNames.map(name => ({ name, ...matchFont(name) })),
     logos: page.logos,
     siteName: page.siteName,

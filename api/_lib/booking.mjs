@@ -641,7 +641,12 @@ async function planAt(admin, catalog, settings, guests, date, start, excludeAppt
 
 /** Branding fields the public booking pages may see (not the staff-app switch). */
 function publicBrand(b) {
-  return { color: b.color, font: b.font, headline: b.headline, welcome: b.welcome, footer: b.footer, logoUrl: b.logoUrl }
+  return {
+    color: b.color, font: b.font, headline: b.headline, welcome: b.welcome, footer: b.footer, logoUrl: b.logoUrl,
+    // Booking page style (Admin → Branding)
+    style: b.style, headingFont: b.headingFont, button: b.button, shape: b.shape, bg: b.bg,
+    glow: b.glow, accent: b.accent, topbar: b.topbar, logoBig: b.logoBig,
+  }
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────────
