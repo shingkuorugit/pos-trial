@@ -63,7 +63,8 @@ export default function BookShell({ salonName, title, onBack, children, footer, 
           </nav>
         </div>
       </header>
-      <main className="relative z-10 flex-1 w-full max-w-xl mx-auto px-4 py-5 pb-32">
+      {/* relative (no z-index): paints above the glow, but pop-ups inside (add-on window) still sit above the header/footer bars */}
+      <main className="relative flex-1 w-full max-w-xl mx-auto px-4 py-5 pb-32">
         {children}
         {brand?.footer && (
           <p className="mt-10 text-center text-xs text-gray-500 whitespace-pre-line break-words">{brand.footer}</p>
