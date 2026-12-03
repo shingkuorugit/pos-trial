@@ -6,7 +6,7 @@ import { db } from '../lib/db.js'
 import {
   ClipboardList, Plus, BarChart2, Users, LogOut, DollarSign, BookOpen, Menu, X, Gift, Home, Lock,
   CalendarDays, CalendarClock, Clock3, Store, Scissors, UserCog, Globe, Mail, ShieldCheck, History,
-  ChevronsLeft, ChevronsRight, Palette,
+  ChevronsLeft, ChevronsRight, Palette, Scale,
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { isFrontDesk } from '../utils/roles.js'
@@ -168,7 +168,7 @@ export default function Layout({ children }) {
       ...(isFrontDesk(role) ? [{ to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen }] : []),
       ...(isFrontDesk(role) ? [{ to: '/staff-hours', label: t.nav_staffHours, icon: Clock3, warn: !!setupReview.shifts?.length }] : []),
       // Owner: Loyalty is a tab on Clients. Others (no Clients page) keep their Loyalty item.
-      ...(isOwner ? [{ to: '/clients', label: t.nav_clients, icon: Users, also: ['/referrals'] }] : []),
+      ...(isOwner ? [{ to: '/clients', label: t.nav_clients, icon: Users, also: ['/referrals', '/clients/email'] }] : []),
       ...(loyaltyOn && !isOwner ? [{ to: '/referrals', label: t.nav_loyalty, icon: Gift }] : []),
     ] },
     { key: 'business', title: t.nav_secBusiness, items: [
@@ -184,6 +184,7 @@ export default function Layout({ children }) {
       { to: '/admin/emails', label: t.nav_setEmails, icon: Mail },
       { to: '/admin/branding', label: t.nav_setBranding, icon: Palette },
       { to: '/admin/loyalty', label: t.nav_setLoyalty, icon: Gift },
+      { to: '/admin/legal', label: t.nav_setLegal, icon: Scale },
       { to: '/admin/logins', label: t.nav_setLogins, icon: ShieldCheck },
       { to: '/activity', label: t.nav_setActivity, icon: History },
     ] : [] },

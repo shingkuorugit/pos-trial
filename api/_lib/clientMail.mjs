@@ -1,0 +1,235 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Clients → Email clients (owner only): promotions to opted-in clients, and a
+// one-off "create your online account" invite for imported clients.
+// Vercel: api/client-mail.mjs · local dev: mounted in server/index.js.
+//
+// The page picks the recipients, but this server re-checks every one of them
+// against the database before sending (opted in / has an email / no account
+// yet / didn't unsubscribe), so the browser can never widen the audience.
+// Sending goes in batches of ≤100 (one Resend batch call per request); the page
+// calls `send` repeatedly and shows progress.
+// ─────────────────────────────────────────────────────────────────────────────
+import { sendEmailBatch, emailConfigured } from './email.mjs'
+import { siteBaseUrl, safeUrl } from './clientEmail.mjs'
+import { buildPromoEmail, buildInviteEmail, SUBJECT_MAX, BUTTON_LABEL_MAX } from './marketingEmail.mjs'
+import { newSessionToken, hashToken, normEmail } from './clientAuth.mjs'
+import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
+import { sanitizeRich, richIsEmpty } from '../../client/src/utils/richText.mjs'
+
+import { MAIL_BATCH as BATCH_SIZE } from '../../client/src/utils/clientMail.mjs'
+export const INVITE_DAYS = 30
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status }
+}
+
+async function verifyOwner(req, admin) {
+  const token = (req.headers.authorization ?? '').replace('Bearer ', '')
+  if (!token) return null
+  const { data: { user } } = await admin.auth.getUser(token)
+  if (!user) return null
+  const { data: profile } = await admin.from('user_profiles').select('role, name').eq('id', user.id).single()
+  if (profile?.role !== 'owner') return null
+  return { id: user.id, name: profile.name || 'Owner', email: user.email }
+}
+
+async function loadSalon(admin) {
+  const { data: rows, error } = await admin.from('app_settings').select('key, value')
+  if (error) throw new Error(`settings: ${error.message}`)
+  const s = Object.fromEntries((rows ?? []).map(r => [r.key, r.value]))
+  return {
+    name: s.salon_name || 'Nail Salon',
+    address: String(s.salon_address ?? '').trim(),
+    mapsUrl: s.salon_maps_url,
+    contactEmail: String(s.legal_contact_email ?? '').trim(),
+    contactPhone: String(s.legal_contact_phone ?? '').trim(),
+    logoUrl: s.salon_logo_url,
+    websiteUrl: s.salon_website_url,
+    websiteLabel: s.salon_website_label,
+    brandColor: s.brand_color,
+    replyTo: String(s.legal_contact_email ?? '').trim() || parseNotifyEmails(s.notify_emails)[0] || undefined,
+  }
+}
+
+/** Owner's message, cleaned. Promotions need a subject and some text. */
+function cleanMessage(body, kind) {
+  const msg = {
+    subject: String(body.subject ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, SUBJECT_MAX),
+    body: sanitizeRich(body.body),
+    buttonLabel: String(body.buttonLabel ?? '').trim().slice(0, BUTTON_LABEL_MAX),
+    buttonUrl: safeUrl(body.buttonUrl),
+  }
+  if (kind === 'promo') {
+    if (!msg.subject) throw new HttpError(400, 'Add a subject.')
+    if (richIsEmpty(msg.body)) throw new HttpError(400, 'Write a message.')
+    if (msg.buttonLabel && !msg.buttonUrl) throw new HttpError(400, 'The button needs a web address starting with https://')
+  }
+  return msg
+}
+
+function checkReady(salon) {
+  if (!emailConfigured()) throw new HttpError(400, 'Email sending isn\'t set up for this salon yet (ask IT to add the Resend settings).')
+  if (!salon.address) throw new HttpError(400, 'Add your salon\'s address first (Settings → Emails → Set up email details). Anti-spam law requires it in every email.')
+}
+
+/** Unsubscribe tokens for these clients (created the first time they're emailed). */
+async function tokensFor(admin, ids) {
+  if (!ids.length) return new Map()
+  const ins = await admin.from('client_marketing_tokens').upsert(ids.map(client_id => ({ client_id })), { onConflict: 'client_id', ignoreDuplicates: true })
+  if (ins.error) throw new Error(`tokens: ${ins.error.message}`)
+  const { data, error } = await admin.from('client_marketing_tokens').select('client_id, token').in('client_id', ids)
+  if (error) throw new Error(`tokens: ${error.message}`)
+  return new Map(data.map(r => [r.client_id, r.token]))
+}
+
+function unsubscribeLinks(base, token) {
+  const page = `${base}/book/unsubscribe?t=${encodeURIComponent(token)}`
+  const oneClick = `${base}/api/booking?unsubscribe=${encodeURIComponent(token)}`
+  return {
+    url: page,
+    // RFC 8058 one-click unsubscribe (the mail app's own "Unsubscribe" button)
+    headers: { 'List-Unsubscribe': `<${oneClick}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+  }
+}
+
+/** Which of these clients may get this kind of email (re-checked here, never trusted from the page). */
+async function eligible(admin, kind, ids) {
+  const { data, error } = await admin.from('clients')
+    .select('id, name, email, marketing_opt_in, marketing_consent_source').in('id', ids)
+  if (error) throw new Error(`clients: ${error.message}`)
+  let rows = (data ?? []).filter(c => EMAIL_RE.test(normEmail(c.email)))
+  if (kind === 'promo') rows = rows.filter(c => c.marketing_opt_in === true)
+  if (kind === 'invite') {
+    rows = rows.filter(c => c.marketing_consent_source !== 'unsubscribe')
+    const { data: accts, error: e2 } = await admin.from('client_accounts').select('client_id, email').in('client_id', rows.map(c => c.id))
+    if (e2) throw new Error(`accounts: ${e2.message}`)
+    const has = new Set((accts ?? []).map(a => a.client_id))
+    rows = rows.filter(c => !has.has(c.id))
+    // An email already used as someone's login can't be used for another account
+    const emails = rows.map(c => normEmail(c.email))
+    if (emails.length) {
+      const { data: taken } = await admin.from('client_accounts').select('email').in('email', emails)
+      const t = new Set((taken ?? []).map(a => a.email))
+      rows = rows.filter(c => !t.has(normEmail(c.email)))
+    }
+  }
+  // Two clients sharing one address get one email
+  const seen = new Set()
+  return rows.filter(c => { const e = normEmail(c.email); if (seen.has(e)) return false; seen.add(e); return true })
+}
+
+const actions = {
+  /** Can this salon send, and what's missing? */
+  async status(admin) {
+    const salon = await loadSalon(admin)
+    return { configured: emailConfigured(), hasAddress: !!salon.address, salonName: salon.name, inviteDays: INVITE_DAYS }
+  },
+
+  /** Send the message to the owner's own login email, as a client would see it. */
+  async test(admin, body, req, owner) {
+    const kind = body.kind === 'invite' ? 'invite' : 'promo'
+    const salon = await loadSalon(admin)
+    checkReady(salon)
+    const msg = cleanMessage(body, kind)
+    if (!owner.email) throw new HttpError(400, 'Your login has no email address to send a test to.')
+    const base = siteBaseUrl(req)
+    const unsub = unsubscribeLinks(base, 'test')
+    const client = { name: owner.name, email: owner.email }
+    const email = kind === 'promo'
+      ? buildPromoEmail({ msg, client, salon, unsubscribeUrl: unsub.url })
+      : buildInviteEmail({ msg, client, salon, inviteUrl: `${base}/book/join?t=test`, unsubscribeUrl: unsub.url, days: INVITE_DAYS })
+    const r = await sendEmailBatch({ fromName: salon.name, emails: [{ to: owner.email, ...email, subject: `[Test] ${email.subject}`, replyTo: salon.replyTo }] })
+    if (!r.ok) throw new HttpError(502, 'The test email could not be sent. Please try again later.')
+    return { sentTo: owner.email }
+  },
+
+  /** Create the send record (once per send), before the batches go out. */
+  async start(admin, body, req, owner) {
+    const kind = body.kind === 'invite' ? 'invite' : 'promo'
+    const salon = await loadSalon(admin)
+    checkReady(salon)
+    const msg = cleanMessage(body, kind)
+    const planned = Math.max(0, Math.min(100000, Math.floor(Number(body.plannedCount) || 0)))
+    if (!planned) throw new HttpError(400, 'No clients selected.')
+    const { data, error } = await admin.from('email_campaigns').insert({
+      kind, subject: msg.subject || '(invite)', body: msg.body,
+      button_label: msg.buttonLabel || null, button_url: msg.buttonUrl || null,
+      created_by: owner.id, created_by_name: owner.name, planned_count: planned,
+    }).select('id').single()
+    if (error) throw new Error(`campaign insert: ${error.message}`)
+    return { campaignId: data.id }
+  },
+
+  /** One batch (≤100 client ids) of a started send. The message comes from the saved record. */
+  async send(admin, body, req) {
+    const { data: camp, error } = await admin.from('email_campaigns').select('*').eq('id', String(body.campaignId ?? '')).maybeSingle()
+    if (error) throw new Error(`campaign: ${error.message}`)
+    if (!camp) throw new HttpError(404, 'This send was not found.')
+    const ids = [...new Set((Array.isArray(body.clientIds) ? body.clientIds : []).map(String))]
+    if (!ids.length) return { sent: 0, skipped: 0 }
+    if (ids.length > BATCH_SIZE) throw new HttpError(400, `At most ${BATCH_SIZE} clients per batch.`)
+
+    const salon = await loadSalon(admin)
+    checkReady(salon)
+    const msg = { subject: camp.subject, body: camp.body, buttonLabel: camp.button_label, buttonUrl: camp.button_url }
+    const rows = await eligible(admin, camp.kind, ids)
+    const base = siteBaseUrl(req)
+    const tokens = await tokensFor(admin, rows.map(c => c.id))
+
+    const invites = []
+    const emails = rows.map(c => {
+      const unsub = unsubscribeLinks(base, tokens.get(c.id))
+      const client = { name: c.name, email: normEmail(c.email) }
+      if (camp.kind === 'promo') {
+        return { to: client.email, ...buildPromoEmail({ msg, client, salon, unsubscribeUrl: unsub.url }), headers: unsub.headers, replyTo: salon.replyTo }
+      }
+      const token = newSessionToken()
+      invites.push({ token_hash: hashToken(token), client_id: c.id, email: client.email, expires_at: new Date(Date.now() + INVITE_DAYS * 86400000).toISOString() })
+      const inviteUrl = `${base}/book/join?t=${encodeURIComponent(token)}`
+      return { to: client.email, ...buildInviteEmail({ msg, client, salon, inviteUrl, unsubscribeUrl: unsub.url, days: INVITE_DAYS }), headers: unsub.headers, replyTo: salon.replyTo }
+    })
+
+    if (invites.length) {
+      const ins = await admin.from('client_invites').insert(invites)
+      if (ins.error) throw new Error(`invites: ${ins.error.message}`)
+    }
+    const r = await sendEmailBatch({ fromName: salon.name, emails })
+    if (!r.ok) {
+      if (invites.length) await admin.from('client_invites').delete().in('token_hash', invites.map(i => i.token_hash))
+      throw new HttpError(502, r.error === 'rate_limited'
+        ? 'The email service is busy or this month\'s sending limit was reached. Nothing in this batch was sent; try again later.'
+        : 'The email service refused this batch. Nothing in it was sent.')
+    }
+    const now = new Date().toISOString()
+    if (invites.length) await admin.from('clients').update({ account_invited_at: now }).in('id', invites.map(i => i.client_id))
+    const skipped = ids.length - rows.length
+    await admin.from('email_campaigns').update({
+      sent_count: (camp.sent_count ?? 0) + rows.length,
+      skipped_count: (camp.skipped_count ?? 0) + skipped,
+      last_sent_at: now,
+    }).eq('id', camp.id)
+    return { sent: rows.length, skipped }
+  },
+}
+
+export function createClientMailHandler(getAdmin) {
+  return async function clientMailHandler(req, res) {
+    res.setHeader('Cache-Control', 'no-store')
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+    const admin = getAdmin()
+    const owner = await verifyOwner(req, admin).catch(() => null)
+    if (!owner) return res.status(403).json({ error: 'Only the owner can email clients.' })
+    let body = req.body ?? {}
+    if (typeof body === 'string') { try { body = JSON.parse(body) } catch { body = {} } }
+    const fn = actions[body.action]
+    if (!fn) return res.status(400).json({ error: 'Unknown action.' })
+    try {
+      return res.status(200).json(await fn(admin, body, req, owner))
+    } catch (err) {
+      if (err instanceof HttpError) return res.status(err.status).json({ error: err.message })
+      console.error('[client-mail]', body.action, err)
+      return res.status(500).json({ error: 'Something went wrong. Please try again.' })
+    }
+  }
+}

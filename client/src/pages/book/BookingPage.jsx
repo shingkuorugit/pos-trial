@@ -4,7 +4,7 @@ import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, Clock, Sparkles, User
 import { fmt, formatPhone } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
 import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession, loadFavouriteTechs } from './bookingApi.js'
-import { CreateAccountForm } from './AccountForms.jsx'
+import { CreateAccountForm, MarketingCheckbox } from './AccountForms.jsx'
 import BookShell from './BookShell.jsx'
 import { AccentText } from './BookTheme.jsx'
 import { pushBookingComplete } from './gtm.js'
@@ -63,6 +63,7 @@ export default function BookingPage() {
   const planReq = useRef(0)
   const [customer, setCustomer] = useState(() => ({ firstName: '', lastName: '', phone: '', email: '', ...loadSavedContact(), notes: '', website: '' }))
   const [remembered, setRemembered] = useState(() => Boolean(loadSavedContact()))
+  const [marketingOptIn, setMarketingOptIn] = useState(false) // "Email me news and offers" (unticked by default, CASL)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [result, setResult] = useState(null)
@@ -267,6 +268,7 @@ export default function BookingPage() {
       const res = await bookingApi('book', {
         guests: payloadGuests, date: slot.date, start: slot.start, maxStay: stay,
         customer: { ...customer, phone: customer.phone }, website: customer.website,
+        marketingOptIn,
       })
       saveContact(customer)
       setRemembered(true)
@@ -640,11 +642,13 @@ export default function BookingPage() {
             <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={customer.website}
               onChange={e => setCustomer(c => ({ ...c, website: e.target.value }))}
               className="absolute -left-[9999px] w-px h-px opacity-0" name="website" />
+            <MarketingCheckbox checked={marketingOptIn} onChange={setMarketingOptIn} salonName={config.salonName} />
           </div>
 
           <p className="text-xs text-gray-500 px-1">
-            You can cancel or reschedule online up to {config.cutoffHours} hours before your appointment
-            using your phone number and last name.
+            {config.cutoffHours > 0
+              ? `You can cancel or reschedule online up to ${config.cutoffHours} hour${config.cutoffHours === 1 ? '' : 's'} before your appointment using your booking ID.`
+              : 'You can cancel or reschedule online any time before your appointment using your booking ID.'}
           </p>
 
           {submitError && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{submitError}</p>}
@@ -653,6 +657,11 @@ export default function BookingPage() {
             className="w-full bg-pink-600 text-white rounded-xl py-3.5 text-base font-semibold hover:bg-pink-700 disabled:opacity-60 flex items-center justify-center gap-2">
             {submitting && <Loader2 size={18} className="animate-spin" />} Book appointment
           </button>
+          <p className="text-xs text-gray-500 text-center px-1 -mt-1">
+            By booking, you agree to our{' '}
+            <Link to="/book/terms" target="_blank" rel="noopener" className="text-pink-600 hover:underline">Terms of Service</Link> and{' '}
+            <Link to="/book/privacy" target="_blank" rel="noopener" className="text-pink-600 hover:underline">Privacy Policy</Link>.
+          </p>
         </form>
       )}
 
@@ -679,6 +688,7 @@ export default function BookingPage() {
           <BookingSummary summary={result} />
           {accountOffer && (
             <CreateAccountForm token={accountOffer.token} code={accountOffer.code} email={accountOffer.email}
+              salonName={config.salonName} hideMarketing={marketingOptIn}
               title="Save your booking history"
               intro="Create an account to see all your appointments and past visits any time, and book faster next time." />
           )}

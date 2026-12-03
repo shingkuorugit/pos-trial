@@ -22,9 +22,10 @@ export function ClientTabs() {
   const { role } = useAuth()
   const { t } = useLanguage()
   const loyaltyOn = useLoyaltyOn()
-  if (role !== 'owner' || !loyaltyOn) return null
+  if (role !== 'owner') return null
   return <PageTabs tabs={[
     { to: '/clients', label: t.nav_clients },
-    { to: '/referrals', label: t.nav_loyalty },
+    { to: '/clients/email', label: t.ce_tab },
+    ...(loyaltyOn ? [{ to: '/referrals', label: t.nav_loyalty }] : []),
   ]} />
 }

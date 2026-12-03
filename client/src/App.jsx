@@ -27,8 +27,13 @@ import Calendar from './pages/Calendar'
 import BookingPage from './pages/book/BookingPage'
 import ManageBooking from './pages/book/ManageBooking'
 import MyAppointments from './pages/book/MyAppointments'
+import LegalPage from './pages/book/LegalPage'
+import Unsubscribe from './pages/book/Unsubscribe'
+import JoinAccount from './pages/book/JoinAccount'
 import Today from './pages/Today.jsx'
 import Branding from './pages/admin/Branding.jsx'
+import LegalSettings from './pages/admin/LegalSettings'
+import ClientEmail from './pages/ClientEmail'
 import { useAuth } from './context/AuthContext'
 import { isFrontDesk } from './utils/roles.js'
 
@@ -46,6 +51,10 @@ function AppRoutes() {
       <Route path="/book" element={<BookingPage />} />
       <Route path="/book/manage" element={<ManageBooking />} />
       <Route path="/book/account" element={<MyAppointments />} />
+      <Route path="/book/privacy" element={<LegalPage doc="privacy" />} />
+      <Route path="/book/terms" element={<LegalPage doc="terms" />} />
+      <Route path="/book/unsubscribe" element={<Unsubscribe />} />
+      <Route path="/book/join" element={<JoinAccount />} />
       <Route
         path="/*"
         element={
@@ -96,6 +105,10 @@ function AppRoutes() {
                   element={<ProtectedRoute requiredRole="owner"><Clients /></ProtectedRoute>}
                 />
                 <Route
+                  path="/clients/email"
+                  element={<ProtectedRoute requiredRole="owner"><ClientEmail /></ProtectedRoute>}
+                />
+                <Route
                   path="/raw-report"
                   element={<ProtectedRoute requiredRole="owner"><RawSlipReport /></ProtectedRoute>}
                 />
@@ -124,6 +137,10 @@ function AppRoutes() {
                 <Route
                   path="/admin/emails"
                   element={<ProtectedRoute requiredRole="owner"><AdminGuard><AdminSettings section="emails" /></AdminGuard></ProtectedRoute>}
+                />
+                <Route
+                  path="/admin/legal"
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><LegalSettings /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/branding"

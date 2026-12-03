@@ -28,6 +28,22 @@ function RememberBox({ checked, onChange }) {
   )
 }
 
+/**
+ * "Send me news and offers" — marketing consent (CASL: unticked by default,
+ * names who is asking, says it can be withdrawn). Ticking only ever opts in.
+ */
+export function MarketingCheckbox({ checked, onChange, salonName }) {
+  return (
+    <label className="flex items-start gap-2 text-sm text-gray-700 select-none">
+      <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0 accent-pink-600" />
+      <span>
+        Email me news and special offers from {salonName || 'the salon'}.
+        <span className="block text-xs text-gray-500">Optional. You can unsubscribe at any time.</span>
+      </span>
+    </label>
+  )
+}
+
 /** Email + password sign-in. Calls onSignedIn() once the session is saved. */
 export function LoginForm({ onSignedIn, defaultEmail = '' }) {
   const [email, setEmail] = useState(defaultEmail)
@@ -68,8 +84,9 @@ export function LoginForm({ onSignedIn, defaultEmail = '' }) {
  * "Create an account" using one of the client's own bookings (its manage
  * token) as proof. The login email is the booking email.
  */
-export function CreateAccountForm({ token, code, email, onCreated, title = 'Create an account', intro }) {
+export function CreateAccountForm({ token, code, email, onCreated, title = 'Create an account', intro, salonName, hideMarketing = false }) {
   const [password, setPassword] = useState('')
+  const [optIn, setOptIn] = useState(false)
   const [confirm, setConfirm] = useState('')
   const [remember, setRemember] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -83,7 +100,7 @@ export function CreateAccountForm({ token, code, email, onCreated, title = 'Crea
     if (password !== confirm) return setError("The passwords don't match.")
     setBusy(true)
     try {
-      const res = await bookingApi('account-create', { token, code, password, remember })
+      const res = await bookingApi('account-create', { token, code, password, remember, marketingOptIn: !hideMarketing && optIn })
       saveSession(res.session, res.remember)
       setDone(true)
       onCreated?.()
@@ -117,6 +134,7 @@ export function CreateAccountForm({ token, code, email, onCreated, title = 'Crea
       <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" placeholder={`Choose a password (${PASSWORD_MIN}+ characters)`} />
       <PasswordInput value={confirm} onChange={setConfirm} autoComplete="new-password" placeholder="Type it again" />
       <RememberBox checked={remember} onChange={setRemember} />
+      {!hideMarketing && <MarketingCheckbox checked={optIn} onChange={setOptIn} salonName={salonName} />}
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
       <button type="submit" disabled={busy}
         className="w-full bg-pink-600 text-white rounded-xl py-3 font-semibold hover:bg-pink-700 disabled:opacity-60 flex items-center justify-center gap-2">

@@ -105,7 +105,7 @@ export default function ManageBooking() {
           {notice && <p className="text-sm text-green-800 bg-green-50 rounded-xl px-3 py-2">{notice}</p>}
 
           {data.canCreateAccount && data.accountToken && !getSession() && (
-            <CreateAccountForm token={data.accountToken} code={form.code}
+            <CreateAccountForm token={data.accountToken} code={form.code} salonName={salon?.salonName}
               intro="Create an account to see your past visits and manage bookings without looking them up each time. Your login is the email you booked with." />
           )}
 

@@ -888,6 +888,38 @@ export const db = {
   },
 
   /** Staff-triggered client email: action = 'reschedule' | 'approve' | 'cancel' | 'decline' (api/notify). */
+  /** Clients → Email clients (owner only, api/_lib/clientMail.mjs). */
+  async clientMail(action, payload = {}) {
+    const { data: { session } } = await supabase.auth.getSession()
+    let res
+    try {
+      res = await fetch('/api/client-mail', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+        body: JSON.stringify({ action, ...payload }),
+      })
+    } catch {
+      throw new Error('Could not reach the server. Check your connection and try again.')
+    }
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || 'Something went wrong. Please try again.')
+    return data
+  },
+
+  /** Ids of clients with an online account (migration 041; empty Set before it's run). */
+  async getClientIdsWithAccounts() {
+    const { data, error } = await supabase.rpc('clients_with_accounts')
+    if (error) return null
+    return new Set((data ?? []).map(r => (typeof r === 'string' ? r : r.clients_with_accounts ?? r.client_id)))
+  },
+
+  /** Past sends from Clients → Email clients (owner only). null if migration 041 isn't run. */
+  async getEmailCampaigns() {
+    const { data, error } = await supabase.from('email_campaigns').select('*').order('created_at', { ascending: false }).limit(50)
+    if (error) return null
+    return data ?? []
+  },
+
   async notifyClientOf(action, appointmentId) {
     const { data: { session } } = await supabase.auth.getSession()
     const res = await fetch('/api/notify', {

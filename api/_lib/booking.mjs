@@ -12,6 +12,8 @@
 //   request-change              → message to the salon when online changes are closed
 //   account-create / account-login / account-me / account-logout  (client accounts, migration 031)
 //   account-update / account-password  (preferred techs, marketing consent, password; 032)
+//   invite-info / account-join / unsubscribe  (account invites + unsubscribe links; 041)
+//   legal  (Privacy Policy / Terms, utils/legal.mjs)
 // ─────────────────────────────────────────────────────────────────────────────
 import { addDays, salonToUtc, utcToSalon, techColor, formatTime, fromMinutes } from '../../client/src/utils/schedule.mjs'
 import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
@@ -21,6 +23,7 @@ import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 import { parseEmailPrefs } from '../../client/src/utils/emailPrefs.mjs'
 import { brandFromSettings } from '../../client/src/utils/branding.mjs'
 import { normalizeGtmId } from '../../client/src/utils/tracking.mjs'
+import { legalInfoFromSettings, legalDocument } from '../../client/src/utils/legal.mjs'
 import { sendStaffNotification, sendClientEmail } from './email.mjs'
 import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import {
@@ -149,6 +152,8 @@ async function loadSettings(admin) {
     // Booking conversion tracking (Settings → Online booking → Tracking); '' = off
     gtmId: normalizeGtmId(s.gtm_id),
     currency: /^[A-Z]{3}$/.test(String(s.currency ?? '')) ? String(s.currency) : 'CAD',
+    // Privacy Policy / Terms (Settings → Privacy & terms, utils/legal.mjs)
+    legal: legalInfoFromSettings(s),
   }
 }
 
@@ -439,6 +444,35 @@ async function findOrCreateClient(admin, { name, phone, email }) {
 }
 
 // ── Client accounts (migration 031) ─────────────────────────────────────────
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Record a marketing consent change (CASL: when + where). No-op if unchanged. */
+async function setMarketing(admin, clientId, optIn, source) {
+  if (!clientId) return
+  const { data: c } = await admin.from('clients').select('marketing_opt_in').eq('id', clientId).maybeSingle()
+  if (!c || !!c.marketing_opt_in === optIn) return
+  const { error } = await admin.from('clients').update({
+    marketing_opt_in: optIn, marketing_consent_at: new Date().toISOString(), marketing_consent_source: source,
+  }).eq('id', clientId)
+  if (error) throw new Error(`marketing consent: ${error.message}`)
+}
+
+/** Client for an unsubscribe token from an email link (migration 041), or null. */
+async function clientForUnsubscribe(admin, token) {
+  if (!UUID_RE.test(String(token ?? ''))) return null
+  const { data } = await admin.from('client_marketing_tokens').select('client:clients(id, name, marketing_opt_in)').eq('token', token).maybeSingle()
+  return data?.client ?? null
+}
+
+/** A still-valid account invite (Clients → Email clients → invite), or null. */
+async function loadInvite(admin, token) {
+  if (!validSessionToken(token)) return null
+  const { data: inv } = await admin.from('client_invites').select('*, client:clients(id, name, email)')
+    .eq('token_hash', hashToken(token)).maybeSingle()
+  if (!inv?.client || inv.used_at || Date.parse(inv.expires_at) < Date.now()) return null
+  return inv
+}
+
 async function hasAccount(admin, clientId) {
   if (!clientId) return false
   const { data } = await admin.from('client_accounts').select('id').eq('client_id', clientId).maybeSingle()
@@ -690,6 +724,17 @@ const actions = {
     }
   },
 
+  /** Privacy Policy or Terms of Service (shown even when online booking is off). */
+  async legal(admin, body) {
+    const settings = await loadSettings(admin)
+    const doc = legalDocument(body.doc, settings.legal)
+    if (!doc) throw new PublicError(404, 'Page not found.')
+    return {
+      salonName: settings.salonName, brand: publicBrand(settings.brand),
+      tracking: { gtmId: settings.gtmId, currency: settings.currency }, doc,
+    }
+  },
+
   async availability(admin, body) {
     const settings = await loadSettings(admin)
     if (!settings.enabled) throw new PublicError(403, 'Online booking is not available right now.', 'CLOSED')
@@ -730,6 +775,8 @@ const actions = {
     const status = settings.threshold > 0 && total > settings.threshold ? 'pending' : 'booked'
     const name = `${customer.firstName} ${customer.lastName}`
     const clientId = await findOrCreateClient(admin, { name, phone: customer.phone, email: customer.email })
+    // Ticked "Send me news and offers" (never unticks an earlier yes)
+    if (body.marketingOptIn === true) await setMarketing(admin, clientId, true, 'online')
 
     const { data: appt, error } = await admin.from('appointments').insert({
       client_id: clientId,
@@ -872,7 +919,57 @@ const actions = {
       }
       throw new Error(`account insert: ${error.message}`)
     }
+    if (body.marketingOptIn === true) await setMarketing(admin, appt.client_id, true, 'online')
     return { ...(await startSession(admin, acct.id, body.remember !== false)), email }
+  },
+
+  // ── Account invites (emailed to imported clients, migration 041) ──
+  async 'invite-info'(admin, body) {
+    const settings = await loadSettings(admin)
+    const base = { salonName: settings.salonName, brand: publicBrand(settings.brand), tracking: { gtmId: settings.gtmId, currency: settings.currency } }
+    if (body.token === 'test') return { ...base, test: true }
+    const inv = await loadInvite(admin, body.token)
+    if (!inv) return { ...base, valid: false }
+    const exists = await hasAccount(admin, inv.client_id)
+    return { ...base, valid: !exists, hasAccount: exists, firstName: String(inv.client.name ?? '').trim().split(/\s+/)[0] || '', email: inv.email }
+  },
+
+  async 'account-join'(admin, body, req) {
+    const ipKey = `account:${clientIp(req)}`
+    if (await overLimit(admin, ipKey, ACCOUNT_LIMIT)) throw new PublicError(429, 'Too many attempts. Please try again later.')
+    await recordHit(admin, ipKey)
+    const inv = await loadInvite(admin, body.token)
+    if (!inv) throw new PublicError(410, 'This link has expired or was already used. Please call the salon for a new one.', 'EXPIRED')
+    if (await hasAccount(admin, inv.client_id)) throw new PublicError(409, 'You already have an account. Please log in.', 'EXISTS')
+    const password = String(body.password ?? '')
+    if (password.length < PASSWORD_MIN) throw new PublicError(400, `Please use at least ${PASSWORD_MIN} characters.`)
+    if (password.length > 200) throw new PublicError(400, 'That password is too long.')
+    const email = normEmail(inv.email)
+    const weak = weakPasswordReason(password, { email, name: inv.client.name })
+    if (weak) throw new PublicError(400, weak)
+    const { data: acct, error } = await admin.from('client_accounts')
+      .insert({ client_id: inv.client_id, email, password_hash: await hashPassword(password) })
+      .select('id').single()
+    if (error) {
+      if (error.code === '23505') throw new PublicError(409, 'This email is already used by another account. Please log in or call the salon.', 'EXISTS')
+      throw new Error(`account insert: ${error.message}`)
+    }
+    await admin.from('client_invites').update({ used_at: new Date().toISOString() }).eq('client_id', inv.client_id).is('used_at', null)
+    if (body.marketingOptIn === true) await setMarketing(admin, inv.client_id, true, 'online')
+    return { ...(await startSession(admin, acct.id, body.remember !== false)), email }
+  },
+
+  // ── Unsubscribe from marketing emails (link in every promotion / invite) ──
+  async unsubscribe(admin, body) {
+    const settings = await loadSettings(admin)
+    const base = { salonName: settings.salonName, brand: publicBrand(settings.brand), tracking: { gtmId: settings.gtmId, currency: settings.currency } }
+    if (body.token === 'test') return { ...base, test: true }
+    const client = await clientForUnsubscribe(admin, body.token)
+    if (!client) return { ...base, valid: false }
+    if (body.do === 'unsubscribe') await setMarketing(admin, client.id, false, 'unsubscribe')
+    if (body.do === 'resubscribe') await setMarketing(admin, client.id, true, 'online')
+    const { data: fresh } = await admin.from('clients').select('marketing_opt_in').eq('id', client.id).maybeSingle()
+    return { ...base, valid: true, subscribed: !!fresh?.marketing_opt_in }
   },
 
   async 'account-login'(admin, body, req) {
@@ -1113,6 +1210,18 @@ export function createBookingHandler(getAdmin) {
   return async function bookingHandler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+    // RFC 8058 one-click unsubscribe: the mail app POSTs to ?unsubscribe=<token>
+    const oneClick = req.query?.unsubscribe ?? new URL(req.url ?? '/', 'http://x').searchParams.get('unsubscribe')
+    if (oneClick) {
+      try {
+        const client = await clientForUnsubscribe(getAdmin(), oneClick)
+        if (client) await setMarketing(getAdmin(), client.id, false, 'unsubscribe')
+        return res.status(200).json({ ok: true })
+      } catch (err) {
+        console.error('[booking] one-click unsubscribe', err)
+        return res.status(500).json({ error: 'Something went wrong.' })
+      }
+    }
     let body = req.body ?? {}
     if (typeof body === 'string') { try { body = JSON.parse(body) } catch { body = {} } }
     const fn = actions[body.action]

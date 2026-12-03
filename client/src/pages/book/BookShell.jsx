@@ -69,6 +69,12 @@ export default function BookShell({ salonName, title, onBack, children, footer, 
         {brand?.footer && (
           <p className="mt-10 text-center text-xs text-gray-500 whitespace-pre-line break-words">{brand.footer}</p>
         )}
+        {/* Privacy Policy + Terms (utils/legal.mjs) on every booking page */}
+        <p className={`${brand?.footer ? 'mt-3' : 'mt-10'} text-center text-xs text-gray-400`}>
+          <Link to="/book/privacy" className="hover:text-pink-600 hover:underline">Privacy Policy</Link>
+          <span className="mx-2" aria-hidden="true">·</span>
+          <Link to="/book/terms" className="hover:text-pink-600 hover:underline">Terms of Service</Link>
+        </p>
       </main>
       {footer && (
         <div className="book-header fixed bottom-0 inset-x-0 z-20 bg-white border-t border-gray-200">

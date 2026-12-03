@@ -255,7 +255,7 @@ function ClientChoices({ client, onUpdated }) {
           <span className="font-medium text-gray-800">Offers & news by email</span>
           <span className="block text-xs text-gray-500">
             {consentAt
-              ? `${optIn ? 'Agreed' : 'Turned off'} ${formatDate(consentAt.slice(0, 10))} · ${source === 'staff' ? 'by staff, in person' : 'by the client online'}`
+              ? `${optIn ? 'Agreed' : 'Turned off'} ${formatDate(consentAt.slice(0, 10))} · ${source === 'staff' ? 'by staff, in person' : source === 'unsubscribe' ? 'unsubscribed from an email link' : 'by the client online'}`
               : 'Not asked yet. Only tick this if the client said yes.'}
           </span>
         </span>

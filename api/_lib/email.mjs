@@ -78,3 +78,48 @@ export async function sendClientEmail({ to, salonName, subject, text, html, repl
   if (!to) return
   return sendEmail({ to, fromName: salonName, subject, text, html, replyTo })
 }
+
+/** True when this deployment can send email (RESEND_API_KEY + EMAIL_FROM_ADDRESS set). */
+export function emailConfigured() {
+  return !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM_ADDRESS)
+}
+
+/**
+ * Up to 100 client emails in one Resend batch call (Clients → Email clients).
+ * Unlike the notification helpers above, this REPORTS failure, so the owner
+ * sees which part of a send didn't go out.
+ * @param emails [{ to, subject, text, html, replyTo?, headers? }]
+ * @returns { ok: boolean, error?: string }
+ */
+export async function sendEmailBatch({ fromName, emails }) {
+  const apiKey = process.env.RESEND_API_KEY
+  const fromAddress = process.env.EMAIL_FROM_ADDRESS
+  if (!apiKey || !fromAddress) return { ok: false, error: 'not_configured' }
+  if (!emails.length) return { ok: true }
+  if (emails.length > 100) throw new Error('sendEmailBatch: at most 100 emails per call')
+  const from = `${(fromName || 'Nail Salon').replace(/[\r\n"<>]/g, ' ')} <${fromAddress}>`
+  try {
+    const res = await fetch('https://api.resend.com/emails/batch', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(emails.map(e => ({
+        from,
+        to: [e.to],
+        subject: String(e.subject ?? '').replace(/[\r\n]/g, ' ').slice(0, 200),
+        text: String(e.text ?? ''),
+        html: String(e.html ?? ''),
+        ...(e.replyTo ? { reply_to: e.replyTo } : {}),
+        ...(e.headers ? { headers: e.headers } : {}),
+      }))),
+    })
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '')
+      console.error('[email] Resend rejected the batch', res.status, detail)
+      return { ok: false, error: res.status === 429 ? 'rate_limited' : `rejected_${res.status}`, detail: detail.slice(0, 300) }
+    }
+    return { ok: true }
+  } catch (err) {
+    console.error('[email] batch failed', err)
+    return { ok: false, error: 'network' }
+  }
+}
