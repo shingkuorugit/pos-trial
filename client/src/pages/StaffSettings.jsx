@@ -1,9 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { supabase } from '../lib/supabase.js'
 import { useLanguage } from '../context/LanguageContext'
-import { Plus, Edit2, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck, Scissors } from 'lucide-react'
+import { Plus, Edit2, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck, Scissors, Camera, Loader2 } from 'lucide-react'
 import { SetupReviewBanner } from '../components/SetupReview.jsx'
 import { ROLES } from '../utils/roles.js'
 import SearchableSelect from '../components/SearchableSelect.jsx'
@@ -23,6 +23,54 @@ const ROLE_COLORS = {
 
 const EMPTY_DRAFT = { name: '', commission_pct: '', is_active: true }
 const EMPTY_LOGIN = { name: '', email: '', password: '', role: 'tech', techId: '' }
+
+/**
+ * The tech's round photo on Admin → Nail Techs: click to add or change it
+ * (shown to clients when they pick a professional on /book). Saves at once.
+ */
+function TechPhoto({ tech, onChanged }) {
+  const { t } = useLanguage()
+  const inputRef = useRef(null)
+  const [busy, setBusy] = useState(false)
+
+  async function pick(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy(true)
+    try { await db.uploadTechPhoto(tech.id, file); await onChanged(); toast(t.tp_saved) } catch (err) { toast(err.message, 'error') }
+    setBusy(false)
+  }
+  async function remove(e) {
+    e.stopPropagation()
+    setBusy(true)
+    try { await db.removeTechPhoto(tech.id); await onChanged(); toast(t.tp_removed) } catch (err) { toast(err.message, 'error') }
+    setBusy(false)
+  }
+
+  return (
+    <div className="relative shrink-0 group">
+      <button type="button" onClick={() => inputRef.current?.click()} disabled={busy}
+        title={tech.photo_url ? t.tp_change : t.tp_add} aria-label={tech.photo_url ? t.tp_change : t.tp_add}
+        className="relative w-12 h-12 rounded-full overflow-hidden bg-pink-100 flex items-center justify-center hover:ring-2 hover:ring-pink-300 disabled:opacity-60">
+        {tech.photo_url
+          ? <img src={tech.photo_url} alt="" className="w-full h-full object-cover" />
+          : <span className="text-base font-bold text-pink-700">{tech.name.charAt(0).toUpperCase()}</span>}
+        {busy && <span className="absolute inset-0 bg-white/70 flex items-center justify-center"><Loader2 size={16} className="animate-spin text-pink-600" /></span>}
+      </button>
+      <span className="absolute -right-0.5 -bottom-0.5 w-5 h-5 rounded-full bg-white border border-gray-200 flex items-center justify-center text-gray-600 pointer-events-none">
+        <Camera size={11} />
+      </span>
+      {tech.photo_url && !busy && (
+        <button type="button" onClick={remove} title={t.tp_remove} aria-label={t.tp_remove}
+          className="absolute -left-1 -top-1 w-5 h-5 rounded-full bg-white border border-gray-200 text-gray-500 hover:text-red-600 text-xs leading-none hidden group-hover:flex items-center justify-center">
+          ×
+        </button>
+      )}
+      <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={pick} className="hidden" />
+    </div>
+  )
+}
 
 function TechEditForm({ draft, setDraft, onSave, onCancel, title }) {
   const { t } = useLanguage()
@@ -292,6 +340,7 @@ export default function StaffSettings({ section = 'techs' }) {
           <p className="text-sm text-gray-500 mt-0.5">{activeTechs.length} {t.staff_activeCount} · {inactiveTechs.length} {t.staff_inactiveCount}</p>
           <p className="text-xs text-gray-400 mt-1">{t.st_techsIntro}</p>
           {activeTechs.length > 1 && <p className="text-xs text-gray-400 mt-1">{t.st_orderHint}</p>}
+          <p className="text-xs text-gray-400 mt-1">{t.tp_hint}</p>
         </div>
         <button
           onClick={startAdd}
@@ -319,9 +368,7 @@ export default function StaffSettings({ section = 'techs' }) {
                     <OrderArrows onUp={techSort.up(ti)} onDown={techSort.down(ti)} />
                   </>
                 ) : <span className="w-10 shrink-0" />}
-                <div className="w-10 h-10 rounded-full bg-pink-100 flex items-center justify-center shrink-0">
-                  <span className="text-base font-bold text-pink-700">{tech.name.charAt(0).toUpperCase()}</span>
-                </div>
+                <TechPhoto tech={tech} onChanged={refreshTechs} />
                 <div className="min-w-0">
                   <Link to={`/admin/techs/${tech.id}`} className="font-semibold text-gray-900 hover:text-pink-700 hover:underline">{tech.name}</Link>
                   <div className="flex flex-wrap items-center gap-1.5 mt-1">

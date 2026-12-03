@@ -103,9 +103,22 @@ export const legalEn = {
   ce_inviteSend: "Send {n} invites",
   ce_inviteConfirm: "Send {n} account invites?",
   ce_inviteConfirmMsg: "Each client gets a personal sign-up link. It goes out right away and can't be taken back.",
+  // Nail Techs → tech photo
+  tp_add: 'Add a photo (shown to clients when they book)',
+  tp_change: 'Change photo',
+  tp_remove: 'Remove photo',
+  tp_saved: 'Photo saved',
+  tp_removed: 'Photo removed',
+  tp_hint: 'Tap the circle next to a tech to add their photo. Clients see it when they choose a professional online, so they can find their tech even if they forgot the name.',
 }
 
 export const legalVi = {
+  tp_add: 'Thêm ảnh (khách thấy khi đặt lịch)',
+  tp_change: 'Đổi ảnh',
+  tp_remove: 'Xoá ảnh',
+  tp_saved: 'Đã lưu ảnh',
+  tp_removed: 'Đã xoá ảnh',
+  tp_hint: 'Bấm vào vòng tròn của thợ để thêm ảnh. Khách thấy ảnh khi chọn thợ online, nên dễ tìm lại thợ quen dù quên tên.',
   ce_tab: "Email khách",
   ce_title: "Gửi email cho khách",
   ce_intro: "Gửi tin tức và khuyến mãi cho khách đã đồng ý nhận email. Mỗi email có liên kết huỷ đăng ký, và khách huỷ sẽ tự động bị loại khỏi danh sách.",

@@ -6,6 +6,7 @@ import { formatDateLabel } from '../../utils/schedule.mjs'
 import { bookingApi, getSession, clearSession, saveContact, saveFavouriteTechs } from './bookingApi.js'
 import BookShell from './BookShell.jsx'
 import { LoginForm, PasswordInput, PASSWORD_MIN } from './AccountForms.jsx'
+import TechAvatar from './TechAvatar.jsx'
 
 const MAX_FAVOURITES = 3
 
@@ -72,8 +73,9 @@ function ProfileSection({ data, onProfile }) {
                 return (
                   <button key={t.id} type="button" disabled={saving} onClick={() => toggleTech(t.id)} aria-pressed={on}
                     className={`flex items-center gap-1.5 rounded-full border pl-1 pr-3 py-1 text-sm transition-colors disabled:opacity-60 ${on ? 'border-pink-500 bg-pink-50 text-pink-800 font-semibold' : 'border-gray-200 text-gray-700 hover:border-gray-300'}`}>
-                    <span className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-gray-800" style={{ background: t.color ?? '#fce7f3' }}>
-                      {on ? <Star size={12} className="fill-current" /> : t.name.slice(0, 1).toUpperCase()}
+                    <span className="relative">
+                      <TechAvatar name={t.name} photoUrl={t.photoUrl} color={t.color} size="w-6 h-6 text-xs" />
+                      {on && <Star size={10} className="absolute -right-1 -bottom-1 fill-pink-600 text-pink-600 bg-white rounded-full" />}
                     </span>
                     {t.name}
                   </button>

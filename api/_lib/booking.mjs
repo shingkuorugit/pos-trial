@@ -188,7 +188,7 @@ async function notifyClient(settings, type, email, { subject, text, html }) {
 async function loadCatalog(admin) {
   const [svc, techs, ts, cats, offers, excls] = await Promise.all([
     admin.from('service_catalog').select('*'),
-    admin.from('nail_techs').select('id, name, bio, calendar_color, is_active, bookable_online, sort_order, commission_pct'),
+    admin.from('nail_techs').select('*'), // * so photo_url (042) is optional on older DBs
     admin.from('tech_services').select('tech_id, service_id'),
     admin.from('service_categories').select('*'),
     admin.from('main_category_addons').select('main_category_id, addon_category_id'),
@@ -677,6 +677,9 @@ async function planAt(admin, catalog, settings, guests, date, start, excludeAppt
   return assignment
 }
 
+/** A tech's photo URL for the booking pages (https only), or null. */
+const techPhoto = t => (/^https:\/\/[^\s"'<>]+$/i.test(t.photo_url ?? '') ? t.photo_url : null)
+
 /** Branding fields the public booking pages may see (not the staff-app switch). */
 function publicBrand(b) {
   return {
@@ -718,7 +721,7 @@ const actions = {
         addonIds: catalog.addonIdsFor(s),
       })),
       techs: catalog.techs.map(t => ({
-        id: t.id, name: t.name, bio: t.bio ?? '', color: techColor(t),
+        id: t.id, name: t.name, bio: t.bio ?? '', color: techColor(t), photoUrl: techPhoto(t),
         serviceIds: catalog.services.filter(s => catalog.qualified.has(`${t.id}:${s.id}`)).map(s => s.id),
       })),
     }
@@ -1023,7 +1026,7 @@ const actions = {
     return {
       profile: profileOf(acct), upcoming, history, cutoffHours: settings.cutoffHours,
       // Techs a client can pick as "preferred" (the ones bookable online)
-      techs: catalog.techs.map(t => ({ id: t.id, name: t.name, color: techColor(t) })),
+      techs: catalog.techs.map(t => ({ id: t.id, name: t.name, color: techColor(t), photoUrl: techPhoto(t) })),
     }
   },
 

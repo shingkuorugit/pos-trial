@@ -539,6 +539,7 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 ## Nail Techs page (staff + logins in one place)
 
 - Admin → **Nail Techs** (`/admin/techs`) renders `pages/StaffSettings.jsx` with `section="techs"`: tech list (add/edit name + commission, Inactive switch). Staff **Logins** (create, role/tech link, password reset, remove) are on their own page, Admin → **Logins & Security** (`/admin/logins`, same component with `section="logins"`, owner only); Staff Activity role-change rows link there. The old separate `pages/admin/Techs.jsx` and the top-nav "Staff" item are gone; `/staff-settings` redirects to `/admin/techs`.
+- **Tech photos** (migration 042, `nail_techs.photo_url`): click the round avatar on Admin → Nail Techs (`TechPhoto` in `StaffSettings.jsx`, saves at once; × on hover removes). `db.uploadTechPhoto` resizes to 600px and stores in the public `service-images` bucket under `techs/<id>/` (owner-only write, 037). The booking API sends `photoUrl` (https only) per tech; `/book` shows it on the professional cards, the solo tech chips and the favourites picker (`pages/book/TechAvatar.jsx`, initial on calendar colour when none). `loadCatalog` selects `nail_techs.*` so older DBs without 042 still work.
 - Each tech has a **Services & hours** button (and the name link) → `/admin/techs/:id` (`TechProfile.jsx`): which services they do (`tech_services`), regular hours/rotations, time off.
 
 ## Booking address (book.<salon domain>)

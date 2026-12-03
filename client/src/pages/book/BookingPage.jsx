@@ -5,6 +5,7 @@ import { fmt, formatPhone } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
 import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession, loadFavouriteTechs } from './bookingApi.js'
 import { CreateAccountForm, MarketingCheckbox } from './AccountForms.jsx'
+import TechAvatar from './TechAvatar.jsx'
 import BookShell from './BookShell.jsx'
 import { AccentText } from './BookTheme.jsx'
 import { pushBookingComplete } from './gtm.js'
@@ -356,7 +357,7 @@ export default function BookingPage() {
   }
 
   return (
-    <BookShell salonName={config.salonName} brand={config.brand} gtmId={config.tracking?.gtmId} title={TITLES[step]} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
+    <BookShell salonName={config.salonName} brand={config.brand} gtmId={config.tracking?.gtmId} title={step === 'done' ? TITLES.done : 'Book online'} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
       {step !== 'done' && <Progress step={step} steps={activeSteps} />}
 
       {/* ── 1. Services ── */}
@@ -500,7 +501,7 @@ export default function BookingPage() {
                       <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                         <TechChoice active={chosen === null} onClick={() => setTech(gi, it.mainId, null)} name="Any" sub="Most availability" icon={<Sparkles size={18} />} />
                         {options.map(t => (
-                          <TechChoice key={t.id} active={chosen === t.id} onClick={() => setTech(gi, it.mainId, t.id)} name={t.name} sub={favs.includes(t.id) ? '★ Your favourite' : t.bio} color={t.color} />
+                          <TechChoice key={t.id} active={chosen === t.id} onClick={() => setTech(gi, it.mainId, t.id)} name={t.name} sub={favs.includes(t.id) ? '★ Your favourite' : t.bio} color={t.color} photoUrl={t.photoUrl} />
                         ))}
                       </div>
                     </div>
@@ -572,12 +573,13 @@ export default function BookingPage() {
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Professional</p>
                   <div className="flex gap-2 overflow-x-auto pb-1">
                     <button type="button" onClick={() => chooseSoloTech(null)} aria-pressed={effectiveSoloTechId === null}
-                      className={`shrink-0 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium border ${effectiveSoloTechId === null ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
+                      className={`shrink-0 flex items-center gap-1.5 rounded-full px-3 py-1 min-h-9 text-sm font-medium border ${effectiveSoloTechId === null ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
                       <Sparkles size={13} /> Any
                     </button>
                     {soloTechOptions.map(t => (
                       <button key={t.id} type="button" onClick={() => chooseSoloTech(t.id)} aria-pressed={effectiveSoloTechId === t.id}
-                        className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium border ${effectiveSoloTechId === t.id ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
+                        className={`shrink-0 flex items-center gap-1.5 rounded-full ${t.photoUrl ? 'pl-1' : 'pl-3'} pr-3 py-1 min-h-9 text-sm font-medium border ${effectiveSoloTechId === t.id ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
+                        {t.photoUrl && <TechAvatar name={t.name} photoUrl={t.photoUrl} size="w-7 h-7" />}
                         {t.name}
                       </button>
                     ))}
@@ -710,15 +712,21 @@ export default function BookingPage() {
   )
 }
 
+/** Progress bar: one segment per step, each step's name under its own segment. */
 function Progress({ step, steps }) {
   const idx = steps.indexOf(step)
   const segs = steps.filter(s => s !== 'done')
   return (
-    <div className="flex gap-1.5 mb-5">
+    <ol className="flex gap-1.5 mb-5" aria-label="Booking steps">
       {segs.map((s, i) => (
-        <div key={s} className={`h-1 flex-1 rounded-full ${i <= idx ? 'bg-pink-600' : 'bg-gray-200'}`} />
+        <li key={s} className="flex-1 min-w-0" aria-current={i === idx ? 'step' : undefined}>
+          <div className={`h-1 rounded-full ${i <= idx ? 'bg-pink-600' : 'bg-gray-200'}`} />
+          <p className={`mt-1.5 text-[11px] sm:text-xs leading-tight ${i === idx ? 'font-semibold text-gray-900' : i < idx ? 'text-pink-600' : 'text-gray-400'}`}>
+            {TITLES[s]}
+          </p>
+        </li>
       ))}
-    </div>
+    </ol>
   )
 }
 
@@ -770,6 +778,11 @@ function GroupTiming({ count, maxStay, onChange, sharedTechName }) {
   )
 }
 
+/** One professional doing every service, each starting as the last ends (no gaps). */
+function oneStretch(services) {
+  return services.length > 1 && services.every((s, i) => s.tech === services[0].tech && (i === 0 || s.start === services[i - 1].end))
+}
+
 /** Exact times for every person, shown before the client confirms. */
 function ScheduleBreakdown({ plan, staggered }) {
   return (
@@ -793,7 +806,18 @@ function ScheduleBreakdown({ plan, staggered }) {
               {staggered && <span className="normal-case font-normal"> · starts {formatMinutes(g.services[0].start)}</span>}
             </p>
           )}
-          {g.services.map((s, i) => (
+          {oneStretch(g.services) ? (
+            // Same professional, back to back: one time range, services listed under it
+            <div className="flex gap-3 py-1 text-sm">
+              <span className="w-[8.5rem] shrink-0 text-gray-900 font-medium tabular-nums">
+                {formatMinutes(g.services[0].start)} – {formatMinutes(g.services.at(-1).end)}
+              </span>
+              <div className="min-w-0 text-gray-800">
+                {g.services.map((s, i) => <p key={i} className={i ? 'mt-1' : ''}>{s.name}</p>)}
+                <p className="text-gray-400 mt-1">with {g.services[0].tech}</p>
+              </div>
+            </div>
+          ) : g.services.map((s, i) => (
             <div key={i} className="flex gap-3 py-1 text-sm">
               <span className="w-[8.5rem] shrink-0 text-gray-900 font-medium tabular-nums">{formatMinutes(s.start)} – {formatMinutes(s.end)}</span>
               <span className="text-gray-800 min-w-0">{s.name}<span className="text-gray-400"> · {s.tech}</span></span>
@@ -811,13 +835,12 @@ function ScheduleBreakdown({ plan, staggered }) {
   )
 }
 
-function TechChoice({ active, onClick, name, sub, color, icon }) {
+function TechChoice({ active, onClick, name, sub, color, icon, photoUrl }) {
   return (
     <button type="button" onClick={onClick}
       className={`rounded-2xl border p-2.5 text-center transition-colors ${active ? 'border-pink-500 ring-1 ring-pink-500 bg-pink-50' : 'border-gray-200 hover:border-gray-300 bg-white'}`}>
-      <span className="w-11 h-11 rounded-full mx-auto flex items-center justify-center font-bold text-gray-800 mb-1.5"
-        style={{ background: color ?? '#fce7f3' }}>
-        {icon ?? name.slice(0, 1).toUpperCase()}
+      <span className="flex justify-center mb-1.5">
+        <TechAvatar name={name} photoUrl={photoUrl} color={color} size="w-14 h-14 text-lg">{icon}</TechAvatar>
       </span>
       <span className="block text-sm font-semibold text-gray-900 truncate">{name}</span>
       {sub && <span className="block text-[11px] text-gray-500 leading-tight line-clamp-2">{sub}</span>}

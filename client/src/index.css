@@ -49,3 +49,6 @@ body {
   -webkit-background-clip: text; background-clip: text; color: transparent;
   padding-right: 0.06em;
 }
+
+/* Date boxes open their calendar on any click (utils/datePickerClick.js) */
+input:is([type="date"], [type="month"], [type="week"], [type="datetime-local"]):not(:disabled):not([readonly]) { cursor: pointer; }

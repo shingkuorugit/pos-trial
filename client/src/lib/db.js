@@ -223,6 +223,24 @@ export const db = {
     return pub.publicUrl
   },
 
+  /** Tech photo (migration 042): resized, public bucket under techs/, fresh path each time. Owner only. */
+  async uploadTechPhoto(techId, file) {
+    const blob = await resizeImageForUpload(file, { maxDim: 600 })
+    const path = `techs/${techId}/${Date.now()}.jpg`
+    const { error: upErr } = await supabase.storage.from('service-images')
+      .upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' })
+    if (upErr) throw new Error(upErr.message)
+    const { data: pub } = supabase.storage.from('service-images').getPublicUrl(path)
+    const { error } = await supabase.from('nail_techs').update({ photo_url: pub.publicUrl }).eq('id', techId)
+    if (error) throw new Error(/photo_url/.test(error.message) ? 'Run database update 042 first (tech photos).' : error.message)
+    return pub.publicUrl
+  },
+
+  async removeTechPhoto(techId) {
+    const { error } = await supabase.from('nail_techs').update({ photo_url: null }).eq('id', techId)
+    if (error) throw new Error(error.message)
+  },
+
   async removeServiceImage(serviceId) {
     const { error } = await supabase.from('service_catalog').update({ image_url: null }).eq('id', serviceId)
     if (error) throw new Error(error.message)

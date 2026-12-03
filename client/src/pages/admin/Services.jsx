@@ -588,6 +588,13 @@ export default function Services() {
                 {DURATIONS.map(m => <option key={m} value={m}>{formatDuration(m)}</option>)}
               </select>
             </div>
+            <div className="col-span-2">
+              <label className="block text-xs font-medium text-gray-600 mb-1">{t.sv_description}</label>
+              <textarea rows={2} maxLength={300} value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+                placeholder={t.sv_descriptionPh}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+              <p className="text-[11px] text-gray-400 mt-0.5">{t.sv_descriptionHint} {t.sv_photoAfterSave}</p>
+            </div>
           </div>
           <div className="flex gap-2">
             <button type="button" onClick={cancel} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.services_cancel}</button>
