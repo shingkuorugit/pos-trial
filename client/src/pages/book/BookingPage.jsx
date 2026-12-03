@@ -55,6 +55,7 @@ export default function BookingPage() {
   // Solo booking only: one requested tech (or null = Any) for the whole visit,
   // chosen on the merged time step instead of a separate Professionals step.
   const [soloTechId, setSoloTechId] = useState(null)
+  const [stickyRef, stuck] = useStuck() // category bar: see-through until it sticks under the header
   const [slot, setSlot] = useState(null)
   const [slotRefresh, setSlotRefresh] = useState(0)
   const [timeError, setTimeError] = useState('')
@@ -420,7 +421,7 @@ export default function BookingPage() {
                   </div>
                 )}
 
-                <div className="book-sticky flex gap-2 overflow-x-auto pb-3 mb-3 -mx-4 px-4 sticky top-14 bg-gray-50 z-10 pt-1">
+                <div ref={stickyRef} data-stuck={stuck ? '' : undefined} className="book-sticky flex gap-2 overflow-x-auto pb-3 mb-3 -mx-4 px-4 sticky top-14 z-10 pt-1">
                   {categories.map(c => (
                     <button key={c} type="button" onClick={() => setCategory(c)}
                       className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium border ${c === currentCategory ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
@@ -776,6 +777,32 @@ function GroupTiming({ count, maxStay, onChange, sharedTechName }) {
       )}
     </div>
   )
+}
+
+/**
+ * [ref, stuck]: true while a `position: sticky` element is pinned under the
+ * header (it then gets a frosted background so the services scrolling under it
+ * stay readable); false while it sits in its normal place (fully see-through).
+ */
+function useStuck() {
+  const ref = useRef(null)
+  const [stuck, setStuck] = useState(false)
+  useEffect(() => {
+    let frame = 0
+    const check = () => {
+      frame = 0
+      const el = ref.current
+      if (!el) return
+      const top = parseFloat(getComputedStyle(el).top) || 0
+      setStuck(el.getBoundingClientRect().top <= top + 0.5 && window.scrollY > 0)
+    }
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(check) }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    onScroll()
+    return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); cancelAnimationFrame(frame) }
+  }, [])
+  return [ref, stuck]
 }
 
 /** One professional doing every service, each starting as the last ends (no gaps). */

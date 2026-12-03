@@ -28,7 +28,13 @@ body {
 .book-themed h1, .book-themed .book-heading { font-family: var(--book-heading-font, inherit); font-weight: var(--book-heading-weight, 700); }
 /* Bars that stick under the header (category chips) take the page background */
 /* Solid (never see-through), so scrolling content can't show behind their text */
-.book-themed .book-sticky { background-color: var(--book-bg, var(--color-gray-50)); top: var(--book-header-h, 3.5rem); scrollbar-width: thin; }
+.book-themed .book-sticky { background-color: transparent; top: var(--book-header-h, 3.5rem); scrollbar-width: thin; transition: background-color .15s, box-shadow .15s; }
+/* Pinned under the header (BookingPage useStuck): frosted, so services scrolling underneath stay out of the way */
+.book-themed .book-sticky[data-stuck] {
+  background-color: color-mix(in srgb, var(--book-bg, #f9fafb) 78%, transparent);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.04);
+}
 .book-themed[data-glass] .book-header { background-color: var(--book-bg, #ffffff); }
 
 /* Corners: Tailwind's rounded-* read these variables */
