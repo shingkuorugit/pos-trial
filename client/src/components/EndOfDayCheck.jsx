@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, ShieldAlert, Receipt } from 'lucide-react'
 import { db } from '../lib/db.js'
+import { useWalkinOn } from '../hooks/useWalkin.js'
 import { fmt } from '../utils/calculations.js'
 import { addDays, salonToUtc, utcToSalon, formatMinutes } from '../utils/schedule.mjs'
 import { STATUS_STYLE, totalLabel } from '../utils/calendar.js'
@@ -14,6 +15,7 @@ const OPEN = ['pending', 'booked', 'arrived', 'started']
  * actions flagged for review that day.
  */
 export default function EndOfDayCheck({ t, date, isOwner }) {
+  const walkinOn = useWalkinOn() === true
   const [state, setState] = useState(null) // { open: [], flagged: number|null }
 
   useEffect(() => {
@@ -60,7 +62,7 @@ export default function EndOfDayCheck({ t, date, isOwner }) {
                   </span>
                   <Link to={`/calendar?date=${date}&appt=${a.id}`} className="text-xs text-gray-600 hover:underline">{t.eod_open_btn}</Link>
                   {a.status !== 'pending' && (
-                    <Link to={`/slips/new?appointment=${a.id}`}
+                    <Link to={`${walkinOn ? '/checkout' : '/slips/new'}?appointment=${a.id}`}
                       className="flex items-center gap-1 bg-pink-600 text-white rounded-lg px-2.5 py-1 text-xs font-semibold hover:bg-pink-700">
                       <Receipt size={12} /> {t.eod_checkout}
                     </Link>

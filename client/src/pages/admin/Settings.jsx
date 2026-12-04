@@ -15,6 +15,8 @@ import SaveBar, { useSaveStatus } from '../../components/SaveBar.jsx'
 import { toast } from '../../components/Toast.jsx'
 import { useDragSort, moveItem, DragHandle, OrderArrows } from '../../components/DragSort.jsx'
 import SetupChecklist from '../../components/SetupChecklist.jsx'
+import WalkinVersion from '../../components/WalkinVersion.jsx'
+import WalkinSwitch from '../../components/WalkinSwitch.jsx'
 import { CORE_VERSION, BUILD_SHA, BUILD_TIME } from '../../version.js'
 
 function SettingRow({ label, hint, children }) {
@@ -277,6 +279,7 @@ export default function AdminSettings({ section = 'salon' }) {
       {section === 'salon' && <>
         <ResetRequestBanner salonName={settings.salon_name || ''} />
         <SetupChecklist />
+        <WalkinSwitch />
       </>}
 
       {(section === 'salon' || section === 'loyalty') && (
@@ -730,6 +733,7 @@ export default function AdminSettings({ section = 'salon' }) {
       )}
 
       <SaveBar dirty={dirty} {...saveState} onSave={() => saveAll()} onDiscard={discardAll} />
+      {section === 'salon' && <WalkinVersion />}
     </div>
   )
 }

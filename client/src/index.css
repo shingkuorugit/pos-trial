@@ -58,3 +58,6 @@ body {
 
 /* Date boxes open their calendar on any click (utils/datePickerClick.js) */
 input:is([type="date"], [type="month"], [type="week"], [type="datetime-local"]):not(:disabled):not([readonly]) { cursor: pointer; }
+
+/* Short screens (iPad landscape, small laptops): the walk-in checkout uses `short:` to tighten up. */
+@custom-variant short (@media (max-height: 820px));

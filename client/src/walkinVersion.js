@@ -1,0 +1,100 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Walk-in version + what has been updated so far — shown at the bottom of
+// Admin → Settings (Salon & payments), so you can tell which walk-in build a
+// salon's portal runs. (The booking core has its own number in src/version.js.)
+//
+// WHEN YOU SHIP A WALK-IN CHANGE: add an entry to the TOP of WALKIN_CHANGELOG and
+// set WALKIN_VERSION to the same number.
+//   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
+// ─────────────────────────────────────────────────────────────────────────────
+export const WALKIN_VERSION = '0.13.0'
+
+// Filled in at build time by vite.config.js (commit + build time).
+export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
+export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
+
+// Newest first. en + vi for each note (owners read this).
+export const WALKIN_CHANGELOG = [
+  { version: '0.13.0', notes: [
+    { en: 'New on/off switch for the big-button checkout (Admin → Settings → Salon & payments). Off = the app works exactly like the booking core: no Checkout menu, and Calendar → Checkout opens the slip form', vi: 'Thêm nút bật/tắt tính tiền nút lớn (Quản trị → Cài đặt → Salon & thanh toán). Tắt = ứng dụng hoạt động y như bản đặt lịch gốc: không có mục Tính tiền, và Thanh toán từ Lịch mở phiếu thường' },
+  ] },
+  { version: '0.12.0', notes: [
+    { en: 'New Book a time button next to Start service: shows the free times for the services in the cart (today and the next days), then books the customer for the time chosen', vi: 'Nút Đặt giờ mới cạnh Bắt đầu làm: hiện các giờ còn trống cho dịch vụ trong giỏ (hôm nay và những ngày tới), rồi đặt giờ cho khách' },
+  ] },
+  { version: '0.11.1', notes: [
+    { en: 'Every checkout screen now follows the tile size (List / Small / Medium / Large): Pay, In progress, tech PIN, cancel / undo, pick-a-line and undo-sale', vi: 'Mọi màn hình thanh toán nay theo cỡ ô (Danh sách / Nhỏ / Vừa / Lớn): Thanh toán, Đang làm, mã PIN, huỷ / hoàn tác, chọn dòng và hoàn tác bán hàng' },
+  ] },
+  { version: '0.11.0', notes: [
+    { en: 'Add name now searches the client list as you type — tap a match to use that client, or press OK to save just the name', vi: 'Thêm tên nay tìm trong danh sách khách khi đang gõ — chạm vào kết quả để chọn khách, hoặc bấm OK để chỉ lưu tên' },
+  ] },
+  { version: '0.10.5', notes: [
+    { en: 'Discount: amount box on top with a $ / % toggle; Add name is now a card at the top of the screen so the iPad keyboard never covers it', vi: 'Giảm giá: ô số tiền ở trên cùng với nút gạt $ / %; Thêm tên nay là thẻ nhỏ ở đầu màn hình nên bàn phím iPad không che được' },
+  ] },
+  { version: '0.10.4', notes: [
+    { en: 'Discount, name, phone, code and price screens follow the tile size and fit on the screen (discount is two columns); the name box no longer hides behind the iPad keyboard and the page no longer stays zoomed in afterwards', vi: 'Các màn hình giảm giá, tên, số điện thoại, mã và giá theo cỡ ô và vừa màn hình (giảm giá chia hai cột); ô nhập tên không còn bị bàn phím iPad che và trang không còn bị phóng to sau đó' },
+  ] },
+  { version: '0.10.3', notes: [
+    { en: 'Checkout: removed the second language button (use the one at the top of the screen next to Sign out)', vi: 'Thanh toán: bỏ nút đổi ngôn ngữ thứ hai (dùng nút ở trên cùng cạnh Đăng xuất)' },
+  ] },
+  { version: '0.10.2', notes: [
+    { en: 'Checkout: smaller title, In progress, tile-size and language buttons; the checkout window (cart) grows or shrinks with the tile size chosen (List is smallest, Large is biggest)', vi: 'Thanh toán: tiêu đề và các nút Đang làm, cỡ ô, ngôn ngữ nhỏ hơn; giỏ hàng to hay nhỏ theo cỡ ô đã chọn (Danh sách nhỏ nhất, Lớn to nhất)' },
+  ] },
+  { version: '0.10.1', notes: [
+    { en: 'Smaller number pad on the code and price screens; OK and Back stay visible at the bottom; the pad no longer re-attaches its keyboard listener on every key', vi: 'Bàn phím số nhỏ hơn ở màn hình mã và giá; nút OK và Quay lại luôn hiện ở dưới; bàn phím số không còn gắn lại bộ lắng nghe phím mỗi lần bấm' },
+  ] },
+  { version: '0.10.0', notes: [
+    { en: 'Checkout: choose the tile size (List, Small, Medium, Large) with the buttons at the top — remembered on each device; the language switch is now one button', vi: 'Thanh toán: chọn cỡ ô (Danh sách, Nhỏ, Vừa, Lớn) bằng các nút ở trên — nhớ theo từng thiết bị; nút đổi ngôn ngữ nay chỉ còn một nút' },
+  ] },
+  { version: '0.9.4', notes: [
+    { en: 'Checkout on iPad: services get most of the cart; Start service and Pay sit side by side, the four extra buttons and Start over are smaller', vi: 'Thanh toán trên iPad: dịch vụ chiếm phần lớn giỏ hàng; nút Bắt đầu và Thanh toán nằm cạnh nhau, bốn nút phụ và nút Làm lại nhỏ hơn' },
+  ] },
+  { version: '0.9.3', notes: [
+    { en: 'Checkout on short screens (iPad): the cart tightens up so the list of services is always visible above the totals and Pay', vi: 'Thanh toán trên màn hình thấp (iPad): giỏ hàng gọn lại để danh sách dịch vụ luôn hiện phía trên tổng tiền và nút Thanh toán' },
+  ] },
+  { version: '0.9.2', notes: [
+    { en: 'Checkout: services now show one button per category; tap a category to see its services (less scrolling on the iPad)', vi: 'Thanh toán: dịch vụ nay hiện mỗi nhóm một nút; chạm vào nhóm để xem các dịch vụ (ít phải cuộn hơn trên iPad)' },
+  ] },
+  { version: '0.9.1', notes: [
+    { en: 'Checkout fits the iPad screen: smaller tiles, cart and Pay button always fully visible, tiles scroll on their own, and the Done button stays at the bottom while picking add-ons', vi: 'Màn hình thanh toán vừa với iPad: ô nhỏ hơn, giỏ hàng và nút Thanh toán luôn hiện đủ, các ô tự cuộn riêng, và nút Xong luôn nằm dưới khi chọn dịch vụ thêm' },
+  ] },
+  { version: '0.9.0', notes: [
+    { en: 'New service menu template and import: works out categories, which are add-on categories, descriptions, lengths and Vietnamese names, and shows a preview before saving', vi: 'Tệp mẫu và cách nhập dịch vụ mới: tự nhận ra nhóm, nhóm dịch vụ thêm, mô tả, thời gian và tên tiếng Việt, và cho xem trước khi lưu' },
+    { en: 'Start from a menu now includes Vietnamese names, lengths, add-on rules and pick-one groups', vi: 'Bảng dịch vụ mẫu nay có tên tiếng Việt, thời gian, quy tắc dịch vụ thêm và nhóm chọn một' },
+  ] },
+  { version: '0.8.1', notes: [
+    { en: 'The number pad also accepts the keyboard: number row and numpad, Backspace to delete, Enter to confirm codes and prices', vi: 'Bàn phím số trên màn hình cũng nhận phím từ bàn phím: hàng số và numpad, Backspace để xóa, Enter để xác nhận mã và giá' },
+  ] },
+  { version: '0.8.0', notes: [
+    { en: 'Cancel service on each In progress customer — needs the owner void code and a reason', vi: 'Hủy dịch vụ cho khách đang làm — cần mã hủy của chủ tiệm và lý do' },
+    { en: 'Undo last sale: free for the first minute, then needs the owner void code; a reason is always asked', vi: 'Hủy phiếu vừa rồi: miễn phí trong phút đầu, sau đó cần mã hủy của chủ tiệm; luôn hỏi lý do' },
+    { en: 'Admin → Checkout: set the owner void code', vi: 'Admin → Tính tiền: đặt mã hủy của chủ tiệm' },
+    { en: 'Daily Close lists sales voided and services cancelled that day, with reasons', vi: 'Đóng ngày liệt kê phiếu bị hủy và dịch vụ bị hủy trong ngày, kèm lý do' },
+  ] },
+  { version: '0.7.0', notes: [
+    { en: 'In progress button: lists customers who started but are not checked out yet — tap one to check out', vi: 'Nút Đang làm: danh sách khách đã bắt đầu nhưng chưa tính tiền — bấm vào để tính tiền' },
+    { en: 'Add name: put a customer\'s name on the sale without a phone number', vi: 'Thêm tên: ghi tên khách vào phiếu mà không cần số điện thoại' },
+    { en: 'The menu on the left no longer shrinks on the checkout page', vi: 'Menu bên trái không còn thu nhỏ ở trang tính tiền' },
+  ] },
+  { version: '0.6.0', notes: [
+    { en: 'Start service: puts the customer on the calendar now, and warns if the tech has an appointment in the way', vi: 'Bắt đầu làm: ghi khách vào lịch ngay, và báo nếu thợ có lịch hẹn vướng' },
+    { en: 'Checkout from the calendar opens the big-button checkout', vi: 'Tính tiền từ lịch mở màn hình nút lớn' },
+    { en: 'Roomier iPad layout and a taller summary; sidebar tab renamed WALK-IN/Checkout', vi: 'Giao diện iPad thoáng hơn, phần tổng kết cao hơn; đổi tên thành KHÁCH VÃNG LAI/Tính tiền' },
+  ] },
+  { version: '0.5.0', notes: [
+    { en: 'Admin → Checkout: access code (starts as 1234), staff PINs, undo time', vi: 'Admin → Tính tiền: mã cho phép (ban đầu là 1234), mã PIN của thợ, thời gian hủy phiếu' },
+    { en: 'Change price, discount, add phone number, undo last sale', vi: 'Đổi giá, giảm giá, thêm số điện thoại, hủy phiếu vừa rồi' },
+    { en: 'A sale that fails to save its services is no longer left half-saved', vi: 'Phiếu không lưu được dịch vụ sẽ không còn bị lưu dở' },
+  ] },
+  { version: '0.4.0', notes: [
+    { en: 'Pay screen: cash (with change due), credit, debit, gift card, e-transfer and split; card tips', vi: 'Màn hình thanh toán: tiền mặt (có tiền thối), thẻ tín dụng, ghi nợ, thẻ quà tặng, chuyển khoản, chia nhiều cách; tip bằng thẻ' },
+  ] },
+  { version: '0.3.0', notes: [
+    { en: 'Big-button checkout: choose tech (optional PIN), services and add-ons, cart always visible', vi: 'Tính tiền nút lớn: chọn thợ (có thể có PIN), dịch vụ và dịch vụ thêm, giỏ luôn hiện' },
+  ] },
+  { version: '0.2.0', notes: [
+    { en: 'Tiếng Việt / English button, remembered on each device; Vietnamese service names', vi: 'Nút Tiếng Việt / English, nhớ theo từng máy; tên dịch vụ tiếng Việt' },
+  ] },
+  { version: '0.1.0', notes: [
+    { en: 'Walk-in foundations: PIN and access-code storage, add-on rules', vi: 'Nền tảng khách vãng lai: lưu mã PIN và mã cho phép, quy tắc dịch vụ thêm' },
+  ] },
+]

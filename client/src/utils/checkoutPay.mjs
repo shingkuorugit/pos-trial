@@ -1,0 +1,122 @@
+// Pay-screen math for the walk-in checkout — pure, so it can be tested and so the
+// saved slip always balances: Σ payment columns = slip.total + tips.
+//
+// A sale is paid by a list of `pays`, each covering part of the bill:
+//   { method: 'cash'|'credit'|'debit'|'gift_card'|'etransfer', base, tip }
+//     base  the part of the bill (before any card fee) this payment covers
+//     tip   card tip added on top (credit/debit only; cash tips aren't recorded)
+//
+// Same rules as the slip form (utils/calculations.js):
+//   • tax on (subtotal − discount); tips are never taxed
+//   • cash discount (cash_discount_pct) only when EVERY payment is cash
+//   • credit card fee (credit_surcharge_*) on the credit amount incl. its tip;
+//     'fixed' mode = one flat fee when any credit is used
+//   • slip.total = service total + card fee − cash discount; surcharge_amount = fee − cash discount
+
+export const PAY_METHODS = ['cash', 'credit', 'debit', 'gift_card', 'etransfer']
+export const CARD_METHODS = ['credit', 'debit']
+
+const r2 = n => Math.round((Number(n) || 0) * 100) / 100
+
+export function computeSale({ subtotal, discount = 0, taxRate = 0, settings = {}, pays = [] }) {
+  const taxable = Math.max(r2(subtotal) - r2(discount), 0)
+  const tax = r2(taxable * (Number(taxRate) || 0))
+  const serviceTotal = r2(taxable + tax)
+
+  const cashPct = Number(settings.cash_discount_pct) || 0
+  const allCash = pays.length > 0 && pays.every(p => p.method === 'cash')
+  const cashDiscount = allCash && cashPct > 0 ? r2(taxable * cashPct / 100) : 0
+
+  const feeValue = Number(settings.credit_surcharge_value) || 0
+  const feeMode = settings.credit_surcharge_mode === 'fixed' ? 'fixed' : 'percent'
+  const creditBase = r2(pays.filter(p => p.method === 'credit').reduce((s, p) => s + r2(p.base) + r2(p.tip), 0))
+  const cardFee = feeValue > 0 && creditBase > 0 ? (feeMode === 'fixed' ? r2(feeValue) : r2(creditBase * feeValue / 100)) : 0
+
+  const tips = r2(pays.reduce((s, p) => s + (CARD_METHODS.includes(p.method) ? r2(p.tip) : 0), 0))
+  const billDue = r2(serviceTotal - cashDiscount)
+  const paidBase = r2(pays.reduce((s, p) => s + r2(p.base), 0))
+  const remaining = r2(billDue - paidBase)
+
+  const payment = Object.fromEntries(PAY_METHODS.map(m => [m, 0]))
+  for (const p of pays) payment[p.method] = r2(payment[p.method] + r2(p.base) + (CARD_METHODS.includes(p.method) ? r2(p.tip) : 0))
+  payment.credit = r2(payment.credit + cardFee)
+
+  const total = r2(serviceTotal + cardFee - cashDiscount)
+  return {
+    discount: r2(Math.min(r2(discount), r2(subtotal))), taxable, tax, serviceTotal, cashDiscount, cardFee, tips, billDue, remaining,
+    total, surcharge: r2(cardFee - cashDiscount), grandTotal: r2(total + tips), payment,
+  }
+}
+
+/** What's left to pay if the rest were paid with `method` (cash may get the cash discount). */
+export function dueWith(args, method) {
+  return computeSale({ ...args, pays: [...(args.pays ?? []), { method, base: 0, tip: 0 }] }).remaining
+}
+
+/**
+ * Split a card tip between the techs on the sale by the value of their services
+ * (equal shares if every price is 0). The last tech gets the rounding remainder.
+ * Returns { [techId]: amount }.
+ */
+export function splitTip(amount, lines) {
+  const total = r2(amount)
+  const techIds = [...new Set(lines.map(l => l.techId))]
+  if (!(total > 0) || techIds.length === 0) return {}
+  const value = id => r2(lines.filter(l => l.techId === id).reduce((s, l) => s + (Number(l.price) || 0), 0))
+  const allValue = r2(techIds.reduce((s, id) => s + value(id), 0))
+  const out = {}
+  let left = total
+  techIds.forEach((id, i) => {
+    const share = i === techIds.length - 1 ? left
+      : r2(allValue > 0 ? total * value(id) / allValue : total / techIds.length)
+    out[id] = r2(share)
+    left = r2(left - share)
+  })
+  return out
+}
+
+/** Quick "cash from customer" amounts: exact, then the next round bills up. */
+export function cashQuickAmounts(due) {
+  const d = r2(due)
+  if (!(d > 0)) return []
+  const ups = [5, 10, 20, 50, 100].map(b => Math.ceil(d / b) * b)
+  return [...new Set([d, ...ups])].filter(x => x >= d).sort((a, b) => a - b).slice(0, 5)
+}
+
+/**
+ * The slip for db.addSlip. Commission follows the slip form: on the catalog
+ * price when it has one (discounts/price changes don't cut a tech's commission),
+ * otherwise on the price charged.
+ */
+export function buildSlip({ cart, techs, services, sale, tipByTech = {}, taxRate, userId, date, giftCardNumber = null, discountReason = null }) {
+  const techOf = id => techs.find(t => t.id === id)
+  const svcOf = id => services.find(s => s.id === id)
+  const subtotal = cart.lines.reduce((s, l) => s + (Number(l.price) || 0), 0)
+  const line_items = cart.lines.map(l => {
+    const tech = techOf(l.techId)
+    const svc = svcOf(l.serviceId)
+    const pct = Number(tech?.commission_pct) || 0
+    const base = Number(svc?.price) > 0 ? Number(svc.price) : r2(l.price)
+    return {
+      id: l.id, techId: l.techId, techName: tech?.name ?? '', techCommissionPct: pct,
+      serviceId: l.serviceId, serviceName: svc?.name ?? '', serviceCategory: svc?.category ?? '',
+      price: r2(l.price), commission_base: base, commission_amount: r2(base * pct),
+    }
+  })
+  const tips = Object.entries(tipByTech).filter(([, v]) => v > 0)
+    .map(([techId, v]) => ({ techId, techName: techOf(techId)?.name ?? '', cash_tip: 0, card_tip: r2(v) }))
+
+  return {
+    date, clientId: cart.client?.id ?? null, clientName: cart.client?.name || cart.customerName || 'Walk-in',
+    created_by: userId, status: 'open', is_voided: false,
+    discount_amount: r2(Math.min(sale.discount, r2(subtotal))), discount_reason: sale.discount > 0 ? (cart.discount?.reason || discountReason) : null,
+    payment_cash: sale.payment.cash, payment_credit: sale.payment.credit, payment_debit: sale.payment.debit,
+    payment_gift_card: sale.payment.gift_card, payment_etransfer: sale.payment.etransfer,
+    gift_card_number: sale.payment.gift_card > 0 ? giftCardNumber : null,
+    tax_rate: Number(taxRate) || 0,
+    subtotal: r2(subtotal),
+    tax_amount: sale.tax, surcharge_amount: sale.surcharge, total: sale.total,
+    notes: null, referral_credits_used: 0, loyalty_credits_earned: 0, referral_discount_amount: 0,
+    gift_card_sales_total: 0, line_items, tips, gift_card_sales: [],
+  }
+}

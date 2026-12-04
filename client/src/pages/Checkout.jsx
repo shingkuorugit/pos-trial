@@ -1,0 +1,535 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, Undo2, X, Users } from 'lucide-react'
+import { db } from '../lib/db.js'
+import { useLanguage } from '../context/LanguageContext'
+import { useAuth } from '../context/AuthContext'
+import { atLeast } from '../utils/roles.js'
+import ViewSwitch from '../components/checkout/ViewSwitch.jsx'
+import { cleanView, gridClass, cartColsClass, stepSizes, bigSizes, VIEW_KEY } from '../utils/viewSize.mjs'
+import CartPanel from '../components/checkout/CartPanel.jsx'
+import PinStep from '../components/checkout/PinStep.jsx'
+import PriceStep from '../components/checkout/PriceStep.jsx'
+import PayScreen from '../components/checkout/PayScreen.jsx'
+import CodeStep from '../components/checkout/CodeStep.jsx'
+import DiscountStep from '../components/checkout/DiscountStep.jsx'
+import PhoneStep from '../components/checkout/PhoneStep.jsx'
+import NameStep from '../components/checkout/NameStep.jsx'
+import SlotsStep from '../components/checkout/SlotsStep.jsx'
+import VoidFlow from '../components/checkout/VoidFlow.jsx'
+import { undoNeedsCode } from '../utils/voidReasons.mjs'
+import { TechTile, ServiceTile } from '../components/checkout/Tiles.jsx'
+import { buildAddonResolver } from '../utils/addons.mjs'
+import {
+  addGroup, removeGroup, emptyCart, groupsOf, sanitizeCart, subtotalOf,
+  setLinePrice, setDiscount, setClient, setCustomerName, nameOf,
+} from '../utils/checkoutCart.mjs'
+import { fmt, torontoToday } from '../utils/calculations.js'
+import { salonNowMinutes, formatMinutes, utcToSalon } from '../utils/schedule.mjs'
+import { planStart, findConflicts, toItems, cartFromAppointment, floor5 } from '../utils/startService.mjs'
+import { fill } from '../utils/adminTranslations.js'
+import { dayLabel } from '../utils/bookLater.mjs'
+import { toast } from '../components/Toast.jsx'
+
+const CART_KEY = 'checkout_cart'
+const LAST_KEY = 'checkout_last_sale'
+const readJson = key => { try { return JSON.parse(sessionStorage.getItem(key)) } catch { return null } }
+const writeJson = (key, v) => { try { if (v == null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(v)) } catch { /* ignore */ } }
+
+/**
+ * Big-block checkout (walk-in core home screen). Steps:
+ *   tech → (pin) → services → (addons) → (price) → back to tech … → pay
+ *   side trips from the cart: change price / discount (access code), add phone
+ * The cart and the last sale (for "Undo last sale") live in sessionStorage so a
+ * refresh doesn't lose them.
+ */
+export default function Checkout() {
+  const { t, svcName, lang } = useLanguage()
+  const { role } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const apptParam = searchParams.get('appointment')
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [cart, setCart] = useState(() => sanitizeCart(readJson(CART_KEY)))
+  const [step, setStep] = useState('tech')   // tech | pin | services | addons | price | pay | code | pickLine | linePrice | discount | phone | undo
+  const [techId, setTechId] = useState(null)
+  const [view, setViewState] = useState(() => { try { return cleanView(localStorage.getItem(VIEW_KEY)) } catch { return cleanView() } })
+  const setView = v => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } }
+  const [returnStep, setReturnStep] = useState(null) // after Add name / Add phone, go back here instead of the first screen
+  const [bookPrompt, setBookPrompt] = useState(null) // { date, min } waiting for Yes
+  const [slotsKey, setSlotsKey] = useState(0)        // bump to reload the free times
+  const [cat, setCat] = useState(null)      // category open on the services step (null = category buttons)
+  const [verified, setVerified] = useState(() => new Set()) // techs whose PIN was entered for this customer
+  const [draft, setDraft] = useState(null)   // { main, addons: [service], prices: { [id]: number } }
+  const [priceFor, setPriceFor] = useState(null)
+  const [payCart, setPayCart] = useState(null) // the cart being paid (kept after the cart is cleared)
+  const [unlocked, setUnlocked] = useState(false) // access code entered for this customer
+  const [after, setAfter] = useState(null)        // where the access code leads: 'pickLine' | 'discount'
+  const [editLine, setEditLine] = useState(null)
+  const [lastSale, setLastSale] = useState(() => readJson(LAST_KEY)) // { slipId, at, total, cart }
+  const [now, setNow] = useState(() => Date.now())
+  const [startBusy, setStartBusy] = useState(false)
+  const [startPrompt, setStartPrompt] = useState(null) // { plan, conflicts, today } — tech not free for the whole service
+  const [notice, setNotice] = useState('')
+  const [voidCtx, setVoidCtx] = useState(null) // { kind: 'cancel', appt } | { kind: 'undo' }
+  const [started, setStarted] = useState([]) // appointments in the chair, not checked out yet
+
+  useEffect(() => {
+    Promise.all([
+      db.getTechs(), db.getServices(), db.getSettings(), db.getServiceCategories(),
+      db.getMainCategoryAddons(), db.getCategoryAddonExclusions(), db.getTechServices(), db.getDiscountPresets(),
+    ]).then(([techs, services, settings, categories, offers, exclusions, techServices, presets]) => {
+      setData({
+        techs: techs.filter(x => x.is_active).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name)),
+        services: services.filter(s => s.is_active),
+        settings, techServices, presets,
+        resolver: buildAddonResolver({ services: services.filter(s => s.is_active), categories, offers, exclusions }),
+      })
+    }).catch(e => setError(e.message || String(e)))
+  }, [])
+
+  // Put an appointment (Calendar → Checkout, or the In progress list) into the cart, ready to pay.
+  function loadAppointment(appt) {
+    const r = cartFromAppointment(appt, { services: data.services, isAddon: data.resolver.isAddon })
+    if (r.error) { setNotice(r.error === 'gone' ? t.wk_apptGone : t.wk_apptMissingSvc); return }
+    setCart(r.cart); setPayCart(null); setUnlocked(false); setVerified(new Set()); setTechId(null); setDraft(null); setStep('tech')
+  }
+
+  // /checkout?appointment=<id> (Calendar → Checkout): pay for a booked / started appointment.
+  useEffect(() => {
+    if (!data || !apptParam) return
+    let alive = true
+    db.getAppointment(apptParam).then(appt => {
+      if (!alive) return
+      setSearchParams({}, { replace: true })
+      loadAppointment(appt)
+    }).catch(e => { if (alive) setNotice(e.message || String(e)) })
+    return () => { alive = false }
+  }, [data, apptParam]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Who is being served right now (refreshed each time we are back on the first screen).
+  useEffect(() => {
+    if (!data || step !== 'tech') return
+    let alive = true
+    db.getStartedAppointments().then(a => { if (alive) setStarted(a) }).catch(() => {})
+    return () => { alive = false }
+  }, [data, step])
+
+  useEffect(() => writeJson(CART_KEY, cart), [cart])
+  useEffect(() => writeJson(LAST_KEY, lastSale), [lastSale])
+  // Tick while an undo is possible, so the button disappears on time.
+  useEffect(() => {
+    if (!lastSale) return
+    const id = setInterval(() => setNow(Date.now()), 10000)
+    return () => clearInterval(id)
+  }, [lastSale])
+
+  const tech = data?.techs.find(x => x.id === techId) ?? null
+  const usePins = String(data?.settings.kiosk_use_pins) === 'true'
+  const codeSet = String(data?.settings.kiosk_access_code_set) === 'true'
+  const voidCodeSet = String(data?.settings.kiosk_void_code_set) === 'true'
+  const taxRate = Number(data?.settings.tax_rate) || 0
+  const undoMs = (Number(data?.settings.kiosk_undo_minutes) || 3) * 60000
+  const undoLeft = lastSale ? lastSale.at + undoMs - now : 0
+
+  // Mains this tech may do. A tech with no "who can do it" rows yet may do everything.
+  const mains = useMemo(() => {
+    if (!data || !techId) return []
+    const mine = new Set(data.techServices.filter(r => r.tech_id === techId).map(r => r.service_id))
+    const open = mine.size === 0
+    return data.resolver.mains(s => open || mine.has(s.id)).filter(s => open || mine.has(s.id))
+  }, [data, techId])
+
+  const cartMains = useMemo(() => (data ? groupsOf(cart).map(g => data.services.find(s => s.id === g.main.serviceId)).filter(Boolean) : []), [cart, data])
+  const svcOf = id => data?.services.find(s => s.id === id)
+
+  function newCustomer() { setCart(emptyCart()); setVerified(new Set()); setUnlocked(false); setPayCart(null); backToTech() }
+  function backToTech() { setTechId(null); setDraft(null); setPriceFor(null); setEditLine(null); setAfter(null); setCat(null); setReturnStep(null); setStep('tech') }
+  // Add name / Add phone: back to where it was opened (the free-times screen) or the first screen.
+  function finishInfo() { const r = returnStep; setReturnStep(null); if (r) setStep(r); else backToTech() }
+
+  function pickTech(x) {
+    setTechId(x.id)
+    setStep(usePins && x.has_pin && !verified.has(x.id) ? 'pin' : 'services')
+  }
+
+  function pickService(s) {
+    if (data.resolver.clashWith(s, cartMains)) return
+    const addons = data.resolver.addonsFor(s)
+    const d = { main: s, addons: [], prices: {} }
+    if (addons.length) { setDraft(d); setStep('addons') } else proceed(d)
+  }
+
+  // Ask for the price of each chosen service that has none, then add the group to the cart.
+  function proceed(d) {
+    const needs = [d.main, ...d.addons].find(s => !(s.price > 0) && d.prices[s.id] == null)
+    if (needs) { setDraft(d); setPriceFor(needs); setStep('price'); return }
+    const priced = s => ({ service: s, price: s.price > 0 ? s.price : d.prices[s.id] })
+    setCart(c => addGroup(c, techId, priced(d.main), d.addons.map(priced)))
+    backToTech()
+  }
+
+  // Price change / discount: the access code once per customer.
+  function needsCode(target) {
+    if (unlocked) { setStep(target); return }
+    setAfter(target); setStep('code')
+  }
+
+  // Start service: put the cart on the calendar as a started walk-in appointment (now, back to back per tech).
+  async function startService() {
+    if (startBusy || cart.lines.length === 0) return
+    setStartBusy(true)
+    try {
+      const today = torontoToday()
+      const plan = planStart({ cart, services: data.services, nowMin: floor5(salonNowMinutes()) })
+      const day = await db.getDayLoad(today)
+      const conflicts = findConflicts({ plan, items: day.items, blocks: day.blocks, today })
+      if (conflicts.length) setStartPrompt({ plan, conflicts, today })
+      else await commitStart(plan, today, false)
+    } catch (e) {
+      toast(`${t.wk_startFailed} (${e.message || e})`, 'error')
+    }
+    setStartBusy(false)
+  }
+
+  async function commitStart(plan, today, allowOverlap) {
+    setStartBusy(true)
+    try {
+      const client = cart.client ? await db.getClientById(cart.client.id).catch(() => null) : null
+      await db.createAppointment({
+        client_id: cart.client?.id ?? null, customer_name: nameOf(cart) || 'Walk-in',
+        customer_phone: client?.phone || '', customer_email: client?.email || null,
+        source: 'walk_in', status: 'started', total_price: subtotalOf(cart),
+      }, toItems(plan, today), { allowOverlap })
+      setStartPrompt(null)
+      toast(t.wk_started)
+      newCustomer()
+    } catch (e) {
+      if (e.code === 'OVERLAP') setStartPrompt({ plan, conflicts: [], today }) // someone booked it a moment ago
+      else { setStartPrompt(null); toast(`${t.wk_startFailed} (${e.message || e})`, 'error') }
+    }
+    setStartBusy(false)
+  }
+
+  // Book a time (customer phoned, comes later): needs a name or phone, then the chosen time is confirmed.
+  function askBook(date, min) {
+    if (!cart.client && !nameOf(cart)) { setNotice(t.wk_needNameBook); setReturnStep('slots'); setStep('name'); return }
+    setBookPrompt({ date, min })
+  }
+
+  async function commitBook() {
+    if (!bookPrompt || startBusy) return
+    setStartBusy(true)
+    const { date, min } = bookPrompt
+    try {
+      const plan = planStart({ cart, services: data.services, nowMin: min })
+      const client = cart.client ? await db.getClientById(cart.client.id).catch(() => null) : null
+      await db.createAppointment({
+        client_id: cart.client?.id ?? null, customer_name: nameOf(cart), customer_phone: client?.phone || '', customer_email: client?.email || null,
+        source: 'staff', status: 'booked', total_price: subtotalOf(cart),
+      }, toItems(plan, date))
+      toast(fill(t.wk_booked, { name: nameOf(cart), when: whenText(date, min) }))
+      setBookPrompt(null)
+      newCustomer()
+    } catch (e) {
+      setBookPrompt(null)
+      if (e.code === 'OVERLAP') { toast(t.wk_slotTaken, 'error'); setSlotsKey(k => k + 1) }
+      else toast(`${t.wk_bookFailed} (${e.message || e})`, 'error')
+    }
+    setStartBusy(false)
+  }
+
+  // Undo the last sale (VoidFlow already collected the code, if needed, and the reason).
+  async function undo(reason) {
+    if (!lastSale) return
+    await db.undoCheckoutSale(lastSale.slipId, lastSale.cart?.appointmentId ?? null, reason)
+    // Give the services back so the sale can be fixed and paid again.
+    if (cart.lines.length === 0 && lastSale.cart) setCart(sanitizeCart(lastSale.cart))
+    setLastSale(null); setVoidCtx(null)
+    toast(t.wk_undone)
+    backToTech()
+  }
+
+  // Cancel a started service from the In progress list.
+  async function cancelStarted(appt, reason) {
+    await db.setAppointmentStatus(appt.id, 'cancelled', { cancel_reason: `Cancelled at checkout: ${reason}` })
+    setStarted(list => list.filter(a => a.id !== appt.id))
+    setVoidCtx(null)
+    toast(t.wk_cancelled)
+    setStep('inProgress')
+  }
+
+  if (error) return <p className="p-8 text-xl text-red-600">{error}</p>
+  if (!data) return <p className="p-8 text-xl text-gray-400">{t.loading}</p>
+
+  const title = {
+    tech: t.wk_selectTech, services: cat ? cat : fill(t.wk_withTech, { name: tech?.name ?? '' }),
+    addons: fill(t.wk_extrasFor, { name: svcName(draft?.main) }), pay: t.wk_pay, pickLine: t.wk_pickLine, inProgress: t.wk_inProgressTitle, slots: t.wk_bookTitle,
+  }[step] ?? ''
+  const z = stepSizes(view)
+  const b = bigSizes(view)
+  const bigBtn = `${z.btn} rounded-2xl border-2 border-gray-300 bg-white px-6 font-semibold text-gray-700 hover:bg-gray-100 active:bg-gray-100`
+  const whenText = (date, min) => `${dayLabel(date, { today: torontoToday(), locale: lang === 'vi' ? 'vi-VN' : 'en-CA', todayWord: t.wk_today, tomorrowWord: t.wk_tomorrow })} ${formatMinutes(min)}`
+  const timeOf = ms => formatMinutes(utcToSalon(new Date(ms)).minutes)
+  const conflictLine = c => {
+    const name = data.techs.find(x => x.id === c.techId)?.name ?? ''
+    if (c.kind === 'blocked') return fill(t.wk_blockedAt, { name, time: timeOf(c.startMs) })
+    return c.busyNow ? fill(t.wk_busyUntil, { name, time: timeOf(c.endMs) }) : fill(t.wk_apptAt, { name, time: timeOf(c.startMs) })
+  }
+  const showInProgress = step === 'tech' && (started.length > 0 || String(data.settings.use_appointments) !== 'false')
+  const canUndo = step === 'tech' && lastSale && undoLeft > 0
+
+  return (
+    <div className="flex flex-col gap-4 lg:h-[calc(100dvh-6rem)]">
+      {notice && (
+        <div className="flex items-center gap-3 rounded-2xl border-2 border-amber-300 bg-amber-50 px-5 py-4 text-xl font-semibold text-amber-900">
+          <span className="flex-1">{notice}</span>
+          <button type="button" onClick={() => setNotice('')} aria-label={t.wk_ok} className="w-12 h-12 rounded-xl flex items-center justify-center hover:bg-amber-100 active:bg-amber-100"><X size={26} /></button>
+        </div>
+      )}
+      {cart.appointmentId && step === 'tech' && (
+        <div className="flex items-center gap-3 rounded-2xl bg-pink-50 border-2 border-pink-200 px-5 py-3 text-xl font-semibold text-pink-900">
+          <span className="flex-1">{t.wk_fromCalendar}</span>
+          {atLeast(role, 'manager') && (
+            <Link to={`/slips/new?appointment=${cart.appointmentId}`} className="rounded-xl border-2 border-pink-300 bg-white px-4 py-2 text-lg font-semibold hover:bg-pink-100">{t.wk_fullForm}</Link>
+          )}
+        </div>
+      )}
+      <div className="flex items-center gap-5 flex-wrap">
+        {step !== 'tech' && (
+          <button type="button" onClick={step === 'pay' ? () => { setPayCart(null); backToTech() } : step === 'services' && cat ? () => setCat(null) : backToTech} className={`${bigBtn} flex items-center gap-2`}>
+            <ArrowLeft size={28} /> {t.wk_back}
+          </button>
+        )}
+        <h1 className="flex-1 text-2xl short:text-xl font-bold text-gray-900">{title}</h1>
+        {showInProgress && (
+          <button type="button" onClick={() => setStep('inProgress')}
+            className="min-h-11 rounded-xl border-2 border-pink-300 bg-pink-50 px-3 text-base font-bold text-pink-900 flex items-center gap-1.5 hover:bg-pink-100 active:bg-pink-100">
+            <Users size={20} /> {t.wk_inProgress}
+            {started.length > 0 && <span className="min-w-6 h-6 px-1.5 rounded-full bg-pink-600 text-white text-sm flex items-center justify-center">{started.length}</span>}
+          </button>
+        )}
+        {canUndo && (
+          <button type="button" onClick={() => setStep('undo')}
+            className="min-h-11 rounded-xl border-2 border-amber-400 bg-amber-50 px-3 text-base font-bold text-amber-900 flex items-center gap-1.5 hover:bg-amber-100 active:bg-amber-100">
+            <Undo2 size={20} /> {t.wk_undoSale}
+            <span className="text-sm font-semibold">({fill(t.wk_minLeft, { n: Math.max(1, Math.ceil(undoLeft / 60000)) })})</span>
+          </button>
+        )}
+        <ViewSwitch view={view} onChange={setView} />
+      </div>
+
+      <div className={`grid gap-4 lg:gap-5 ${cartColsClass(view)} lg:flex-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]`}>
+        <section className="lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+          {step === 'tech' && (
+            data.techs.length === 0
+              ? <p className="text-xl text-gray-500">{t.wk_noTechs}</p>
+              : <div className={gridClass(view)}>{data.techs.map(x => <TechTile key={x.id} view={view} tech={x} onClick={() => pickTech(x)} />)}</div>
+          )}
+
+          {step === 'pin' && tech && <PinStep view={view} tech={tech} onCancel={backToTech} onOk={() => { setVerified(v => new Set(v).add(tech.id)); setStep('services') }} />}
+
+          {step === 'services' && (mains.length === 0
+            ? <p className="text-xl text-gray-500">{t.wk_noServices}</p>
+            : !cat
+              ? (
+                <div className="flex flex-col gap-4">
+                  <p className="text-xl font-semibold text-gray-500">{t.wk_pickCategory}</p>
+                  <div className={view === 'list' ? 'grid gap-2 grid-cols-1' : view === 'small' ? 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]' : 'grid gap-4 grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]'}>
+                    {[...new Set(mains.map(s => s.category))].map(c => {
+                      const n = mains.filter(s => s.category === c).length
+                      return (
+                        <button key={c} type="button" onClick={() => setCat(c)}
+                          className={`${view === 'list' ? 'min-h-16 px-4 py-2 flex-row justify-between gap-3 text-left rounded-2xl' : view === 'small' ? 'min-h-20 p-2 flex-col rounded-2xl' : 'min-h-32 p-4 flex-col rounded-3xl'} border-2 border-pink-200 bg-pink-50 flex items-center justify-center gap-1 text-center select-none hover:bg-pink-100 hover:border-pink-400 active:bg-pink-100 active:border-pink-400`}>
+                          <span className={`${view === 'small' ? 'text-lg' : 'text-2xl'} font-bold text-gray-900 leading-tight`}>{c}</span>
+                          <span className={`${view === 'small' ? 'text-sm' : 'text-lg'} text-pink-700`}>{fill(t.wk_serviceCount, { n })}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+              : (
+                <div className={gridClass(view)}>
+                  {mains.filter(s => s.category === cat).map(s => {
+                    const clash = data.resolver.clashWith(s, cartMains)
+                    return <ServiceTile key={s.id} view={view} service={s} name={svcName(s)} onClick={() => pickService(s)}
+                      state={clash ? 'blocked' : 'normal'} hint={clash ? fill(t.wk_cantCombine, { name: svcName(clash) }) : undefined} />
+                  })}
+                </div>
+              ))}
+
+          {step === 'addons' && draft && (
+            <div className="flex flex-col gap-5">
+              <div className={gridClass(view)}>
+                {data.resolver.addonsFor(draft.main).map(a => {
+                  const on = draft.addons.some(x => x.id === a.id)
+                  return <ServiceTile key={a.id} view={view} service={a} name={svcName(a)} state={on ? 'picked' : 'normal'}
+                    onClick={() => setDraft(d => ({ ...d, addons: on ? d.addons.filter(x => x.id !== a.id) : [...d.addons, a] }))} />
+                })}
+              </div>
+              <div className="sticky bottom-0 z-10 -mb-1 bg-gradient-to-t from-gray-50 from-70% to-transparent pt-4 pb-1">
+                <button type="button" onClick={() => proceed(draft)}
+                  className="w-full min-h-16 rounded-2xl bg-green-600 text-white text-2xl font-bold shadow-lg hover:bg-green-700 active:bg-green-700">
+                  {draft.addons.length ? t.wk_done : t.wk_noAddons}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 'price' && priceFor && (
+            <PriceStep view={view} key={priceFor.id} service={priceFor} onCancel={backToTech} onPrice={p => proceed({ ...draft, prices: { ...draft.prices, [priceFor.id]: p } })} />
+          )}
+
+          {step === 'code' && (
+            <CodeStep view={view} codeSet={codeSet} onCancel={backToTech} onOk={() => { setUnlocked(true); setStep(after ?? 'tech') }} />
+          )}
+
+          {step === 'pickLine' && (
+            <div className={gridClass(view)}>
+              {cart.lines.map(l => (
+                <button key={l.id} type="button" onClick={() => { setEditLine(l); setStep('linePrice') }}
+                  className={`${b.lineTile} rounded-3xl border-2 border-gray-200 bg-white text-left hover:bg-pink-50 hover:border-pink-400 active:bg-pink-50`}>
+                  <span className={`block ${b.lineName} font-bold text-gray-900`}>{svcName(svcOf(l.serviceId))}</span>
+                  <span className={`block ${b.lineSub} text-gray-500`}>{data.techs.find(x => x.id === l.techId)?.name}</span>
+                  <span className={`block ${b.lineName} font-semibold text-pink-700`}>{fmt(l.price)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {step === 'linePrice' && editLine && (
+            <PriceStep view={view} key={editLine.id} service={{ ...svcOf(editLine.serviceId), quick_prices: [] }}
+              title={fill(t.wk_newPrice, { name: svcName(svcOf(editLine.serviceId)) })}
+              onCancel={backToTech} onPrice={p => { setCart(c => setLinePrice(c, editLine.id, p)); backToTech() }} />
+          )}
+
+          {step === 'discount' && (
+            <DiscountStep view={view} presets={data.presets} subtotal={subtotalOf(cart)} current={cart.discount} onCancel={backToTech}
+              onApply={d => { setCart(c => setDiscount(c, d)); backToTech() }} />
+          )}
+
+          {step === 'name' && (
+            <NameStep initial={cart.customerName} onCancel={finishInfo} onPick={c => { setCart(x => setClient(x, c)); finishInfo() }} onSave={n => { setCart(c => setCustomerName(c, n)); finishInfo() }} />
+          )}
+
+          {step === 'inProgress' && (
+            started.length === 0
+              ? <p className={`${b.hint} text-gray-500`}>{t.wk_noneInProgress}</p>
+              : (
+                <div className="flex flex-col gap-5">
+                  <p className={`${b.hint} text-gray-600`}>{t.wk_inProgressHint}</p>
+                  <div className={b.progGrid}>
+                    {started.map(a => {
+                      const items = (a.items ?? []).filter(i => i.active !== false)
+                      const techNames = [...new Set(items.map(i => data.techs.find(x => x.id === i.tech_id)?.name).filter(Boolean))]
+                      const first = items.map(i => i.start_at).sort()[0]
+                      const sd = first ? utcToSalon(first) : null
+                      return (
+                        <div key={a.id} className="rounded-3xl border-2 border-gray-200 bg-white flex flex-col overflow-hidden">
+                          <button type="button"
+                            onClick={() => { if (cart.lines.length && cart.appointmentId !== a.id) setNotice(t.wk_finishFirst); else loadAppointment(a) }}
+                            className={`${b.progMain} text-left flex flex-col hover:bg-pink-50 active:bg-pink-50 select-none`}>
+                            <span className={`${b.progName} font-bold text-gray-900`}>{a.customer_name || t.wk_walkIn}</span>
+                            {techNames.length > 0 && <span className={`${b.progSub} font-semibold text-pink-700`}>{techNames.join(', ')}</span>}
+                            <span className={`${b.progSub} text-gray-700`}>{items.map(i => i.service_name).join(' · ')}</span>
+                            {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
+                          </button>
+                          <button type="button" onClick={() => { setVoidCtx({ kind: 'cancel', appt: a }); setStep('void') }}
+                            className={`${b.progCancel} border-t-2 border-gray-100 font-semibold text-red-700 hover:bg-red-50 active:bg-red-50`}>{t.wk_cancelService}</button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+          )}
+
+          {step === 'slots' && <SlotsStep view={view} cart={cart} data={data} refreshKey={slotsKey} onPick={askBook} />}
+
+          {step === 'phone' && (
+            <PhoneStep view={view} defaultName={cart.customerName} onCancel={finishInfo} onPick={c => { setCart(x => setClient(x, c)); finishInfo() }} />
+          )}
+
+          {step === 'undo' && lastSale && (
+            <div className={`mx-auto max-w-lg flex flex-col ${z.gap} text-center`}>
+              {undoLeft > 0 ? (
+                <>
+                  <p className={`${b.saveTitle} font-bold text-gray-900`}>{fill(t.wk_undoConfirm, { amount: fmt(lastSale.total) })}</p>
+                  <p className={`${b.hint} text-gray-600`}>{t.wk_undoHint}</p>
+                  <div className="grid grid-cols-2 gap-4">
+                    <button type="button" onClick={backToTech} className={bigBtn}>{t.wk_no}</button>
+                    <button type="button" onClick={() => { setVoidCtx({ kind: 'undo' }); setStep('void') }}
+                      className={`${z.btn} rounded-2xl bg-red-600 text-white font-bold hover:bg-red-700 active:bg-red-700`}>{t.wk_yesUndo}</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className={`${b.note} font-bold text-gray-900`}>{t.wk_undoTooLate}</p>
+                  <button type="button" onClick={backToTech} className={bigBtn}>{t.wk_ok}</button>
+                </>
+              )}
+            </div>
+          )}
+
+          {step === 'void' && voidCtx && (
+            <VoidFlow
+              view={view}
+              title={voidCtx.kind === 'cancel' ? fill(t.wk_cancelServiceTitle, { name: voidCtx.appt.customer_name || t.wk_walkIn }) : t.wk_undoSale}
+              needCode={voidCtx.kind === 'cancel' || undoNeedsCode(lastSale?.at ?? 0, Date.now())}
+              codeSet={voidCodeSet}
+              onCancel={() => { const k = voidCtx.kind; setVoidCtx(null); if (k === 'cancel') setStep('inProgress'); else backToTech() }}
+              onDone={reason => (voidCtx.kind === 'cancel' ? cancelStarted(voidCtx.appt, reason) : undo(reason))} />
+          )}
+
+          {step === 'pay' && (
+            <PayScreen view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} settings={data.settings} taxRate={taxRate}
+              onSaved={(slip, total) => {
+                setLastSale({ slipId: slip?.id, at: Date.now(), total, cart: payCart ?? cart })
+                setNow(Date.now())
+                setCart(emptyCart()); setVerified(new Set()); setUnlocked(false)
+              }}
+              onNewCustomer={newCustomer} />
+          )}
+        </section>
+
+        <CartPanel view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} taxRate={taxRate} locked={step === 'pay'}
+          onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setStep('pay') }} onStartOver={newCustomer}
+          onPrice={() => needsCode('pickLine')} onDiscount={() => needsCode('discount')} onPhone={() => { setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
+          onRemoveClient={() => setCart(c => setClient(c, null))}
+          onStart={String(data.settings.use_appointments) !== 'false' && !startBusy ? startService : null}
+          onBookTime={String(data.settings.use_appointments) !== 'false' ? () => setStep('slots') : null} />
+
+        {bookPrompt && (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">
+            <div className="w-full max-w-xl rounded-3xl bg-white p-8 shadow-2xl flex flex-col gap-5">
+              <p className="text-3xl font-bold text-gray-900">{fill(t.wk_bookConfirm, { name: nameOf(cart), when: whenText(bookPrompt.date, bookPrompt.min) })}</p>
+              <p className="text-xl text-gray-600">{[...new Set(cart.lines.map(l => data.techs.find(x => x.id === l.techId)?.name).filter(Boolean))].join(', ')} · {cart.lines.filter(l => !l.parentId).map(l => svcName(svcOf(l.serviceId))).join(', ')}</p>
+              <div className="grid grid-cols-2 gap-4">
+                <button type="button" disabled={startBusy} onClick={() => setBookPrompt(null)} className={bigBtn}>{t.wk_cancel}</button>
+                <button type="button" disabled={startBusy} onClick={commitBook}
+                  className="min-h-16 rounded-2xl bg-green-600 text-white text-2xl font-bold disabled:opacity-40 hover:bg-green-700 active:bg-green-700">{t.wk_bookYes}</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {startPrompt && (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">
+            <div className="w-full max-w-xl rounded-3xl bg-white p-8 shadow-2xl flex flex-col gap-5">
+              {startPrompt.conflicts.length
+                ? startPrompt.conflicts.map(c => <p key={c.techId} className="text-3xl font-bold text-gray-900">{conflictLine(c)}</p>)
+                : <p className="text-3xl font-bold text-gray-900">{t.cal_overlapMsg}</p>}
+              <p className="text-2xl text-gray-600">{t.wk_sureContinue}</p>
+              <div className="grid grid-cols-2 gap-4">
+                <button type="button" disabled={startBusy} onClick={() => setStartPrompt(null)} className={bigBtn}>{t.wk_cancel}</button>
+                <button type="button" disabled={startBusy} onClick={() => commitStart(startPrompt.plan, startPrompt.today, true)}
+                  className="min-h-16 rounded-2xl bg-pink-600 text-white text-2xl font-bold disabled:opacity-40 hover:bg-pink-700 active:bg-pink-700">{t.wk_yesContinue}</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

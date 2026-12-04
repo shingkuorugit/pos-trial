@@ -7,6 +7,7 @@ import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { Lock, ChevronDown, ChevronUp } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
+import VoidedToday from '../components/VoidedToday.jsx'
 import * as XLSX from 'xlsx'
 
 function StaffBreakdown({ slips }) {
@@ -497,6 +498,7 @@ export default function DailyClose() {
       )}
 
       <EndOfDayCheck t={t} date={selectedDate} isOwner={role === 'owner'} />
+      <VoidedToday t={t} date={selectedDate} />
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
         <div className="bg-white rounded-xl border border-gray-200 p-4">

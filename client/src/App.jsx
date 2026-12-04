@@ -5,6 +5,9 @@ import ProtectedRoute from './components/ProtectedRoute'
 import Layout from './components/Layout'
 import Login from './pages/Login'
 import StaffJoin from './pages/StaffJoin'
+import WalkinGate from './components/WalkinGate.jsx'
+import Checkout from './pages/Checkout.jsx'
+import CheckoutSettings from './pages/admin/CheckoutSettings.jsx'
 import SlipList from './pages/SlipList'
 import SlipForm from './pages/SlipForm'
 import SlipDetail from './pages/SlipDetail'
@@ -71,6 +74,7 @@ function AppRoutes() {
                   element={<ProtectedRoute requiredRole="receptionist"><Today /></ProtectedRoute>}
                 />
                 <Route path="/calendar" element={<Calendar />} />
+                <Route path="/checkout" element={<WalkinGate><Checkout /></WalkinGate>} />
                 <Route path="/slips" element={<SlipList />} />
                 <Route path="/slips/new" element={<SlipForm />} />
                 <Route path="/slips/:id" element={<SlipDetail />} />
@@ -141,6 +145,10 @@ function AppRoutes() {
                 <Route
                   path="/admin/emails"
                   element={<ProtectedRoute requiredRole="owner"><AdminGuard><AdminSettings section="emails" /></AdminGuard></ProtectedRoute>}
+                />
+                <Route
+                  path="/admin/checkout"
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><WalkinGate><CheckoutSettings /></WalkinGate></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/legal"

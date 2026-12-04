@@ -1,0 +1,107 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { computeSale, dueWith, splitTip, cashQuickAmounts, buildSlip } from './checkoutPay.mjs'
+
+const S = { cash_discount_pct: 0, credit_surcharge_value: 0, credit_surcharge_mode: 'percent' }
+const balanced = s => assert.equal(
+  Math.round(Object.values(s.payment).reduce((a, b) => a + b, 0) * 100) / 100, s.grandTotal)
+
+test('plain sale: tax and remaining', () => {
+  const s = computeSale({ subtotal: 100, taxRate: 0.13, settings: S })
+  assert.equal(s.total, 113)
+  assert.equal(s.remaining, 113)
+})
+
+test('all cash gets the cash discount; mixed does not', () => {
+  const settings = { ...S, cash_discount_pct: 5 }
+  const cash = computeSale({ subtotal: 100, taxRate: 0.13, settings, pays: [{ method: 'cash', base: 108 }] })
+  assert.equal(cash.cashDiscount, 5)
+  assert.equal(cash.remaining, 0)
+  assert.equal(cash.total, 108)
+  balanced(cash)
+  assert.equal(dueWith({ subtotal: 100, taxRate: 0.13, settings }, 'cash'), 108)
+  assert.equal(dueWith({ subtotal: 100, taxRate: 0.13, settings }, 'debit'), 113)
+  const mixed = computeSale({ subtotal: 100, taxRate: 0.13, settings, pays: [{ method: 'cash', base: 50 }, { method: 'debit', base: 63 }] })
+  assert.equal(mixed.cashDiscount, 0)
+  assert.equal(mixed.remaining, 0)
+  balanced(mixed)
+})
+
+test('credit fee (percent) covers the credit part incl. tip; slip balances', () => {
+  const settings = { ...S, credit_surcharge_value: 2 }
+  const s = computeSale({ subtotal: 100, taxRate: 0.13, settings, pays: [{ method: 'credit', base: 113, tip: 20 }] })
+  assert.equal(s.cardFee, 2.66)
+  assert.equal(s.total, 115.66)
+  assert.equal(s.tips, 20)
+  assert.equal(s.payment.credit, 135.66)
+  assert.equal(s.remaining, 0)
+  balanced(s)
+})
+
+test('fixed credit fee + split with gift card', () => {
+  const settings = { ...S, credit_surcharge_value: 1, credit_surcharge_mode: 'fixed' }
+  const s = computeSale({ subtotal: 50, taxRate: 0.13, settings, pays: [{ method: 'gift_card', base: 30 }, { method: 'credit', base: 26.5, tip: 5 }] })
+  assert.equal(s.cardFee, 1)
+  assert.equal(s.remaining, 0)
+  balanced(s)
+})
+
+test('tip is ignored on non-card payments', () => {
+  const s = computeSale({ subtotal: 10, settings: S, pays: [{ method: 'cash', base: 10, tip: 3 }] })
+  assert.equal(s.tips, 0)
+  balanced(s)
+})
+
+test('splitTip: by service value, remainder to last, equal if prices 0', () => {
+  assert.deepEqual(splitTip(10, [{ techId: 'a', price: 30 }, { techId: 'b', price: 60 }, { techId: 'a', price: 10 }]), { a: 4, b: 6 })
+  assert.deepEqual(splitTip(10, [{ techId: 'a', price: 0 }, { techId: 'b', price: 0 }, { techId: 'c', price: 0 }]), { a: 3.33, b: 3.33, c: 3.34 })
+  assert.deepEqual(splitTip(0, [{ techId: 'a', price: 1 }]), {})
+})
+
+test('cash quick amounts', () => {
+  assert.deepEqual(cashQuickAmounts(47.46), [47.46, 50, 60, 100])
+  assert.deepEqual(cashQuickAmounts(20), [20, 50, 100])
+  assert.deepEqual(cashQuickAmounts(0), [])
+})
+
+test('buildSlip: commission on catalog price, tips per tech, payments copied', () => {
+  const cart = { lines: [
+    { id: 'l1', techId: 't1', serviceId: 's1', price: 45 },
+    { id: 'l2', techId: 't2', serviceId: 's2', price: 25 },
+  ] }
+  const techs = [{ id: 't1', name: 'Lan', commission_pct: 0.5 }, { id: 't2', name: 'Mai', commission_pct: 0.4 }]
+  const services = [{ id: 's1', name: 'Gel', category: 'Mani', price: 45 }, { id: 's2', name: 'Art', category: 'Add Ons', price: 0 }]
+  const sale = computeSale({ subtotal: 70, taxRate: 0.13, settings: S, pays: [{ method: 'debit', base: 79.1, tip: 10 }] })
+  const slip = buildSlip({ cart, techs, services, sale, tipByTech: splitTip(10, cart.lines), taxRate: 0.13, userId: 'u', date: '2026-12-01' })
+  assert.equal(slip.subtotal, 70)
+  assert.equal(slip.total, 79.1)
+  assert.equal(slip.payment_debit, 89.1)
+  assert.equal(slip.line_items[0].commission_amount, 22.5)
+  assert.equal(slip.line_items[1].commission_base, 25)
+  assert.equal(slip.line_items[1].commission_amount, 10)
+  assert.deepEqual(slip.tips.map(t => [t.techId, t.card_tip]), [['t1', 6.43], ['t2', 3.57]])
+  assert.equal(slip.clientName, 'Walk-in')
+  assert.equal(slip.gift_card_number, null)
+})
+
+test('buildSlip: discount and client from the cart; tax after discount; commission unchanged', () => {
+  const cart = { lines: [{ id: 'l1', techId: 't1', serviceId: 's1', price: 40 }], discount: { mode: 'fixed', value: 10, reason: null }, client: { id: 'c1', name: 'Hoa' } }
+  const sale = computeSale({ subtotal: 40, discount: 10, taxRate: 0.13, settings: S, pays: [{ method: 'cash', base: 33.9 }] })
+  assert.equal(sale.tax, 3.9)
+  assert.equal(sale.remaining, 0)
+  const slip = buildSlip({ cart, techs: [{ id: 't1', commission_pct: 0.5 }], services: [{ id: 's1', price: 50 }], sale, taxRate: 0.13, userId: 'u', date: 'd', discountReason: 'Discount' })
+  assert.equal(slip.discount_amount, 10)
+  assert.equal(slip.discount_reason, 'Discount')
+  assert.equal(slip.clientId, 'c1')
+  assert.equal(slip.clientName, 'Hoa')
+  assert.equal(slip.line_items[0].commission_base, 50)
+  assert.equal(slip.line_items[0].commission_amount, 25)
+})
+
+test('buildSlip: a typed name without a client is saved as the slip name', () => {
+  const cart = { lines: [{ id: 'l1', techId: 't1', serviceId: 's1', price: 40 }], discount: null, client: null, customerName: 'Hoa' }
+  const sale = computeSale({ subtotal: 40, settings: S, pays: [{ method: 'cash', base: 40 }] })
+  const slip = buildSlip({ cart, techs: [{ id: 't1', commission_pct: 0.5 }], services: [{ id: 's1', price: 40 }], sale, taxRate: 0, userId: 'u', date: 'd' })
+  assert.equal(slip.clientName, 'Hoa')
+  assert.equal(slip.clientId, null)
+})

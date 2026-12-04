@@ -36,7 +36,7 @@ export default function SlipForm() {
   const [searchParams] = useSearchParams()
   const appointmentId = isEdit ? null : searchParams.get('appointment')
   const { user, role, techId: userTechId } = useAuth()
-  const { t } = useLanguage()
+  const { t, svcName } = useLanguage()
   const navigate = useNavigate()
   const TODAY = torontoToday()
   const [rebook, setRebook] = useState(null) // "book next visit?" prompt after checkout
@@ -628,7 +628,7 @@ export default function SlipForm() {
                   <SearchableSelect
                     value={line.serviceId}
                     onChange={val => updateLine(line._id, 'serviceId', val)}
-                    options={services.map(s => ({ id: s.id, label: `${s.name} — ${s.price > 0 ? fmt(s.price) : 'Custom'}` }))}
+                    options={services.map(s => ({ id: s.id, label: `${svcName(s)} — ${s.price > 0 ? fmt(s.price) : 'Custom'}` }))}
                     placeholder={t.form_servicePlaceholder}
                     className="flex-[3] min-w-0"
                   />

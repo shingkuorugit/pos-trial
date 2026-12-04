@@ -3,6 +3,7 @@ import { opsEn, opsVi } from './opsTranslations.js'
 import { adminEn, adminVi } from './adminTranslations.js'
 import { brandEn, brandVi } from './brandTranslations.js'
 import { legalEn, legalVi } from './legalTranslations.js'
+import { walkinEn, walkinVi } from './walkinTranslations.js'
 import { siEn, siVi } from './serviceImportTranslations.js'
 import { invEn, invVi } from './staffInviteTranslations.js'
 
@@ -1612,6 +1613,8 @@ Object.assign(en, brandEn)
 Object.assign(vi, brandVi)
 Object.assign(en, legalEn)
 Object.assign(vi, legalVi)
+Object.assign(en, walkinEn)
+Object.assign(vi, walkinVi)
 Object.assign(en, siEn)
 Object.assign(vi, siVi)
 Object.assign(en, invEn)

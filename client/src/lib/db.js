@@ -173,6 +173,92 @@ export const db = {
     return data ?? []
   },
 
+  // ── Walk-in checkout (migration 201) ───────────────────────────────────────
+  /** Check a tech's 4-digit PIN. Returns { ok, locked }. A tech with no PIN always passes. */
+  async verifyTechPin(techId, pin) {
+    const { data, error } = await supabase.rpc('kiosk_verify_tech_pin', { p_tech: techId, p_pin: String(pin ?? '') })
+    if (error) {
+      if (String(error.message).includes('KIOSK_LOCKED')) return { ok: false, locked: true }
+      throw new Error(error.message)
+    }
+    return { ok: data === true, locked: false }
+  },
+
+  /** Owner sets (4 digits) or clears ('' / null) a tech's checkout PIN. */
+  async setTechPin(techId, pin) {
+    const { error } = await supabase.rpc('kiosk_set_tech_pin', { p_tech: techId, p_pin: pin || null })
+    if (error) throw new Error(error.message)
+  },
+
+  /** Owner/manager sets (4–8 digits) or clears ('' / null) the shared access code. */
+  async setAccessCode(code) {
+    const { error } = await supabase.rpc('kiosk_set_access_code', { p_code: code || null })
+    if (error) throw new Error(error.message)
+  },
+
+  /** Check the owner-only void code (cancel a started service, undo after the free minute). */
+  async verifyVoidCode(code) {
+    const { data, error } = await supabase.rpc('kiosk_verify_void_code', { p_code: String(code ?? '') })
+    if (error) {
+      if (String(error.message).includes('KIOSK_LOCKED')) return { ok: false, locked: true }
+      throw new Error(error.message)
+    }
+    return { ok: data === true, locked: false }
+  },
+
+  /** Owner sets (4–8 digits) or clears ('' / null) the void code. */
+  async setVoidCode(code) {
+    const { error } = await supabase.rpc('kiosk_set_void_code', { p_code: code || null })
+    if (error) throw new Error(error.message)
+  },
+
+  /** Services cancelled from the checkout's In progress list on one salon day (for the Daily Close). */
+  async getCheckoutCancellations(date) {
+    const { data, error } = await supabase.from('appointments')
+      .select('id, customer_name, cancel_reason, cancelled_at, total_price, items:appointment_items(service_name, tech_id)')
+      .eq('status', 'cancelled').like('cancel_reason', 'Cancelled at checkout%')
+      .gte('cancelled_at', salonToUtc(date, 0).toISOString()).lt('cancelled_at', salonToUtc(addDays(date, 1), 0).toISOString())
+      .order('cancelled_at')
+    if (error) throw new Error(error.message)
+    return data ?? []
+  },
+
+  /** Check the shared price/discount access code. Returns { ok, locked }. */
+  async verifyAccessCode(code) {
+    const { data, error } = await supabase.rpc('kiosk_verify_access_code', { p_code: String(code ?? '') })
+    if (error) {
+      if (String(error.message).includes('KIOSK_LOCKED')) return { ok: false, locked: true }
+      throw new Error(error.message)
+    }
+    return { ok: data === true, locked: false }
+  },
+
+  /**
+   * "Undo last sale" on the checkout: void (never delete) the slip, put any gift
+   * card money back and take the visit off the client. Throws on failure.
+   */
+  async undoCheckoutSale(slipId, appointmentId = null, reason = '') {
+    const slip = await db.getSlip(slipId)
+    if (!slip) throw new Error('Sale not found')
+    if (slip.is_voided) return
+    const { error } = await supabase.from('slips')
+      .update({ is_voided: true, void_reason: reason ? `Undone at checkout: ${reason}` : 'Undone at checkout' }).eq('id', slipId)
+    if (error) throw new Error(error.message)
+    const gc = Number(slip.payment_gift_card) || 0
+    if (gc > 0 && slip.gift_card_number) {
+      const { data: card } = await supabase.from('gift_cards').select('remaining_balance').eq('code', slip.gift_card_number).maybeSingle()
+      if (card) await supabase.from('gift_cards').update({ remaining_balance: Math.round((Number(card.remaining_balance) + gc) * 100) / 100 }).eq('code', slip.gift_card_number)
+    }
+    // A sale that paid a calendar appointment: put the appointment back in the chair.
+    if (appointmentId) {
+      await supabase.from('appointments').update({ status: 'started', slip_id: null }).eq('id', appointmentId)
+    }
+    if (slip.clientId) {
+      const { data: c } = await supabase.from('clients').select('visit_count').eq('id', slip.clientId).maybeSingle()
+      if (c) await supabase.from('clients').update({ visit_count: Math.max(0, (c.visit_count || 0) - 1) }).eq('id', slip.clientId)
+    }
+  },
+
   // ── Services ───────────────────────────────────────────────────────────────
   async getServices() {
     const { data } = await supabase.from('service_catalog').select('*').order('category').order('name')
@@ -826,6 +912,14 @@ export const db = {
     return out
   },
 
+  /** Appointments that have started (in the chair) but are not checked out yet. */
+  async getStartedAppointments() {
+    const { data, error } = await supabase.from('appointments').select(APPT_SELECT)
+      .eq('status', 'started').order('updated_at', { ascending: true }).limit(100)
+    if (error) throw new Error(error.message)
+    return (data ?? []).map(sortApptItems)
+  },
+
   async getAppointment(id) {
     const { data, error } = await supabase.from('appointments').select(APPT_SELECT).eq('id', id).maybeSingle()
     if (error) throw new Error(error.message)
@@ -1185,8 +1279,15 @@ export const db = {
       .single()
     if (error || !slip) throw new Error(error?.message ?? 'Slip insert failed')
 
+    // The slip row is useless without its services/tips (payroll and daily close
+    // read them), so a failed child insert removes the slip and reports the error.
+    const failed = async err => {
+      await supabase.from('slips').delete().eq('id', slip.id)
+      throw new Error(`Slip not saved: ${err.message}`)
+    }
+
     if (line_items?.length > 0) {
-      await supabase.from('slip_line_items').insert(
+      const { error: liErr } = await supabase.from('slip_line_items').insert(
         line_items.map((li, i) => ({
           slip_id:            slip.id,
           tech_id:            li.techId,
@@ -1201,10 +1302,11 @@ export const db = {
           sort_order:         i,
         }))
       )
+      if (liErr) await failed(liErr)
     }
 
     if (tips?.length > 0) {
-      await supabase.from('slip_tips').insert(
+      const { error: tipErr } = await supabase.from('slip_tips').insert(
         tips.map(t => ({
           slip_id:  slip.id,
           tech_id:  t.techId,
@@ -1213,6 +1315,7 @@ export const db = {
           card_tip: t.card_tip,
         }))
       )
+      if (tipErr) await failed(tipErr)
     }
 
     if (gift_card_sales?.length > 0) {

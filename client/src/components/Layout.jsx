@@ -6,7 +6,7 @@ import { db } from '../lib/db.js'
 import {
   ClipboardList, Plus, BarChart2, Users, LogOut, DollarSign, BookOpen, Menu, X, Gift, Home, Lock,
   CalendarDays, CalendarClock, Clock3, Store, Scissors, UserCog, Globe, Mail, ShieldCheck, History,
-  ChevronsLeft, ChevronsRight, Palette, Scale,
+  ChevronsLeft, ChevronsRight, Palette, Scale, ShoppingBag,
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { isFrontDesk } from '../utils/roles.js'
@@ -14,6 +14,8 @@ import { useLoyaltyOn, LOYALTY_EVENT } from '../hooks/useLoyalty.js'
 import { ReviewMark } from './SetupReview.jsx'
 import { useSetupReview } from '../hooks/useSetupReview.js'
 import { Toaster } from './Toast.jsx'
+import LanguageToggle from './LanguageToggle.jsx'
+import { useWalkinOn } from '../hooks/useWalkin.js'
 import { brandFromSettings } from '../utils/branding.mjs'
 import { applyBranding, BRAND_EVENT } from '../utils/applyBranding.js'
 
@@ -21,7 +23,8 @@ const INACTIVITY_MS = 60 * 60 * 1000 // 1 hour
 
 export default function Layout({ children }) {
   const { user, role, signOut, techId } = useAuth()
-  const { lang, toggle, t } = useLanguage()
+  const { t } = useLanguage()
+  const walkinOn = useWalkinOn() === true   // big-button checkout switched on (Admin → Settings)
   const location = useLocation()
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -161,6 +164,7 @@ export default function Layout({ children }) {
   const sections = [
     { key: 'daily', title: t.nav_secDaily, items: [
       ...(isFrontDesk(role) ? [{ to: '/today', label: t.nav_today, icon: Home }] : []),
+      ...(walkinOn ? [{ to: '/checkout', label: t.wk_checkout, icon: ShoppingBag }] : []),
       { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: isFrontDesk(role) ? bookingAlerts : 0 },
       ...(techId && !isOwner ? [{ to: '/my-schedule', label: t.ms_nav, icon: CalendarClock }] : []),
       { to: '/slips/new', label: t.nav_newEntry, icon: Plus },
@@ -177,6 +181,7 @@ export default function Layout({ children }) {
       ...(isOwner ? [{ to: '/payroll', label: t.nav_payroll, icon: DollarSign }] : []),
     ] },
     { key: 'settings', title: t.nav_secSettings, items: isOwner ? [
+      ...(walkinOn ? [{ to: '/admin/checkout', label: t.ks_nav, icon: ShoppingBag }] : []),
       { to: '/admin/settings', label: t.nav_setSalon, icon: Store },
       { to: '/admin/services', label: t.nav_setServices, icon: Scissors, warn: !!setupReview.services?.length },
       { to: '/admin/techs', label: t.nav_setTechs, icon: UserCog, warn: !!setupReview.techs?.length },
@@ -191,6 +196,7 @@ export default function Layout({ children }) {
   ].filter(sec => sec.items.length)
 
   // Sidebar can shrink to icons only (handy for the calendar on an iPad); remembered per device.
+  const onCheckout = location.pathname.startsWith('/checkout')
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('sidebar_collapsed') === '1' } catch { return false } })
   function toggleCollapsed() {
     setCollapsed(c => { const n = !c; try { localStorage.setItem('sidebar_collapsed', n ? '1' : '0') } catch { /* ignore */ } return n })
@@ -215,13 +221,7 @@ export default function Layout({ children }) {
 
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={toggle}
-              className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-100 transition-colors select-none"
-              title={lang === 'en' ? 'Switch to Vietnamese' : 'Switch to English'}
-            >
-              {lang === 'en' ? 'VI' : 'EN'}
-            </button>
+            <LanguageToggle />
             <span className="hidden md:block text-xs text-gray-400">{user?.email}</span>
             <button
               onClick={handleSignOut}
@@ -285,7 +285,7 @@ export default function Layout({ children }) {
         </aside>
 
         <main className="flex-1 min-w-0">
-          <div className={`mx-auto px-4 ${location.pathname.startsWith('/calendar') ? 'max-w-none py-4' : 'max-w-6xl py-6'}`}>
+          <div className={`mx-auto ${onCheckout ? '' : 'px-4'} ${onCheckout ? 'max-w-none py-4 px-3' : location.pathname.startsWith('/calendar') ? 'max-w-none py-4' : 'max-w-6xl py-6'}`}>
             {children}
           </div>
         </main>

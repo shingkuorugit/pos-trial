@@ -5,6 +5,7 @@ import { db, hasOpenChangeRequest } from '../lib/db.js'
 import { parseEmailPrefs, STAFF_ACTION_EMAIL } from '../utils/emailPrefs.mjs'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
+import { useWalkinOn } from '../hooks/useWalkin.js'
 import { torontoToday, fmt } from '../utils/calculations.js'
 import {
   addDays, mondayOf, weekDates, formatDateLabel, shiftsForDate, toMinutes, formatShifts,
@@ -35,6 +36,7 @@ function writePref(key, value) {
 export default function Calendar() {
   const { role, techId: myTechId } = useAuth()
   const { t } = useLanguage()
+  const walkinOn = useWalkinOn() === true   // Checkout goes to the big-button checkout only while it is switched on
   const navigate = useNavigate()
   const location = useLocation()
   const [params, setParams] = useSearchParams()
@@ -565,7 +567,7 @@ export default function Calendar() {
                 onApprove={() => changeStatus(panelAppt, 'booked', { approve: true, seen_by_staff: true }, 'approve')}
                 onDecline={() => { const a = panelAppt; setPanel(null); return changeStatus(a, 'cancelled', { cancel_reason: 'Declined by salon' }, 'decline') }}
                 onCancelAppt={reason => { const a = panelAppt; setPanel(null); return changeStatus(a, 'cancelled', { cancel_reason: reason || null }, 'cancel') }}
-                onCheckout={() => navigate(`/slips/new?appointment=${panelAppt.id}`)}
+                onCheckout={() => navigate(`${walkinOn ? '/checkout' : '/slips/new'}?appointment=${panelAppt.id}`)}
                 onSetPrice={async (itemId, price) => { await db.setAppointmentItemPrice(panelAppt.id, itemId, price); reload() }}
                 onChangeRequestHandled={isManager ? async () => { await db.markChangeRequestHandled(panelAppt.id); notifyBookingAlertsChanged(); reload() } : null}
                 quickPricesFor={serviceId => quickPricesOf(services.find(s => s.id === serviceId))}
