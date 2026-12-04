@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.13.1'
+export const WALKIN_VERSION = '0.13.2'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,11 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.13.2', notes: [
+    { en: 'Discount screen: the amount box and the Back / No discount / OK buttons now match the number pad width, and the $ / % toggle sits above the 3', vi: 'Màn hình giảm giá: ô số tiền và các nút Quay lại / Không giảm giá / OK nay rộng bằng bàn phím số, nút $ / % nằm trên phím 3' },
+    { en: 'A customer who is already in the client list can no longer be edited at the checkout: Name and Phone number now show their details and notes (read-only). Customers created during this sale stay editable until it is closed', vi: 'Khách đã có trong danh sách khách không thể sửa tại quầy thanh toán nữa: Tên và Số điện thoại chỉ hiển thị thông tin và ghi chú. Khách tạo trong lần bán này vẫn sửa được cho đến khi đóng' },
+    { en: 'The version number moved to small text under the signed-in email in the header (tap it for the list of updates)', vi: 'Số phiên bản chuyển thành chữ nhỏ dưới email đăng nhập ở đầu trang (bấm vào để xem danh sách cập nhật)' },
+  ] },
   { version: '0.13.1', notes: [
     { en: 'Cash payment: new Tip (cash) box under the number pad, and Change to give back now sits under the pad too, so the keys no longer jump. Change shows only what is left after the bill and the tip; cash tips are saved for the tech', vi: 'Thanh toán tiền mặt: có ô Tiền tip (tiền mặt) dưới bàn phím số, và Tiền thối lại cũng nằm dưới bàn phím nên các phím không còn nhảy. Tiền thối chỉ tính phần còn lại sau hóa đơn và tiền tip; tiền tip mặt được ghi cho thợ' },
   ] },
