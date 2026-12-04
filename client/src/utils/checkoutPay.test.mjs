@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { computeSale, dueWith, splitTip, cashQuickAmounts, buildSlip } from './checkoutPay.mjs'
+import { computeSale, dueWith, splitTip, cashQuickAmounts, cashHandover, buildSlip } from './checkoutPay.mjs'
 
 const S = { cash_discount_pct: 0, credit_surcharge_value: 0, credit_surcharge_mode: 'percent' }
 const balanced = s => assert.equal(
@@ -46,10 +46,46 @@ test('fixed credit fee + split with gift card', () => {
   balanced(s)
 })
 
-test('tip is ignored on non-card payments', () => {
-  const s = computeSale({ subtotal: 10, settings: S, pays: [{ method: 'cash', base: 10, tip: 3 }] })
+test('tip is ignored on e-transfer and gift card payments', () => {
+  const s = computeSale({ subtotal: 10, settings: S, pays: [{ method: 'etransfer', base: 10, tip: 3 }] })
   assert.equal(s.tips, 0)
   balanced(s)
+})
+
+test('cash tip is kept apart from card tips and sits in payment.cash (slip balances)', () => {
+  const s = computeSale({ subtotal: 10, settings: S, pays: [{ method: 'cash', base: 10, tip: 3 }] })
+  assert.equal(s.cashTips, 3)
+  assert.equal(s.cardTips, 0)
+  assert.equal(s.tips, 3)
+  assert.equal(s.payment.cash, 13)
+  balanced(s)
+  const both = computeSale({ subtotal: 20, settings: S, pays: [{ method: 'cash', base: 10, tip: 2 }, { method: 'debit', base: 10, tip: 4 }] })
+  assert.equal(both.cashTips, 2)
+  assert.equal(both.cardTips, 4)
+  assert.equal(both.grandTotal, 26)
+  balanced(both)
+})
+
+test('cashHandover: change comes only from what is left after the bill and the tip', () => {
+  assert.deepEqual(cashHandover({ given: 60, tip: 5, cashDue: 50 }), { base: 50, tip: 5, change: 5, tipOk: true })
+  assert.deepEqual(cashHandover({ given: 55, tip: 5, cashDue: 50 }), { base: 50, tip: 5, change: 0, tipOk: true })
+  assert.deepEqual(cashHandover({ given: 60, tip: 0, cashDue: 50 }), { base: 50, tip: 0, change: 10, tipOk: true })
+  // tip bigger than what is left over: refused, nothing recorded
+  assert.deepEqual(cashHandover({ given: 52, tip: 5, cashDue: 50 }), { base: 50, tip: 0, change: 0, tipOk: false })
+  // part payment in cash (split), no tip: pays what was handed over
+  assert.deepEqual(cashHandover({ given: 20, tip: 0, cashDue: 50 }), { base: 20, tip: 0, change: 0, tipOk: true })
+  assert.equal(cashHandover({ given: 20, tip: 1, cashDue: 50 }).tipOk, false)
+})
+
+test('buildSlip: a cash tip is saved as cash_tip, split across techs', () => {
+  const cart = { lines: [{ id: 'l1', techId: 't1', serviceId: 's1', price: 30 }, { id: 'l2', techId: 't2', serviceId: 's1', price: 30 }] }
+  const techs = [{ id: 't1', name: 'Lan', commission_pct: 0.5 }, { id: 't2', name: 'Mai', commission_pct: 0.5 }]
+  const services = [{ id: 's1', name: 'Gel', category: 'Mani', price: 30 }]
+  const sale = computeSale({ subtotal: 60, settings: S, pays: [{ method: 'cash', base: 60, tip: 7 }] })
+  const slip = buildSlip({ cart, techs, services, sale, cashTipByTech: splitTip(sale.cashTips, cart.lines), taxRate: 0, userId: 'u', date: '2026-12-01' })
+  assert.equal(slip.total, 60)
+  assert.equal(slip.payment_cash, 67)
+  assert.deepEqual(slip.tips.map(t => [t.techId, t.cash_tip, t.card_tip]), [['t1', 3.5, 0], ['t2', 3.5, 0]])
 })
 
 test('splitTip: by service value, remainder to last, equal if prices 0', () => {

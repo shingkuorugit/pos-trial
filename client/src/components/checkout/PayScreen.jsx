@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useLanguage } from '../../context/LanguageContext'
 import { pressKey } from '../../utils/keypad.mjs'
 import { subtotalOf, discountOf } from '../../utils/checkoutCart.mjs'
-import { computeSale, dueWith, splitTip, cashQuickAmounts, buildSlip, CARD_METHODS } from '../../utils/checkoutPay.mjs'
+import { computeSale, dueWith, splitTip, cashQuickAmounts, cashHandover, buildSlip, CARD_METHODS } from '../../utils/checkoutPay.mjs'
 import { fmt, torontoToday } from '../../utils/calculations.js'
 import { fill } from '../../utils/adminTranslations.js'
 import { stepSizes, bigSizes } from '../../utils/viewSize.mjs'
@@ -31,6 +31,8 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
   const [method, setMethod] = useState(null)
   const [pending, setPending] = useState(null)  // { method, base } waiting for a tip
   const [val, setVal] = useState('')
+  const [tipVal, setTipVal] = useState('')        // cash screen: cash tip
+  const [field, setField] = useState('given')   // cash screen: which box the keypad types into
   const [gift, setGift] = useState({ code: '', card: null, msg: '' })
   const [giftNumber, setGiftNumber] = useState(null)
   const [change, setChange] = useState(0)
@@ -46,10 +48,10 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
   const remaining = sale.remaining
   const cashDue = dueWith(args, 'cash')
 
-  function go(next) { setVal(''); setErr(''); setStep(next) }
+  function go(next) { setVal(''); setTipVal(''); setField('given'); setErr(''); setStep(next) }
   function apply(p) { setPays(ps => [...ps, { tip: 0, ...p }]); setPending(null); setMethod(null); go('choose') }
   function needTip(p) {
-    if (CARD_METHODS.includes(p.method) && sale.tips === 0) { setPending(p); go('tip') } else apply(p)
+    if (CARD_METHODS.includes(p.method) && sale.cardTips === 0) { setPending(p); go('tip') } else apply(p)
   }
   function removePay(i) {
     const p = pays[i]
@@ -80,10 +82,10 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
     if (busy) return
     setBusy(true); setErr('')
     try {
-      const tipTotal = sale.tips
+      const cardTipTotal = sale.cardTips
       const slipData = buildSlip({
         cart, techs, services, sale, taxRate, userId: user.id, date: torontoToday(),
-        tipByTech: splitTip(tipTotal, cart.lines), giftCardNumber: giftNumber, discountReason: 'Discount',
+        tipByTech: splitTip(cardTipTotal, cart.lines), cashTipByTech: splitTip(sale.cashTips, cart.lines), giftCardNumber: giftNumber, discountReason: 'Discount',
       })
       const d = steps.current
       if (!d.slip) { d.slip = await db.addSlip(slipData); setSlipSaved(true) }
@@ -120,28 +122,51 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
     )
   }
 
-  // ── Cash: how much did the customer hand over? ─────────────────────────────
+  // ── Cash: how much did the customer hand over, and is part of it a tip? ────
+  // Layout is fixed: tip + change boxes sit under the keypad and are always there,
+  // so nothing jumps around while typing.
   if (step === 'cash') {
     const given = parseFloat(val) || 0
+    const tip = parseFloat(tipVal) || 0
+    const h = cashHandover({ given, tip, cashDue })
+    const box = 'rounded-2xl border-2 px-4 py-2 text-right font-bold'
+    const keyIn = k => (field === 'tip' ? setTipVal : setVal)(v => pressKey(v, k))
     return (
       <div className={`mx-auto ${z.wrap} flex flex-col ${z.gap}`}>
         <p className={`text-center ${b.hint} text-gray-600`}>{t.wk_amountDue} <span className="font-bold text-gray-900">{fmt(cashDue)}</span></p>
         <h2 className={`text-center ${z.title} font-bold text-gray-900`}>{t.wk_cashGiven}</h2>
         <div className={`grid grid-cols-3 ${z.gap}`}>
           {cashQuickAmounts(cashDue).map((a, i) => (
-            <button key={a} type="button" onClick={() => setVal(String(a))}
+            <button key={a} type="button" onClick={() => { setField('given'); setVal(String(a)) }}
               className={`${z.btn} rounded-2xl bg-green-50 border-2 border-green-300 font-bold text-green-800 hover:bg-green-100 active:bg-green-100`}>
               {i === 0 ? t.wk_exact : fmt(a)}
             </button>
           ))}
         </div>
-        <div className={`rounded-2xl border-2 border-gray-200 bg-white px-4 py-2 text-right ${z.disp} font-bold`}>{val ? `$${val}` : <span className="text-gray-300">$0</span>}</div>
-        {given > cashDue && <p className={`text-center ${b.note} font-bold text-amber-700`}>{t.wk_changeDue}: {fmt(given - cashDue)}</p>}
-        <NumberPad view={view} onKey={k => setVal(v => pressKey(v, k))} />
+        <button type="button" onClick={() => setField('given')} aria-pressed={field === 'given'}
+          className={`${box} ${z.disp} bg-white ${field === 'given' ? 'border-pink-600 ring-4 ring-pink-200' : 'border-gray-200'}`}>
+          {val ? `$${val}` : <span className="text-gray-300">$0</span>}
+        </button>
+        <NumberPad view={view} onKey={keyIn} />
+        <div className={`grid grid-cols-2 ${z.gap}`}>
+          <button type="button" onClick={() => setField('tip')} aria-pressed={field === 'tip'}
+            className={`${box} bg-white text-left min-h-[5rem] flex flex-col justify-center ${field === 'tip' ? 'border-pink-600 ring-4 ring-pink-200' : 'border-gray-200'}`}>
+            <span className={`${b.hint} font-semibold text-gray-600`}>{t.wk_cashTip}</span>
+            <span className={`${z.disp} font-bold text-right`}>{tipVal ? `$${tipVal}` : <span className="text-gray-300">$0</span>}</span>
+          </button>
+          <div aria-live="polite" className={`${box} min-h-[5rem] flex flex-col justify-center ${!h.tipOk ? 'border-red-300 bg-red-50' : h.change > 0 ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-gray-50'}`}>
+            {h.tipOk ? (
+              <>
+                <span className={`${b.hint} font-semibold ${h.change > 0 ? 'text-amber-900' : 'text-gray-500'}`}>{t.wk_changeDue}</span>
+                <span className={`${z.disp} font-bold ${h.change > 0 ? 'text-amber-900' : 'text-gray-300'}`}>{fmt(h.change)}</span>
+              </>
+            ) : <span className="text-base font-semibold text-red-700 text-left">{t.wk_tipTooBig}</span>}
+          </div>
+        </div>
         <div className={`grid grid-cols-2 ${z.gap} sticky bottom-0 bg-gray-50 pt-1 pb-1`}>
           <button type="button" onClick={() => go('choose')} className={ghost}>{t.wk_back}</button>
-          <button type="button" disabled={!(given > 0)} className={`${big} bg-green-600 text-white hover:bg-green-700 active:bg-green-700`}
-            onClick={() => { setChange(c => c + Math.max(0, Math.round((given - cashDue) * 100) / 100)); apply({ method: 'cash', base: Math.min(given, cashDue) }) }}>
+          <button type="button" disabled={!(given > 0) || !h.tipOk} className={`${big} bg-green-600 text-white hover:bg-green-700 active:bg-green-700`}
+            onClick={() => { setChange(c => Math.round((c + h.change) * 100) / 100); apply({ method: 'cash', base: h.base, tip: h.tip }) }}>
             {t.wk_ok}
           </button>
         </div>

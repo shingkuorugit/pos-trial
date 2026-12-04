@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.13.0'
+export const WALKIN_VERSION = '0.13.1'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.13.1', notes: [
+    { en: 'Cash payment: new Tip (cash) box under the number pad, and Change to give back now sits under the pad too, so the keys no longer jump. Change shows only what is left after the bill and the tip; cash tips are saved for the tech', vi: 'Thanh toán tiền mặt: có ô Tiền tip (tiền mặt) dưới bàn phím số, và Tiền thối lại cũng nằm dưới bàn phím nên các phím không còn nhảy. Tiền thối chỉ tính phần còn lại sau hóa đơn và tiền tip; tiền tip mặt được ghi cho thợ' },
+  ] },
   { version: '0.13.0', notes: [
     { en: 'New on/off switch for the big-button checkout (Admin → Settings → Salon & payments). Off = the app works exactly like the booking core: no Checkout menu, and Calendar → Checkout opens the slip form', vi: 'Thêm nút bật/tắt tính tiền nút lớn (Quản trị → Cài đặt → Salon & thanh toán). Tắt = ứng dụng hoạt động y như bản đặt lịch gốc: không có mục Tính tiền, và Thanh toán từ Lịch mở phiếu thường' },
   ] },

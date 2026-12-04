@@ -4,7 +4,8 @@
 // A sale is paid by a list of `pays`, each covering part of the bill:
 //   { method: 'cash'|'credit'|'debit'|'gift_card'|'etransfer', base, tip }
 //     base  the part of the bill (before any card fee) this payment covers
-//     tip   card tip added on top (credit/debit only; cash tips aren't recorded)
+//     tip   tip added on top (credit/debit/cash; e-transfer and gift cards take none).
+//           A cash tip is part of the cash handed over, so it is in payment_cash like the slip form.
 //
 // Same rules as the slip form (utils/calculations.js):
 //   • tax on (subtotal − discount); tips are never taxed
@@ -15,6 +16,7 @@
 
 export const PAY_METHODS = ['cash', 'credit', 'debit', 'gift_card', 'etransfer']
 export const CARD_METHODS = ['credit', 'debit']
+export const TIP_METHODS = ['cash', 'credit', 'debit']
 
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100
 
@@ -32,18 +34,20 @@ export function computeSale({ subtotal, discount = 0, taxRate = 0, settings = {}
   const creditBase = r2(pays.filter(p => p.method === 'credit').reduce((s, p) => s + r2(p.base) + r2(p.tip), 0))
   const cardFee = feeValue > 0 && creditBase > 0 ? (feeMode === 'fixed' ? r2(feeValue) : r2(creditBase * feeValue / 100)) : 0
 
-  const tips = r2(pays.reduce((s, p) => s + (CARD_METHODS.includes(p.method) ? r2(p.tip) : 0), 0))
+  const cardTips = r2(pays.reduce((s, p) => s + (CARD_METHODS.includes(p.method) ? r2(p.tip) : 0), 0))
+  const cashTips = r2(pays.reduce((s, p) => s + (p.method === 'cash' ? r2(p.tip) : 0), 0))
+  const tips = r2(cardTips + cashTips)
   const billDue = r2(serviceTotal - cashDiscount)
   const paidBase = r2(pays.reduce((s, p) => s + r2(p.base), 0))
   const remaining = r2(billDue - paidBase)
 
   const payment = Object.fromEntries(PAY_METHODS.map(m => [m, 0]))
-  for (const p of pays) payment[p.method] = r2(payment[p.method] + r2(p.base) + (CARD_METHODS.includes(p.method) ? r2(p.tip) : 0))
+  for (const p of pays) payment[p.method] = r2(payment[p.method] + r2(p.base) + (TIP_METHODS.includes(p.method) ? r2(p.tip) : 0))
   payment.credit = r2(payment.credit + cardFee)
 
   const total = r2(serviceTotal + cardFee - cashDiscount)
   return {
-    discount: r2(Math.min(r2(discount), r2(subtotal))), taxable, tax, serviceTotal, cashDiscount, cardFee, tips, billDue, remaining,
+    discount: r2(Math.min(r2(discount), r2(subtotal))), taxable, tax, serviceTotal, cashDiscount, cardFee, tips, cardTips, cashTips, billDue, remaining,
     total, surcharge: r2(cardFee - cashDiscount), grandTotal: r2(total + tips), payment,
   }
 }
@@ -75,6 +79,18 @@ export function splitTip(amount, lines) {
   return out
 }
 
+/**
+ * Cash screen: the customer hands over `given`, part of it is a tip.
+ * The bill comes first; a tip needs given >= cashDue + tip (otherwise tipOk = false).
+ * Returns { base, tip, change, tipOk }.
+ */
+export function cashHandover({ given, tip = 0, cashDue }) {
+  const g = r2(given), t = r2(tip), due = r2(cashDue)
+  const tipOk = t === 0 || g >= r2(due + t)
+  const base = Math.min(g, due)
+  return { base, tip: tipOk ? t : 0, change: tipOk ? Math.max(0, r2(g - base - t)) : 0, tipOk }
+}
+
 /** Quick "cash from customer" amounts: exact, then the next round bills up. */
 export function cashQuickAmounts(due) {
   const d = r2(due)
@@ -88,7 +104,7 @@ export function cashQuickAmounts(due) {
  * price when it has one (discounts/price changes don't cut a tech's commission),
  * otherwise on the price charged.
  */
-export function buildSlip({ cart, techs, services, sale, tipByTech = {}, taxRate, userId, date, giftCardNumber = null, discountReason = null }) {
+export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTipByTech = {}, taxRate, userId, date, giftCardNumber = null, discountReason = null }) {
   const techOf = id => techs.find(t => t.id === id)
   const svcOf = id => services.find(s => s.id === id)
   const subtotal = cart.lines.reduce((s, l) => s + (Number(l.price) || 0), 0)
@@ -103,8 +119,9 @@ export function buildSlip({ cart, techs, services, sale, tipByTech = {}, taxRate
       price: r2(l.price), commission_base: base, commission_amount: r2(base * pct),
     }
   })
-  const tips = Object.entries(tipByTech).filter(([, v]) => v > 0)
-    .map(([techId, v]) => ({ techId, techName: techOf(techId)?.name ?? '', cash_tip: 0, card_tip: r2(v) }))
+  const tips = [...new Set([...Object.keys(tipByTech), ...Object.keys(cashTipByTech)])]
+    .map(techId => ({ techId, techName: techOf(techId)?.name ?? '', cash_tip: r2(cashTipByTech[techId]), card_tip: r2(tipByTech[techId]) }))
+    .filter(t => t.cash_tip > 0 || t.card_tip > 0)
 
   return {
     date, clientId: cart.client?.id ?? null, clientName: cart.client?.name || cart.customerName || 'Walk-in',
