@@ -15,6 +15,7 @@ import { ReviewMark } from './SetupReview.jsx'
 import { useSetupReview } from '../hooks/useSetupReview.js'
 import { Toaster } from './Toast.jsx'
 import LanguageToggle from './LanguageToggle.jsx'
+import WalkinVersion from './WalkinVersion.jsx'
 import { useWalkinOn } from '../hooks/useWalkin.js'
 import { brandFromSettings } from '../utils/branding.mjs'
 import { applyBranding, BRAND_EVENT } from '../utils/applyBranding.js'
@@ -222,7 +223,10 @@ export default function Layout({ children }) {
 
           <div className="flex items-center gap-2 shrink-0">
             <LanguageToggle />
-            <span className="hidden md:block text-xs text-gray-400">{user?.email}</span>
+            <div className="hidden md:flex flex-col items-end gap-0.5">
+              <span className="text-xs text-gray-400 leading-none">{user?.email}</span>
+              <WalkinVersion />
+            </div>
             <button
               onClick={handleSignOut}
               className="hidden md:flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 px-2 py-1.5 rounded-lg hover:bg-gray-100"
