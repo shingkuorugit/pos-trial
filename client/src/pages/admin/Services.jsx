@@ -2,13 +2,13 @@ import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
-import { fmt } from '../../utils/calculations.js'
+import { fmt, torontoToday } from '../../utils/calculations.js'
 import { Plus, Edit2, ToggleLeft, ToggleRight, ExternalLink, CheckSquare, Download, Upload, Trash2, Loader2, Settings2, EyeOff, Check, Image as ImageIcon, GripVertical, ChevronUp, ChevronDown, AlertTriangle } from 'lucide-react'
 import { quickPricesOf } from '../../utils/fairDay.js'
 import { isAddonCategory, orderCategories, parseCategoryOrder } from '../../utils/serviceOrder.mjs'
 import { formatDuration } from '../../utils/schedule.mjs'
 import { fill } from '../../utils/adminTranslations.js'
-import { downloadServiceTemplate } from '../../utils/serviceTemplateFile.js'
+import { downloadServiceTemplate, exportServiceMenu } from '../../utils/serviceTemplateFile.js'
 import ServiceImportModal from '../../components/ServiceImportModal.jsx'
 import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 import StarterMenuModal from '../../components/StarterMenuModal.jsx'
@@ -329,6 +329,15 @@ export default function Services() {
     toast(t.toast_deleted)
   }
 
+  // Backup: the saved menu (not unsaved edits) as an Excel file that Import can read back.
+  async function exportServices() {
+    try {
+      const [mainAddons, exclusions] = await Promise.all([db.getMainCategoryAddons(), db.getCategoryAddonExclusions()])
+      const n = exportServiceMenu({ categories: cats, services, mainAddons, exclusions }, torontoToday())
+      toast(fill(t.si_exported, { n }))
+    } catch { toast(t.si_exportFailed, 'error') }
+  }
+
   // The import window (preview first, nothing saved until Import): see components/ServiceImportModal.jsx
 
   // Category attributes (migration 036). A category with no row yet reads as a
@@ -397,6 +406,12 @@ export default function Services() {
             className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50"
           >
             <Upload size={15} /> {t.services_import}
+          </button>
+          <button
+            onClick={exportServices} disabled={services.length === 0} title={t.si_exportT}
+            className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-40"
+          >
+            <Download size={15} /> {t.si_export}
           </button>
           <input
             ref={fileInputRef}

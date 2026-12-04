@@ -48,6 +48,10 @@ export const siEn = {
   si_note_noAlsoMain: 'The "Add-on + main" type needs a database update, so it was saved as a plain add-on.',
   si_template: 'Download template',
   si_upload: 'Import file',
+  si_export: 'Export services',
+  si_exportT: 'Download a backup of every service you have now (Excel, can be imported again)',
+  si_exported: 'Exported {n} services.',
+  si_exportFailed: 'Could not export the services.',
   si_hint: 'The template is filled with a typical nail menu. Type your prices, delete or add rows, then import it.',
 }
 
@@ -98,5 +102,9 @@ export const siVi = {
   si_note_noAlsoMain: 'Loại "Dịch vụ thêm + chính" cần cập nhật cơ sở dữ liệu, nên đã lưu là dịch vụ thêm.',
   si_template: 'Tải tệp mẫu',
   si_upload: 'Nhập từ tệp',
+  si_export: 'Xuất dịch vụ',
+  si_exportT: 'Tải về bản sao lưu toàn bộ dịch vụ hiện có (Excel, nhập lại được)',
+  si_exported: 'Đã xuất {n} dịch vụ.',
+  si_exportFailed: 'Không xuất được dịch vụ.',
   si_hint: 'Tệp mẫu đã có sẵn bảng dịch vụ nail thông thường. Gõ giá, xóa hoặc thêm dòng, rồi nhập vào.',
 }

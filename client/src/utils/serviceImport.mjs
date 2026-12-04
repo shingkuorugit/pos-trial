@@ -115,6 +115,45 @@ export function buildTemplateSheets() {
   return { services, categories, readme }
 }
 
+// ── export (backup) ──────────────────────────────────────────────────────────
+/**
+ * The saved menu as the same three sheets as the template, so a backup can be
+ * uploaded again with Import (into this or a fresh database).
+ * data = { categories: service_categories rows, services: service_catalog rows,
+ *          mainAddons: main_category_addons rows, exclusions: main_category_addon_exclusions rows }
+ * Categories and services come out in menu order (category order, then service order).
+ * Note: a main category that offers NO add-ons exports a blank "Offers add-ons",
+ * which Import reads as "offers all" (the template's meaning of blank).
+ */
+export function buildExportSheets({ categories = [], services = [], mainAddons = [], exclusions = [] } = {}) {
+  const byId = new Map(categories.map(c => [c.id, c]))
+  const svcById = new Map(services.map(s => [s.id, s]))
+  const byOrder = (a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || String(a.name).localeCompare(String(b.name))
+  const orderedCats = [...categories].sort(byOrder)
+  // A service whose category has no row yet still gets exported (after the known categories)
+  const known = new Set(orderedCats.map(c => keyOf(c.name)))
+  const extraNames = [...new Set(services.map(s => s.category).filter(n => n && !known.has(keyOf(n))))].sort()
+  const catNames = [...orderedCats.map(c => c.name), ...extraNames]
+  const rank = new Map(catNames.map((n, i) => [keyOf(n), i]))
+
+  const rows = [...services]
+    .sort((a, b) => (rank.get(keyOf(a.category)) ?? 1e9) - (rank.get(keyOf(b.category)) ?? 1e9) || byOrder(a, b))
+    .map(s => [
+      s.name ?? '', s.category ?? '', Number(s.price) || 0, s.duration_min ?? 30, s.description ?? '', s.name_vi ?? '',
+      s.exclusive_group ?? '', s.bookable_online === false ? 'no' : 'yes', s.is_active === false ? 'no' : 'yes',
+      (s.quick_prices ?? []).join(', '),
+    ])
+
+  const offersOf = id => mainAddons.filter(m => m.main_category_id === id).map(m => byId.get(m.addon_category_id)?.name).filter(Boolean)
+  const leftOutOf = id => exclusions.filter(e => e.main_category_id === id).map(e => svcById.get(e.addon_service_id)?.name).filter(Boolean)
+  const cats = orderedCats.map(c => [
+    c.name, c.is_addon ? (c.also_main ? 'Add-on + main' : 'Add-on') : 'Main',
+    c.is_addon && !c.also_main ? '' : offersOf(c.id).join(', '), c.hidden_online ? 'yes' : 'no',
+    c.is_addon && !c.also_main ? '' : leftOutOf(c.id).join(', '),
+  ])
+  return { services: [SERVICE_HEADERS, ...rows], categories: [CATEGORY_HEADERS, ...cats], readme: buildTemplateSheets().readme }
+}
+
 // ── parse ────────────────────────────────────────────────────────────────────
 /** sheets = { services: rows[][], categories?: rows[][] } → { services:[…], categories:[…], errors:[…] } */
 export function parseServiceSheets(sheets) {

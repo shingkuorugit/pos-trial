@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildTemplateSheets, parseServiceSheets, buildPlan, applyPlan, SERVICE_HEADERS } from './serviceImport.mjs'
+import { buildTemplateSheets, buildExportSheets, parseServiceSheets, buildPlan, applyPlan, SERVICE_HEADERS } from './serviceImport.mjs'
 import { STARTER_MENU } from './starterMenu.mjs'
 
 const priced = sheets => ({ ...sheets, services: sheets.services.map((r, i) => (i === 0 ? r : r.map((c, j) => (j === 2 ? 10 : c)))) })
@@ -145,4 +145,39 @@ test('apply: a salon that already has a menu keeps its saved order; failures are
   assert.equal(st.svcs.find(s => s.name === 'Fine').sort_order, 6) // Boom took slot 5; gaps are harmless
   assert.equal(st.cats.find(c => c.name === 'Fresh').sort_order, 60)
   assert.equal(st.settings.booking_category_order, undefined)
+})
+
+test('export: saved menu → same sheets → imports back as the same menu (backup round trip)', () => {
+  const categories = [
+    { id: 'c2', name: 'Add Ons', is_addon: true, also_main: false, hidden_online: false, sort_order: 20 },
+    { id: 'c1', name: 'Manicure', is_addon: false, hidden_online: false, sort_order: 10 },
+    { id: 'c3', name: 'Secret', is_addon: false, hidden_online: true, sort_order: 30 },
+  ]
+  const services = [
+    { id: 's3', name: 'Chrome', category: 'Add Ons', price: 8, duration_min: 10, sort_order: 0, is_active: true, bookable_online: true },
+    { id: 's2', name: 'Acrylic', category: 'Manicure', price: 60, duration_min: 90, sort_order: 1, exclusive_group: 'Hands', description: 'Strong', is_active: true, bookable_online: true },
+    { id: 's1', name: 'Gel', category: 'Manicure', price: 45, duration_min: 60, sort_order: 0, exclusive_group: 'Hands', is_active: false, bookable_online: false, quick_prices: [] },
+    { id: 's4', name: 'Custom art', category: 'Manicure', price: 0, duration_min: 30, sort_order: 2, quick_prices: [5, 10], is_active: true, bookable_online: true },
+    { id: 's5', name: 'Lost', category: 'No row yet', price: 5, duration_min: 30, is_active: true, bookable_online: true },
+  ]
+  const out = buildExportSheets({ categories, services, mainAddons: [{ main_category_id: 'c1', addon_category_id: 'c2' }], exclusions: [{ main_category_id: 'c1', addon_service_id: 's3' }] })
+  assert.deepEqual(out.services[0], SERVICE_HEADERS)
+  assert.deepEqual(out.services.slice(1).map(r => r[0]), ['Gel', 'Acrylic', 'Custom art', 'Chrome', 'Lost'], 'menu order: categories, then services; unknown category last')
+  assert.deepEqual(out.services[1].slice(1), ['Manicure', 45, 60, '', '', 'Hands', 'no', 'no', ''])
+  assert.deepEqual(out.categories.slice(1).map(r => r.slice(0, 2)), [['Manicure', 'Main'], ['Add Ons', 'Add-on'], ['Secret', 'Main']])
+  assert.deepEqual(out.categories[1].slice(2), ['Add Ons', 'no', 'Chrome'])
+  assert.equal(out.categories[3][3], 'yes')
+
+  // import into an empty database: everything comes back, including inactive and ask-price services
+  const plan = buildPlan(parseServiceSheets(out), {})
+  assert.equal(plan.counts.newServices, 5)
+  const by = n => plan.services.find(s => s.name === n)
+  assert.equal(by('Gel').isActive, false); assert.equal(by('Gel').online, false); assert.equal(by('Gel').group, 'Hands')
+  assert.equal(by('Custom art').price, 0); assert.deepEqual(by('Custom art').quickPrices, [5, 10])
+  const cat = n => plan.categories.find(c => c.name === n)
+  assert.equal(cat('Add Ons').type, 'addon'); assert.equal(cat('Secret').hidden, true)
+  assert.deepEqual(cat('Manicure').offers, ['Add Ons']); assert.deepEqual(cat('Manicure').exclude, ['Chrome'])
+  // …and into the same database it is a no-op
+  const again = buildPlan(parseServiceSheets(out), { categories, services })
+  assert.equal(again.counts.newServices, 0)
 })
