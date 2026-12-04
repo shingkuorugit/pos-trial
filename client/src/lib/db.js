@@ -179,6 +179,12 @@ export const db = {
     return data ?? []
   },
 
+  /** Does service_catalog have the Vietnamese-name column (walk-in migration 201)? False on a core database. */
+  async hasNameVi() {
+    const { error } = await supabase.from('service_catalog').select('name_vi').limit(1)
+    return !error
+  },
+
   async addService(data) {
     const { data: svc } = await supabase.from('service_catalog').insert(data).select().single()
     return svc

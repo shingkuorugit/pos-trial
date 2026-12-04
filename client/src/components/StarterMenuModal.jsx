@@ -1,16 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { X, Loader2 } from 'lucide-react'
 import { db } from '../lib/db.js'
 import { STARTER_MENU } from '../utils/starterMenu.mjs'
+import { buildTemplateSheets, SERVICE_HEADERS, parseServiceSheets, buildPlan, applyPlan } from '../utils/serviceImport.mjs'
 
 // "Start from a menu": a generic list of services + descriptions the owner edits.
 // Starts blank — nothing is created for a row until it has a price. Rows left
 // without a price are skipped, and services already on file (same name) are
 // never duplicated.
-export default function StarterMenuModal({ existingNames = [], onClose, onDone }) {
+export default function StarterMenuModal({ existingNames = [], existing = { categories: [], services: [] }, onClose, onDone }) {
   const [rows, setRows] = useState(() => STARTER_MENU.map(r => ({ ...r, price: '' })))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [hasNameVi, setHasNameVi] = useState(false)
+  useEffect(() => { db.hasNameVi().then(setHasNameVi) }, [])
 
   const taken = new Set(existingNames.map(n => n.trim().toLowerCase()))
   const isTaken = r => taken.has(r.name.trim().toLowerCase())
@@ -24,15 +27,21 @@ export default function StarterMenuModal({ existingNames = [], onClose, onDone }
     if (!priced.length) { setError('Enter a price for at least one service.'); return }
     setSaving(true); setError('')
     try {
-      for (const r of priced) {
-        const svc = await db.addService({
-          name: r.name.trim(), category: r.category, price: parseFloat(r.price) || 0,
-          is_active: true, description: r.description.trim().slice(0, 300) || null,
-        })
-        if (!svc) throw new Error(`Could not save "${r.name.trim()}".`)
+      // Same path as the spreadsheet import: categories (Add Ons = add-on category), add-on offers,
+      // lengths, Vietnamese names and pick-one groups all come along.
+      const sheets = {
+        services: [SERVICE_HEADERS, ...priced.map(r => [r.name.trim(), r.category, parseFloat(r.price) || 0, r.duration ?? 30,
+          r.description.trim(), (r.name_vi ?? '').trim(), r.group ?? '', 'yes', 'yes', ''])],
+        categories: buildTemplateSheets().categories,
       }
-      await db.ensureCategories([...new Set(priced.map(r => r.category))])
-      await onDone(priced.length)
+      const ctx = { categories: existing.categories, services: existing.services, savedOrder: existing.savedOrder ?? [], hasNameVi }
+      const res = await applyPlan(buildPlan(parseServiceSheets(sheets), ctx), {
+        ensureCategories: db.ensureCategories, getCategories: db.getServiceCategories, saveCategory: db.saveCategory,
+        addService: db.addService, getServices: db.getServices, setMainCategoryAddons: db.setMainCategoryAddons,
+        setCategoryExclusions: db.setCategoryExclusions, updateSettings: db.updateSettings,
+      }, ctx)
+      if (res.failed.length) throw new Error(`Could not save: ${res.failed.map(f => f.name).join(', ')}.`)
+      await onDone(res.addedServices)
     } catch (err) {
       setError(err.message || 'Something went wrong. Services saved before the error are on your list; try again for the rest.')
       setSaving(false)
@@ -70,6 +79,10 @@ export default function StarterMenuModal({ existingNames = [], onClose, onDone }
                           className="w-full border border-gray-300 rounded-lg pl-6 pr-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
                       </div>
                     </div>
+                    {hasNameVi && (
+                      <input value={r.name_vi ?? ''} onChange={e => patch(i, { name_vi: e.target.value })} disabled={saving} placeholder="Tên tiếng Việt"
+                        className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-pink-500" />
+                    )}
                     <textarea rows={2} maxLength={300} value={r.description} onChange={e => patch(i, { description: e.target.value })} disabled={saving}
                       className="mt-2 w-full border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-600 focus:outline-none focus:ring-2 focus:ring-pink-500" />
                     {isTaken(r) && <p className="text-[11px] text-gray-500 mt-1">You already have a service with this name.</p>}

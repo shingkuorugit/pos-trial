@@ -8,7 +8,8 @@ import { quickPricesOf } from '../../utils/fairDay.js'
 import { isAddonCategory, orderCategories, parseCategoryOrder } from '../../utils/serviceOrder.mjs'
 import { formatDuration } from '../../utils/schedule.mjs'
 import { fill } from '../../utils/adminTranslations.js'
-import * as XLSX from 'xlsx'
+import { downloadServiceTemplate } from '../../utils/serviceTemplateFile.js'
+import ServiceImportModal from '../../components/ServiceImportModal.jsx'
 import { SetupReviewBanner } from '../../components/SetupReview.jsx'
 import StarterMenuModal from '../../components/StarterMenuModal.jsx'
 import SaveBar from '../../components/SaveBar.jsx'
@@ -39,6 +40,7 @@ export default function Services() {
   const [form, setForm] = useState(EMPTY)
   const [showForm, setShowForm] = useState(false)
   const [importStatus, setImportStatus] = useState(null)
+  const [importFile, setImportFile] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [quickText, setQuickText] = useState('')
   const [quickError, setQuickError] = useState('')
@@ -327,79 +329,7 @@ export default function Services() {
     toast(t.toast_deleted)
   }
 
-  function downloadTemplate() {
-    const ws_data = [
-      ['Service Import Template — fill in rows below and upload'],
-      [],
-      ['Name', 'Category', 'Price', 'Active (yes/no)'],
-      ['Gel Manicure', 'Manicure', 45, 'yes'],
-      ['Regular Manicure', 'Manicure', 25, 'yes'],
-      ['Gel Pedicure', 'Pedicure', 55, 'yes'],
-    ]
-    const ws = XLSX.utils.aoa_to_sheet(ws_data)
-    ws['!cols'] = [{ wch: 28 }, { wch: 18 }, { wch: 10 }, { wch: 16 }]
-    ws['A1'].s = { font: { bold: true } }
-    ;['A3','B3','C3','D3'].forEach(c => { if (ws[c]) ws[c].s = { font: { bold: true } } })
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Services')
-    XLSX.writeFile(wb, 'service_import_template.xlsx')
-  }
-
-  async function handleImport(e) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    e.target.value = ''
-    setImportStatus({ state: 'loading', message: 'Importing…' })
-
-    try {
-      const buffer = await file.arrayBuffer()
-      const wb = XLSX.read(buffer)
-      const ws = wb.Sheets[wb.SheetNames[0]]
-      const rows = XLSX.utils.sheet_to_json(ws, { header: 1 })
-
-      // Find the header row (contains "Name" and "Category")
-      const headerIdx = rows.findIndex(r =>
-        r.some(cell => String(cell).toLowerCase() === 'name') &&
-        r.some(cell => String(cell).toLowerCase() === 'category')
-      )
-      if (headerIdx === -1) {
-        setImportStatus({ state: 'error', message: 'Could not find header row. Make sure your file has Name, Category, Price columns.' })
-        return
-      }
-
-      const headers = rows[headerIdx].map(h => String(h).toLowerCase().trim())
-      const nameIdx     = headers.indexOf('name')
-      const categoryIdx = headers.indexOf('category')
-      const priceIdx    = headers.indexOf('price')
-      const activeIdx   = headers.findIndex(h => h.includes('active'))
-
-      const dataRows = rows.slice(headerIdx + 1).filter(r => r[nameIdx]?.toString().trim())
-
-      let added = 0
-      let skipped = 0
-
-      for (const row of dataRows) {
-        const name     = String(row[nameIdx] ?? '').trim()
-        const category = String(row[categoryIdx] ?? '').trim()
-        const price    = parseFloat(row[priceIdx])
-        const activeRaw = activeIdx >= 0 ? String(row[activeIdx] ?? 'yes').toLowerCase() : 'yes'
-        const is_active = activeRaw !== 'no' && activeRaw !== 'false' && activeRaw !== '0'
-
-        if (!name || !category || isNaN(price) || price < 0) { skipped++; continue }
-
-        await db.addService({ name, category, price, is_active })
-        added++
-      }
-
-      await refresh()
-      setImportStatus({
-        state: 'success',
-        message: `Imported ${added} service${added !== 1 ? 's' : ''}${skipped > 0 ? ` · ${skipped} row${skipped !== 1 ? 's' : ''} skipped (missing data)` : ''}.`,
-      })
-    } catch {
-      setImportStatus({ state: 'error', message: 'Failed to read file. Make sure it is a valid .xlsx file.' })
-    }
-  }
+  // The import window (preview first, nothing saved until Import): see components/ServiceImportModal.jsx
 
   // Category attributes (migration 036). A category with no row yet reads as a
   // main unless its name looks like an add-ons category.
@@ -457,7 +387,7 @@ export default function Services() {
             <Plus size={15} /> Start from a menu
           </button>
           <button
-            onClick={downloadTemplate}
+            onClick={downloadServiceTemplate}
             className="flex items-center gap-1.5 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm hover:bg-gray-50"
           >
             <Download size={15} /> {t.services_template}
@@ -472,7 +402,7 @@ export default function Services() {
             ref={fileInputRef}
             type="file"
             accept=".xlsx,.xls"
-            onChange={handleImport}
+            onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setImportFile(f) }}
             className="hidden"
           />
           <button
@@ -500,11 +430,25 @@ export default function Services() {
       {showStarter && (
         <StarterMenuModal
           existingNames={services.map(s => s.name)}
+          existing={{ categories: cats, services, savedOrder: categoryOrder }}
           onClose={() => setShowStarter(false)}
           onDone={async n => {
             setShowStarter(false)
             await refresh()
             setImportStatus({ state: 'success', message: `Created ${n} service${n !== 1 ? 's' : ''}. Add photos and adjust anything else below.` })
+          }}
+        />
+      )}
+
+      {importFile && (
+        <ServiceImportModal
+          file={importFile}
+          existing={{ categories: cats, services, savedOrder: categoryOrder }}
+          onClose={() => setImportFile(null)}
+          onDone={async (message, hadFailures) => {
+            setImportFile(null)
+            await refresh()
+            setImportStatus({ state: hadFailures ? 'error' : 'success', message })
           }}
         />
       )}
