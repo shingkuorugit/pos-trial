@@ -129,8 +129,13 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
     const given = parseFloat(val) || 0
     const tip = parseFloat(tipVal) || 0
     const h = cashHandover({ given, tip, cashDue })
-    const box = 'rounded-2xl border-2 px-4 py-2 text-right font-bold'
+    const canOk = given > 0 && h.tipOk
     const keyIn = k => (field === 'tip' ? setTipVal : setVal)(v => pressKey(v, k))
+    const confirm = () => { setChange(c => Math.round((c + h.change) * 100) / 100); apply({ method: 'cash', base: h.base, tip: h.tip }) }
+    // Enter: after the cash amount go to the tip box; Enter again (or on the tip) finishes.
+    const onEnter = () => { if (!(given > 0)) return; if (field === 'given') setField('tip'); else if (h.tipOk) confirm() }
+    const ring = on => (on ? 'border-pink-600 ring-4 ring-pink-200' : 'border-gray-200')
+    const small = 'rounded-2xl border-2 px-4 py-2 flex items-center justify-between gap-3'
     return (
       <div className={`mx-auto ${z.wrap} flex flex-col ${z.gap}`}>
         <p className={`text-center ${b.hint} text-gray-600`}>{t.wk_amountDue} <span className="font-bold text-gray-900">{fmt(cashDue)}</span></p>
@@ -143,30 +148,30 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
             </button>
           ))}
         </div>
-        <button type="button" onClick={() => setField('given')} aria-pressed={field === 'given'}
-          className={`${box} ${z.disp} bg-white ${field === 'given' ? 'border-pink-600 ring-4 ring-pink-200' : 'border-gray-200'}`}>
+        <button type="button" onClick={() => setField('given')} onMouseDown={e => e.preventDefault()} aria-pressed={field === 'given'}
+          className={`rounded-2xl border-2 px-4 py-2 text-right font-bold ${z.disp} bg-white ${ring(field === 'given')}`}>
           {val ? `$${val}` : <span className="text-gray-300">$0</span>}
         </button>
-        <NumberPad view={view} onKey={keyIn} />
+        <NumberPad view={view} onKey={keyIn} onEnter={onEnter} />
         <div className={`grid grid-cols-2 ${z.gap}`}>
-          <button type="button" onClick={() => setField('tip')} aria-pressed={field === 'tip'}
-            className={`${box} bg-white text-left min-h-[5rem] flex flex-col justify-center ${field === 'tip' ? 'border-pink-600 ring-4 ring-pink-200' : 'border-gray-200'}`}>
-            <span className={`${b.hint} font-semibold text-gray-600`}>{t.wk_cashTip}</span>
-            <span className={`${z.disp} font-bold text-right`}>{tipVal ? `$${tipVal}` : <span className="text-gray-300">$0</span>}</span>
+          <button type="button" onClick={() => setField('tip')} onMouseDown={e => e.preventDefault()} aria-pressed={field === 'tip'}
+            className={`${small} bg-white ${ring(field === 'tip')}`}>
+            <span className="text-base font-semibold text-gray-600">{t.wk_cashTip}</span>
+            <span className="text-2xl font-bold">{tipVal ? `$${tipVal}` : <span className="text-gray-300">$0</span>}</span>
           </button>
-          <div aria-live="polite" className={`${box} min-h-[5rem] flex flex-col justify-center ${!h.tipOk ? 'border-red-300 bg-red-50' : h.change > 0 ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-gray-50'}`}>
+          <div aria-live="polite" className={`${small} ${!h.tipOk ? 'border-red-300 bg-red-50' : h.change > 0 ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-gray-50'}`}>
             {h.tipOk ? (
               <>
-                <span className={`${b.hint} font-semibold ${h.change > 0 ? 'text-amber-900' : 'text-gray-500'}`}>{t.wk_changeDue}</span>
-                <span className={`${z.disp} font-bold ${h.change > 0 ? 'text-amber-900' : 'text-gray-300'}`}>{fmt(h.change)}</span>
+                <span className={`text-base font-semibold ${h.change > 0 ? 'text-amber-900' : 'text-gray-500'}`}>{t.wk_change}</span>
+                <span className={`text-2xl font-bold ${h.change > 0 ? 'text-amber-900' : 'text-gray-300'}`}>{fmt(h.change)}</span>
               </>
-            ) : <span className="text-base font-semibold text-red-700 text-left">{t.wk_tipTooBig}</span>}
+            ) : <span className="text-sm font-semibold text-red-700 leading-tight">{t.wk_tipTooBig}</span>}
           </div>
         </div>
         <div className={`grid grid-cols-2 ${z.gap} sticky bottom-0 bg-gray-50 pt-1 pb-1`}>
           <button type="button" onClick={() => go('choose')} className={ghost}>{t.wk_back}</button>
-          <button type="button" disabled={!(given > 0) || !h.tipOk} className={`${big} bg-green-600 text-white hover:bg-green-700 active:bg-green-700`}
-            onClick={() => { setChange(c => Math.round((c + h.change) * 100) / 100); apply({ method: 'cash', base: h.base, tip: h.tip }) }}>
+          <button type="button" disabled={!canOk} className={`${big} bg-green-600 text-white hover:bg-green-700 active:bg-green-700`}
+            onClick={confirm}>
             {t.wk_ok}
           </button>
         </div>

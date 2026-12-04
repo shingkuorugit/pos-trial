@@ -1106,6 +1106,13 @@ export const db = {
     return data ?? null
   },
 
+  /** One client's full record (null when not found). */
+  async getClient(id) {
+    const { data, error } = await supabase.from('clients').select('*').eq('id', id).maybeSingle()
+    if (error) throw new Error(error.message)
+    return data
+  },
+
   async findClientByPhone(phone) {
     const digits = (phone || '').replace(/\D/g, '').slice(-10)
     if (digits.length < 10) return null

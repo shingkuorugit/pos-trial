@@ -36,7 +36,9 @@ export function setDiscount(cart, discount) {
 }
 
 export function setClient(cart, client) {
-  return { ...cart, client: client?.id ? { id: client.id, name: client.name ?? '' } : null }
+  // created: the client was made at THIS checkout (Add phone number), so staff may still change it until the sale is closed;
+  // everyone else is already in the client list and is shown read-only.
+  return { ...cart, client: client?.id ? { id: client.id, name: client.name ?? '', ...(client.created ? { created: true } : {}) } : null }
 }
 
 /** Just a name for the customer (no phone, no client record). */

@@ -90,7 +90,7 @@ export default function CartPanel({ view = 'medium', cart, techs, services, taxR
         <div className="px-5 pb-2 grid grid-cols-2 gap-2 short:grid-cols-4 short:px-3 short:gap-1.5 short:pb-1.5">
           <button type="button" onClick={onPrice} className={extra}><Tag size={24} className="short:w-5 short:h-5" />{t.wk_changePrice}</button>
           <button type="button" onClick={onDiscount} className={extra}><Percent size={24} className="short:w-5 short:h-5" />{t.wk_discount}</button>
-          <button type="button" onClick={onName} className={extra}><UserPen size={24} className="short:w-5 short:h-5" />{t.wk_addName}</button>
+          <button type="button" onClick={onName} className={extra}><UserPen size={24} className="short:w-5 short:h-5" />{cart.client && !cart.client.created ? t.wk_nameBtn : t.wk_addName}</button>
           <button type="button" onClick={onPhone} className={extra}><Phone size={24} className="short:w-5 short:h-5" />{cart.client ? t.wk_phone : t.wk_addPhone}</button>
         </div>
       )}

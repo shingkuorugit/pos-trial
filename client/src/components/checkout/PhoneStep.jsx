@@ -42,7 +42,7 @@ export default function PhoneStep({ defaultName = '', onPick, onCancel, view = '
       const phone = formatPhone('1' + digits)
       const saved = await db.addClient({ name: name.trim() || phone, phone, email: '', notes: '' })
       if (!saved?.id) throw new Error('Could not save')
-      onPick({ id: saved.id, name: saved.name })
+      onPick({ id: saved.id, name: saved.name, created: true })
     } catch (e) { setErr(e.message); setBusy(false) }
   }
 

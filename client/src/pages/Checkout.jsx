@@ -15,6 +15,7 @@ import CodeStep from '../components/checkout/CodeStep.jsx'
 import DiscountStep from '../components/checkout/DiscountStep.jsx'
 import PhoneStep from '../components/checkout/PhoneStep.jsx'
 import NameStep from '../components/checkout/NameStep.jsx'
+import ClientInfo from '../components/checkout/ClientInfo.jsx'
 import SlotsStep from '../components/checkout/SlotsStep.jsx'
 import VoidFlow from '../components/checkout/VoidFlow.jsx'
 import { undoNeedsCode } from '../utils/voidReasons.mjs'
@@ -55,6 +56,7 @@ export default function Checkout() {
   const [techId, setTechId] = useState(null)
   const [view, setViewState] = useState(() => { try { return cleanView(localStorage.getItem(VIEW_KEY)) } catch { return cleanView() } })
   const setView = v => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } }
+  const [infoOpen, setInfoOpen] = useState(false)    // read-only details of the client already on the sale
   const [returnStep, setReturnStep] = useState(null) // after Add name / Add phone, go back here instead of the first screen
   const [bookPrompt, setBookPrompt] = useState(null) // { date, min } waiting for Yes
   const [slotsKey, setSlotsKey] = useState(0)        // bump to reload the free times
@@ -409,6 +411,8 @@ export default function Checkout() {
               onApply={d => { setCart(c => setDiscount(c, d)); backToTech() }} />
           )}
 
+          {infoOpen && cart.client && <ClientInfo client={cart.client} onClose={() => setInfoOpen(false)} />}
+
           {step === 'name' && (
             <NameStep initial={cart.customerName} onCancel={finishInfo} onPick={c => { setCart(x => setClient(x, c)); finishInfo() }} onSave={n => { setCart(c => setCustomerName(c, n)); finishInfo() }} />
           )}
@@ -495,7 +499,7 @@ export default function Checkout() {
 
         <CartPanel view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} taxRate={taxRate} locked={step === 'pay'}
           onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setStep('pay') }} onStartOver={newCustomer}
-          onPrice={() => needsCode('pickLine')} onDiscount={() => needsCode('discount')} onPhone={() => { setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
+          onPrice={() => needsCode('pickLine')} onDiscount={() => needsCode('discount')} onPhone={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
           onRemoveClient={() => setCart(c => setClient(c, null))}
           onStart={String(data.settings.use_appointments) !== 'false' && !startBusy ? startService : null}
           onBookTime={String(data.settings.use_appointments) !== 'false' ? () => setStep('slots') : null} />
