@@ -77,5 +77,7 @@ export function sanitizeCart(raw) {
     lines: lines.filter(l => l && typeof l.id === 'string' && l.techId && l.serviceId)
       .map(l => ({ id: l.id, techId: l.techId, serviceId: l.serviceId, price: r2(l.price), parentId: l.parentId ?? null })),
   }, raw?.discount), raw?.client)
-  return { ...cart, customerName: typeof raw?.customerName === 'string' ? raw.customerName.trim().slice(0, 60) : '', appointmentId: typeof raw?.appointmentId === 'string' && cart.lines.length ? raw.appointmentId : null }
+  return { ...cart, customerName: typeof raw?.customerName === 'string' ? raw.customerName.trim().slice(0, 60) : '', appointmentId: typeof raw?.appointmentId === 'string' && cart.lines.length ? raw.appointmentId : null,
+    // picked from the In progress list (not the calendar): no "From the calendar" bar
+    ...(raw?.inProgress === true && typeof raw?.appointmentId === 'string' && cart.lines.length ? { inProgress: true } : {}) }
 }

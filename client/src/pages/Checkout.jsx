@@ -91,10 +91,10 @@ export default function Checkout() {
   }, [])
 
   // Put an appointment (Calendar → Checkout, or the In progress list) into the cart, ready to pay.
-  function loadAppointment(appt) {
+  function loadAppointment(appt, { inProgress = false } = {}) {
     const r = cartFromAppointment(appt, { services: data.services, isAddon: data.resolver.isAddon })
     if (r.error) { setNotice(r.error === 'gone' ? t.wk_apptGone : t.wk_apptMissingSvc); return }
-    setCart(r.cart); setPayCart(null); setUnlocked(false); setVerified(new Set()); setTechId(null); setDraft(null); setStep('tech')
+    setCart(inProgress ? { ...r.cart, inProgress: true } : r.cart); setPayCart(null); setUnlocked(false); setVerified(new Set()); setTechId(null); setDraft(null); setStep('tech')
   }
 
   // /checkout?appointment=<id> (Calendar → Checkout): pay for a booked / started appointment.
@@ -111,10 +111,12 @@ export default function Checkout() {
 
   // Who is being served right now (refreshed each time we are back on the first screen).
   useEffect(() => {
-    if (!data || step !== 'tech') return
+    if (!data || (step !== 'tech' && step !== 'inProgress')) return
     let alive = true
-    db.getStartedAppointments().then(a => { if (alive) setStarted(a) }).catch(() => {})
-    return () => { alive = false }
+    const load = () => db.getStartedAppointments().then(a => { if (alive) setStarted(a) }).catch(() => {})
+    if (step === 'tech') load()
+    const id = setInterval(load, 60000)   // booked customers join the list as their time passes
+    return () => { alive = false; clearInterval(id) }
   }, [data, step])
 
   useEffect(() => writeJson(CART_KEY, cart), [cart])
@@ -252,6 +254,16 @@ export default function Checkout() {
     backToTech()
   }
 
+  // A booked customer who never came in: mark the appointment a no-show (no code needed; nothing was served).
+  async function markNoShow(appt) {
+    if (!window.confirm(fill(t.wk_noShowConfirm, { name: appt.customer_name || t.wk_walkIn }))) return
+    try {
+      await db.setAppointmentStatus(appt.id, 'no_show')
+      setStarted(list => list.filter(a => a.id !== appt.id))
+      toast(t.wk_noShowDone)
+    } catch (e) { setNotice(e.message || String(e)) }
+  }
+
   // Cancel a started service from the In progress list.
   async function cancelStarted(appt, reason) {
     await db.setAppointmentStatus(appt.id, 'cancelled', { cancel_reason: `Cancelled at checkout: ${reason}` })
@@ -289,7 +301,7 @@ export default function Checkout() {
           <button type="button" onClick={() => setNotice('')} aria-label={t.wk_ok} className="w-12 h-12 rounded-xl flex items-center justify-center hover:bg-amber-100 active:bg-amber-100"><X size={26} /></button>
         </div>
       )}
-      {cart.appointmentId && step === 'tech' && (
+      {cart.appointmentId && !cart.inProgress && step === 'tech' && (
         <div className="flex items-center gap-3 rounded-2xl bg-pink-50 border-2 border-pink-200 px-5 py-3 text-xl font-semibold text-pink-900">
           <span className="flex-1">{t.wk_fromCalendar}</span>
           {atLeast(role, 'manager') && (
@@ -422,7 +434,7 @@ export default function Checkout() {
               ? <p className={`${b.hint} text-gray-500`}>{t.wk_noneInProgress}</p>
               : (
                 <div className="flex flex-col gap-5">
-                  <p className={`${b.hint} text-gray-600`}>{t.wk_inProgressHint}</p>
+                  <p className={`${b.hint} text-gray-600`}>{t.wk_inProgressHint}{started.some(a => a.dueOnly) ? ` ${t.wk_dueHint}` : ''}</p>
                   <div className={b.progGrid}>
                     {started.map(a => {
                       const items = (a.items ?? []).filter(i => i.active !== false)
@@ -432,15 +444,21 @@ export default function Checkout() {
                       return (
                         <div key={a.id} className="rounded-3xl border-2 border-gray-200 bg-white flex flex-col overflow-hidden">
                           <button type="button"
-                            onClick={() => { if (cart.lines.length && cart.appointmentId !== a.id) setNotice(t.wk_finishFirst); else loadAppointment(a) }}
+                            onClick={() => { if (cart.lines.length && cart.appointmentId !== a.id) setNotice(t.wk_finishFirst); else loadAppointment(a, { inProgress: true }) }}
                             className={`${b.progMain} text-left flex flex-col hover:bg-pink-50 active:bg-pink-50 select-none`}>
                             <span className={`${b.progName} font-bold text-gray-900`}>{a.customer_name || t.wk_walkIn}</span>
                             {techNames.length > 0 && <span className={`${b.progSub} font-semibold text-pink-700`}>{techNames.join(', ')}</span>}
                             <span className={`${b.progSub} text-gray-700`}>{items.map(i => i.service_name).join(' · ')}</span>
-                            {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
+                            {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(a.dueOnly ? t.wk_bookedAt : t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
                           </button>
-                          <button type="button" onClick={() => { setVoidCtx({ kind: 'cancel', appt: a }); setStep('void') }}
-                            className={`${b.progCancel} border-t-2 border-gray-100 font-semibold text-red-700 hover:bg-red-50 active:bg-red-50`}>{t.wk_cancelService}</button>
+                          <div className={`grid ${a.dueOnly ? 'grid-cols-2' : 'grid-cols-1'} border-t-2 border-gray-100`}>
+                            {a.dueOnly && (
+                              <button type="button" onClick={() => markNoShow(a)}
+                                className={`${b.progCancel} border-r-2 border-gray-100 font-semibold text-gray-700 hover:bg-gray-100 active:bg-gray-100`}>{t.wk_noShow}</button>
+                            )}
+                            <button type="button" onClick={() => { setVoidCtx({ kind: 'cancel', appt: a }); setStep('void') }}
+                              className={`${b.progCancel} font-semibold text-red-700 hover:bg-red-50 active:bg-red-50`}>{t.wk_cancelService}</button>
+                          </div>
                         </div>
                       )
                     })}

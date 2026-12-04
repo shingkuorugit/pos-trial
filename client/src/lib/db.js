@@ -2,6 +2,7 @@ import { supabase } from './supabase.js'
 import { torontoToday } from '../utils/calculations.js'
 import { addDays, salonToUtc } from '../utils/schedule.mjs'
 import { isAddonCategory } from '../utils/serviceOrder.mjs'
+import { DUE_STATUSES, inProgressList } from '../utils/inProgress.mjs'
 import { resizeImageForUpload } from '../utils/imageResize.mjs'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
@@ -917,7 +918,21 @@ export const db = {
     const { data, error } = await supabase.from('appointments').select(APPT_SELECT)
       .eq('status', 'started').order('updated_at', { ascending: true }).limit(100)
     if (error) throw new Error(error.message)
-    return (data ?? []).map(sortApptItems)
+    const started = (data ?? []).map(sortApptItems)
+
+    // Plus booked / arrived appointments whose time has passed today (see utils/inProgress.mjs).
+    // Their status is left alone; only the list changes.
+    const now = new Date()
+    const { data: its } = await supabase.from('appointment_items').select('appointment_id')
+      .gte('start_at', salonToUtc(torontoToday(), 0).toISOString()).lte('start_at', now.toISOString()).limit(1000)
+    const ids = [...new Set((its ?? []).map(i => i.appointment_id))].filter(id => !started.some(a => a.id === id))
+    let candidates = []
+    for (let i = 0; i < ids.length; i += 150) {
+      const { data: rows } = await supabase.from('appointments').select(APPT_SELECT)
+        .in('status', DUE_STATUSES).in('id', ids.slice(i, i + 150))
+      candidates = candidates.concat((rows ?? []).map(sortApptItems))
+    }
+    return inProgressList(started, candidates, now.getTime())
   },
 
   async getAppointment(id) {

@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.13.2'
+export const WALKIN_VERSION = '0.13.3'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,9 +15,13 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.13.3', notes: [
+    { en: 'In progress now also lists booked customers (online or from the calendar) as soon as their appointment time has passed today, with a No-show button for anyone who did not come in. Nothing is changed on the calendar until you act, so no-shows are not flagged in the activity log', vi: 'Đang thực hiện nay cũng hiện khách đã đặt lịch (online hoặc từ lịch) ngay khi qua giờ hẹn hôm nay, kèm nút Không đến cho khách không tới. Lịch không bị thay đổi cho đến khi bạn thao tác, nên không bị đánh dấu trong nhật ký hoạt động' },
+  ] },
   { version: '0.13.2', notes: [
     { en: 'Discount screen: the amount box and the Back / No discount / OK buttons now match the number pad width, and the $ / % toggle sits above the 3', vi: 'Màn hình giảm giá: ô số tiền và các nút Quay lại / Không giảm giá / OK nay rộng bằng bàn phím số, nút $ / % nằm trên phím 3' },
     { en: 'A customer who is already in the client list can no longer be edited at the checkout: Name and Phone number now show their details and notes (read-only). Customers created during this sale stay editable until it is closed', vi: 'Khách đã có trong danh sách khách không thể sửa tại quầy thanh toán nữa: Tên và Số điện thoại chỉ hiển thị thông tin và ghi chú. Khách tạo trong lần bán này vẫn sửa được cho đến khi đóng' },
+    { en: 'Picking a customer from In progress no longer shows the From the calendar bar (with the full slip form button); that bar is only for customers opened from the calendar', vi: 'Chọn khách từ Đang thực hiện không còn hiện thanh Từ lịch (có nút biểu mẫu đầy đủ); thanh đó chỉ dành cho khách mở từ lịch' },
     { en: 'The version number moved to small text under the signed-in email in the header (tap it for the list of updates)', vi: 'Số phiên bản chuyển thành chữ nhỏ dưới email đăng nhập ở đầu trang (bấm vào để xem danh sách cập nhật)' },
   ] },
   { version: '0.13.1', notes: [
