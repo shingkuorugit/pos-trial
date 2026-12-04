@@ -4,6 +4,7 @@ import { LanguageProvider } from './context/LanguageContext'
 import ProtectedRoute from './components/ProtectedRoute'
 import Layout from './components/Layout'
 import Login from './pages/Login'
+import StaffJoin from './pages/StaffJoin'
 import SlipList from './pages/SlipList'
 import SlipForm from './pages/SlipForm'
 import SlipDetail from './pages/SlipDetail'
@@ -47,6 +48,9 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      {/* Emailed staff invite: choose a password (no login yet) */}
+      <Route path="/join" element={<StaffJoin />} />
+      <Route path="/reset" element={<StaffJoin reset />} />
       {/* Public customer pages: no staff login */}
       <Route path="/book" element={<BookingPage />} />
       <Route path="/book/manage" element={<ManageBooking />} />

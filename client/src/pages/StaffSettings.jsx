@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { supabase } from '../lib/supabase.js'
+import { staffInviteApi } from '../lib/staffInviteApi.js'
+import { fill } from '../utils/adminTranslations.js'
 import { useLanguage } from '../context/LanguageContext'
 import { Plus, Edit2, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck, Scissors, Camera, Loader2 } from 'lucide-react'
 import { SetupReviewBanner } from '../components/SetupReview.jsx'
@@ -22,7 +24,7 @@ const ROLE_COLORS = {
 }
 
 const EMPTY_DRAFT = { name: '', commission_pct: '', is_active: true }
-const EMPTY_LOGIN = { name: '', email: '', password: '', role: 'tech', techId: '' }
+const EMPTY_LOGIN = { name: '', email: '', password: '', role: 'tech', techId: '', mode: 'invite' } // mode: 'invite' (emailed link) | 'password' (owner sets it)
 
 /**
  * The tech's round photo on Admin → Nail Techs: click to add or change it
@@ -147,6 +149,10 @@ export default function StaffSettings({ section = 'techs' }) {
   const [showPassword, setShowPassword] = useState(false)
   const [loginError,   setLoginError]   = useState('')
   const [loginSaving,  setLoginSaving]  = useState(false)
+  // Email invites (api/_lib/staffInvite.mjs): can this deployment send them, and who hasn't accepted yet
+  const [inviteReady, setInviteReady] = useState(null) // null = still checking
+  const [invites,     setInvites]     = useState([])
+  const [inviteBusy,  setInviteBusy]  = useState(null) // invite id being resent / cancelled
   const [usersError,   setUsersError]   = useState('')
 
   useEffect(() => {
@@ -163,6 +169,25 @@ export default function StaffSettings({ section = 'techs' }) {
     // Don't show "No logins yet" when the list simply failed to load
     else setUsersError(data?.error || 'Could not load logins.')
     setUsersLoading(false)
+  }
+
+  function fetchInvites() {
+    return Promise.all([staffInviteApi('status'), staffInviteApi('list')])
+      .then(([st, list]) => { setInviteReady(!!st.configured); setInvites(list.invites ?? []) })
+      .catch(() => setInviteReady(false)) // migration 043 not run, or no server: the password option still works
+  }
+  useEffect(() => { if (section === 'logins') fetchInvites() }, [section])
+
+  async function resendInvite(inv) {
+    setInviteBusy(inv.id)
+    try { await staffInviteApi('resend', { id: inv.id }); await fetchInvites(); toast(fill(t.inv_resent, { email: inv.email })) } catch (err) { toast(err.message, 'error') }
+    setInviteBusy(null)
+  }
+  async function cancelInvite(inv) {
+    if (!confirm(fill(t.inv_cancelConfirm, { email: inv.email }))) return
+    setInviteBusy(inv.id)
+    try { await staffInviteApi('revoke', { id: inv.id }); await fetchInvites(); toast(t.inv_cancelled) } catch (err) { toast(err.message, 'error') }
+    setInviteBusy(null)
   }
 
   async function refreshTechs() {
@@ -209,6 +234,8 @@ export default function StaffSettings({ section = 'techs' }) {
   const [pwError,     setPwError]     = useState('')
   const [pwSuccess,   setPwSuccess]   = useState(false)
   const [pwSaving,    setPwSaving]    = useState(false)
+  const [pwManual,    setPwManual]    = useState(false)  // owner chose "set a password myself" instead of emailing a link
+  const [resetSending, setResetSending] = useState(false)
 
   function openPwForm(u) {
     setAccessFor(null)
@@ -216,10 +243,21 @@ export default function StaffSettings({ section = 'techs' }) {
     setPwEmail(u.email)
     setIsSelf(u.id === currentUser?.id)
     setPwCurrent(''); setPwNew(''); setPwConfirm('')
-    setPwError(''); setPwSuccess(false)
+    setPwError(''); setPwSuccess(false); setPwManual(false)
     setPwShowCur(false); setPwShowNew(false); setPwShowCon(false)
   }
   function closePwForm() { setPwUserId(null) }
+
+  // Owner presses this: a one-time link goes to the email the login already has (api/_lib/staffInvite.mjs)
+  async function sendResetLink(u) {
+    setPwError(''); setResetSending(true)
+    try {
+      const r = await staffInviteApi('send-reset', { userId: u.id })
+      closePwForm()
+      toast(fill(t.rs_sent, { email: r.email }))
+    } catch (err) { setPwError(err.message) }
+    setResetSending(false)
+  }
 
   async function handlePasswordReset(e) {
     e.preventDefault()
@@ -285,6 +323,16 @@ export default function StaffSettings({ section = 'techs' }) {
     e.preventDefault()
     setLoginError('')
     setLoginSaving(true)
+    if (loginDraft.mode === 'invite') {
+      try {
+        await staffInviteApi('create', { email: loginDraft.email.trim(), name: loginDraft.name.trim(), role: loginDraft.role, techId: loginDraft.techId || null })
+        setShowAddLogin(false); setLoginDraft(EMPTY_LOGIN)
+        await fetchInvites()
+        toast(fill(t.inv_sent, { email: loginDraft.email.trim() }))
+      } catch (err) { setLoginError(err.message) }
+      setLoginSaving(false)
+      return
+    }
     const { ok, data } = await apiRequest('POST', {
       email:    loginDraft.email.trim(),
       password: loginDraft.password,
@@ -419,7 +467,7 @@ export default function StaffSettings({ section = 'techs' }) {
             <p className="text-sm text-gray-500">{t.staff_loginsSubtitle}</p>
           </div>
           <button
-            onClick={() => { setShowAddLogin(true); setLoginError(''); setLoginDraft(EMPTY_LOGIN) }}
+            onClick={() => { setShowAddLogin(true); setLoginError(''); setLoginDraft({ ...EMPTY_LOGIN, mode: inviteReady ? 'invite' : 'password' }) }}
             disabled={showAddLogin}
             className="flex items-center gap-2 border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
           >
@@ -431,6 +479,20 @@ export default function StaffSettings({ section = 'techs' }) {
         {showAddLogin && (
           <form onSubmit={handleCreateLogin} className="bg-white rounded-xl border-2 border-pink-300 p-5 mb-4">
             <p className="text-xs font-semibold text-pink-600 uppercase tracking-wide mb-4">{t.staff_newLogin}</p>
+            <div className="flex flex-col sm:flex-row gap-2 mb-4">
+              {[['invite', t.inv_modeInvite, t.inv_modeInviteH], ['password', t.inv_modePassword, t.inv_modePasswordH]].map(([value, label, hint]) => {
+                const off = value === 'invite' && !inviteReady
+                return (
+                  <label key={value} className={`flex-1 flex items-start gap-2.5 p-3 rounded-lg border ${off ? 'opacity-50 cursor-not-allowed border-gray-200' : 'cursor-pointer'} ${loginDraft.mode === value && !off ? 'border-pink-400 bg-pink-50' : 'border-gray-200'}`}>
+                    <input type="radio" name="login-mode" disabled={off} checked={loginDraft.mode === value} onChange={() => setLoginDraft(d => ({ ...d, mode: value }))} className="mt-0.5 accent-pink-600" />
+                    <span>
+                      <span className="block text-sm font-medium text-gray-800">{label}</span>
+                      <span className="block text-xs text-gray-500">{off ? t.inv_unavailable : hint}</span>
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
             <div className="flex flex-col gap-3 mb-4">
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_fullName} *</label>
@@ -451,8 +513,9 @@ export default function StaffSettings({ section = 'techs' }) {
                   placeholder="e.g. amy@salon.com"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                 />
+                {loginDraft.mode === 'invite' && <p className="text-xs text-gray-400 mt-1">{t.inv_emailHint}</p>}
               </div>
-              <div>
+              {loginDraft.mode === 'password' && <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_passwordLabel} *</label>
                 <div className="relative">
                   <input
@@ -468,7 +531,8 @@ export default function StaffSettings({ section = 'techs' }) {
                     {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
                 </div>
-              </div>
+                <p className="text-xs text-amber-700 mt-1">{t.inv_passwordWarn}</p>
+              </div>}
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_roleLabel} *</label>
                 <div className="flex flex-col gap-2">
@@ -506,10 +570,36 @@ export default function StaffSettings({ section = 'techs' }) {
             <div className="flex gap-2">
               <button type="button" onClick={() => setShowAddLogin(false)} className="flex-1 border border-gray-300 text-gray-700 rounded-lg py-2 text-sm hover:bg-gray-50">{t.staff_cancel}</button>
               <button type="submit" disabled={loginSaving} className="flex-1 bg-pink-600 text-white rounded-lg py-2 text-sm font-semibold hover:bg-pink-700 disabled:opacity-50">
-                {loginSaving ? t.staff_creating : t.staff_createLogin}
+                {loginSaving ? t.staff_creating : loginDraft.mode === 'invite' ? t.inv_sendInvite : t.staff_createLogin}
               </button>
             </div>
           </form>
+        )}
+
+        {/* Invites not accepted yet */}
+        {invites.length > 0 && (
+          <div className="mb-4">
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{t.inv_pending}</p>
+            <div className="flex flex-col gap-2">
+              {invites.map(inv => (
+                <div key={inv.id} className="bg-amber-50/60 rounded-xl border border-amber-200 px-5 py-3 flex items-center justify-between gap-3 flex-wrap">
+                  <div className="min-w-0">
+                    <p className="font-medium text-gray-900 truncate">{inv.name} <span className="text-xs font-normal text-gray-500">· {t['role_' + inv.role] ?? inv.role}</span></p>
+                    <p className="text-xs text-gray-500 truncate">{inv.email}</p>
+                    <p className={`text-[11px] ${inv.expired ? 'text-red-600 font-medium' : 'text-amber-700'}`}>
+                      {inv.expired ? t.inv_expired : fill(t.inv_expires, { date: new Date(inv.expiresAt).toLocaleDateString() })}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button type="button" disabled={inviteBusy === inv.id || !inviteReady} onClick={() => resendInvite(inv)}
+                      className="text-sm border border-gray-300 bg-white text-gray-700 px-3 py-1.5 rounded-lg hover:bg-gray-50 disabled:opacity-50">{t.inv_resend}</button>
+                    <button type="button" disabled={inviteBusy === inv.id} onClick={() => cancelInvite(inv)}
+                      className="text-sm text-red-600 hover:underline disabled:opacity-50">{t.inv_cancel}</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
 
         {/* User list */}
@@ -615,6 +705,24 @@ export default function StaffSettings({ section = 'techs' }) {
                     <p className="text-xs font-semibold text-pink-700 uppercase tracking-wide mb-3">
                       {isSelf ? t.staff_changePassword : `${t.staff_resetPasswordFor} — ${u.name}`}
                     </p>
+                    {!isSelf && (
+                      <div className="mb-3">
+                        <p className="text-sm text-gray-700 mb-2">{fill(t.rs_explain, { email: u.email || '—' })}</p>
+                        <div className="flex gap-2 flex-wrap">
+                          <button type="button" disabled={resetSending || !u.email || inviteReady === false} onClick={() => sendResetLink(u)}
+                            className="flex items-center gap-2 bg-pink-600 text-white rounded-lg px-4 py-2 text-sm font-semibold hover:bg-pink-700 disabled:opacity-50">
+                            {resetSending && <Loader2 size={14} className="animate-spin" />} {t.rs_send}
+                          </button>
+                          <button type="button" onClick={closePwForm} className="border border-gray-300 bg-white text-gray-700 rounded-lg px-4 py-2 text-sm hover:bg-gray-50">{t.staff_cancel}</button>
+                        </div>
+                        {inviteReady === false && <p className="text-xs text-amber-700 mt-2">{t.rs_unavailable}</p>}
+                        {pwError && !pwManual && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 mt-2">{pwError}</p>}
+                        <button type="button" onClick={() => setPwManual(m => !m)} className="text-xs text-gray-500 hover:text-gray-700 underline mt-3">
+                          {pwManual ? t.rs_hideManual : t.rs_showManual}
+                        </button>
+                      </div>
+                    )}
+                    {(isSelf || pwManual) && <>
                     <div className="flex flex-col gap-2.5">
                       {isSelf && (
                         <div>
@@ -674,6 +782,7 @@ export default function StaffSettings({ section = 'techs' }) {
                         {pwSaving ? t.loading : t.staff_updatePassword}
                       </button>
                     </div>
+                    </>}
                     {!isSelf && (
                       <div className="border-t border-pink-200 mt-4 pt-4">
                         <button

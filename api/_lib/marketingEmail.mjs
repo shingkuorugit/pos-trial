@@ -32,7 +32,7 @@ export function personalize(text, name, { html = false } = {}) {
 }
 
 /** Brand colour for buttons/links (falls back to the app's pink). */
-function accentFor(brandColor) {
+export function accentFor(brandColor) {
   const hex = normalizeHex(brandColor)
   const pal = hex ? brandPalette(hex) : null
   return pal?.shades?.[600] || '#db2777'

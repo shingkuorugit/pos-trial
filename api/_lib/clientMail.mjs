@@ -24,7 +24,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status }
 }
 
-async function verifyOwner(req, admin) {
+export async function verifyOwner(req, admin) {
   const token = (req.headers.authorization ?? '').replace('Bearer ', '')
   if (!token) return null
   const { data: { user } } = await admin.auth.getUser(token)
