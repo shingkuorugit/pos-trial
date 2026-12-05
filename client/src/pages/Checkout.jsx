@@ -34,12 +34,17 @@ import { toast } from '../components/Toast.jsx'
 
 const CART_KEY = 'checkout_cart'
 const LAST_KEY = 'checkout_last_sale'
+// A tech with no "who can do it" rows yet may do everything.
+function techCanDo(techServices, techId, serviceId) {
+  const rows = techServices.filter(r => r.tech_id === techId)
+  return rows.length === 0 || rows.some(r => r.service_id === serviceId)
+}
 const readJson = key => { try { return JSON.parse(sessionStorage.getItem(key)) } catch { return null } }
 const writeJson = (key, v) => { try { if (v == null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(v)) } catch { /* ignore */ } }
 
 /**
  * Big-block checkout (walk-in core home screen). Steps:
- *   tech → (pin) → services → (addons) → (price) → back to tech … → pay
+ *   services (group → service) → (addons) → (price) → who is doing it (+ PIN) → back to services … → pay
  *   side trips from the cart: change price / discount (access code), add phone
  * The cart and the last sale (for "Undo last sale") live in sessionStorage so a
  * refresh doesn't lose them.
@@ -52,7 +57,8 @@ export default function Checkout() {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [cart, setCart] = useState(() => sanitizeCart(readJson(CART_KEY)))
-  const [step, setStep] = useState('tech')   // tech | pin | services | addons | price | pay | code | pickLine | linePrice | discount | phone | undo
+  // home = the service groups (first screen) | pickTech | pin | addons | price | pay | code | pickLine | linePrice | discount | name | phone | inProgress | slots | undo | void
+  const [step, setStep] = useState(() => (searchParams.get('inprogress') === '1' ? 'inProgress' : 'home'))
   const [techId, setTechId] = useState(null)
   const [view, setViewState] = useState(() => { try { return cleanView(localStorage.getItem(VIEW_KEY)) } catch { return cleanView() } })
   const setView = v => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } }
@@ -94,7 +100,7 @@ export default function Checkout() {
   function loadAppointment(appt, { inProgress = false } = {}) {
     const r = cartFromAppointment(appt, { services: data.services, isAddon: data.resolver.isAddon })
     if (r.error) { setNotice(r.error === 'gone' ? t.wk_apptGone : t.wk_apptMissingSvc); return }
-    setCart(inProgress ? { ...r.cart, inProgress: true } : r.cart); setPayCart(null); setUnlocked(false); setVerified(new Set()); setTechId(null); setDraft(null); setStep('tech')
+    setCart(inProgress ? { ...r.cart, inProgress: true } : r.cart); setPayCart(null); setUnlocked(false); setVerified(new Set()); setTechId(null); setDraft(null); setStep('home')
   }
 
   // /checkout?appointment=<id> (Calendar → Checkout): pay for a booked / started appointment.
@@ -111,13 +117,28 @@ export default function Checkout() {
 
   // Who is being served right now (refreshed each time we are back on the first screen).
   useEffect(() => {
-    if (!data || (step !== 'tech' && step !== 'inProgress')) return
+    if (!data || (step !== 'home' && step !== 'inProgress')) return
     let alive = true
-    const load = () => db.getStartedAppointments().then(a => { if (alive) setStarted(a) }).catch(() => {})
-    if (step === 'tech') load()
+    const load = () => db.getStartedAppointments().then(a => { if (alive) { setStarted(a); setNow(Date.now()) } }).catch(() => {})
+    load()
     const id = setInterval(load, 60000)   // booked customers join the list as their time passes
     return () => { alive = false; clearInterval(id) }
   }, [data, step])
+
+  // The sidebar's "In progress" link is /checkout?inprogress=1; the address follows the screen
+  // so the sidebar can highlight it, and the plain Checkout link brings the first screen back.
+  const wantProgress = searchParams.get('inprogress') === '1'
+  const [prevWant, setPrevWant] = useState(wantProgress)
+  if (prevWant !== wantProgress) {   // the address changed (sidebar click): follow it while rendering
+    setPrevWant(wantProgress)
+    if (wantProgress && step !== 'inProgress') setStep('inProgress')
+    else if (!wantProgress && step === 'inProgress') setStep('home')
+  }
+  useEffect(() => {
+    const p = new URLSearchParams(searchParams)
+    if (step === 'inProgress' && !wantProgress) { p.set('inprogress', '1'); setSearchParams(p, { replace: true }) }
+    else if (step !== 'inProgress' && wantProgress) { p.delete('inprogress'); setSearchParams(p, { replace: true }) }
+  }, [step]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => writeJson(CART_KEY, cart), [cart])
   useEffect(() => writeJson(LAST_KEY, lastSale), [lastSale])
@@ -136,25 +157,33 @@ export default function Checkout() {
   const undoMs = (Number(data?.settings.kiosk_undo_minutes) || 3) * 60000
   const undoLeft = lastSale ? lastSale.at + undoMs - now : 0
 
-  // Mains this tech may do. A tech with no "who can do it" rows yet may do everything.
+  // Mains at least one active tech can do. A tech with no "who can do it" rows yet may do everything.
   const mains = useMemo(() => {
-    if (!data || !techId) return []
-    const mine = new Set(data.techServices.filter(r => r.tech_id === techId).map(r => r.service_id))
-    const open = mine.size === 0
-    return data.resolver.mains(s => open || mine.has(s.id)).filter(s => open || mine.has(s.id))
-  }, [data, techId])
+    if (!data) return []
+    const ok = s => data.techs.some(x => techCanDo(data.techServices, x.id, s.id))
+    return data.resolver.mains(ok).filter(ok)
+  }, [data])
 
   const cartMains = useMemo(() => (data ? groupsOf(cart).map(g => data.services.find(s => s.id === g.main.serviceId)).filter(Boolean) : []), [cart, data])
   const svcOf = id => data?.services.find(s => s.id === id)
 
   function newCustomer() { setCart(emptyCart()); setVerified(new Set()); setUnlocked(false); setPayCart(null); backToTech() }
-  function backToTech() { setTechId(null); setDraft(null); setPriceFor(null); setEditLine(null); setAfter(null); setCat(null); setReturnStep(null); setStep('tech') }
+  // Back to the first screen (the service groups), dropping anything half-chosen.
+  function backToTech() { setTechId(null); setDraft(null); setPriceFor(null); setEditLine(null); setAfter(null); setCat(null); setReturnStep(null); setStep('home') }
   // Add name / Add phone: back to where it was opened (the free-times screen) or the first screen.
   function finishInfo() { const r = returnStep; setReturnStep(null); if (r) setStep(r); else backToTech() }
 
+  // The service is chosen first; this is "who is doing it" (PIN if that tech has one), then it goes on the cart.
   function pickTech(x) {
     setTechId(x.id)
-    setStep(usePins && x.has_pin && !verified.has(x.id) ? 'pin' : 'services')
+    if (usePins && x.has_pin && !verified.has(x.id)) setStep('pin')
+    else addToCart(x.id)
+  }
+
+  function addToCart(tid, d = draft) {
+    const priced = s => ({ service: s, price: s.price > 0 ? s.price : d.prices[s.id] })
+    setCart(c => addGroup(c, tid, priced(d.main), d.addons.map(priced)))
+    backToTech()
   }
 
   function pickService(s) {
@@ -164,13 +193,11 @@ export default function Checkout() {
     if (addons.length) { setDraft(d); setStep('addons') } else proceed(d)
   }
 
-  // Ask for the price of each chosen service that has none, then add the group to the cart.
+  // Ask for the price of each chosen service that has none, then ask who is doing it.
   function proceed(d) {
     const needs = [d.main, ...d.addons].find(s => !(s.price > 0) && d.prices[s.id] == null)
     if (needs) { setDraft(d); setPriceFor(needs); setStep('price'); return }
-    const priced = s => ({ service: s, price: s.price > 0 ? s.price : d.prices[s.id] })
-    setCart(c => addGroup(c, techId, priced(d.main), d.addons.map(priced)))
-    backToTech()
+    setDraft(d); setTechId(null); setStep('pickTech')
   }
 
   // Price change / discount: the access code once per customer.
@@ -277,7 +304,7 @@ export default function Checkout() {
   if (!data) return <p className="p-8 text-xl text-gray-400">{t.loading}</p>
 
   const title = {
-    tech: t.wk_selectTech, services: cat ? cat : fill(t.wk_withTech, { name: tech?.name ?? '' }),
+    home: cat ? cat : t.wk_selectService, pickTech: t.wk_selectTech,
     addons: fill(t.wk_extrasFor, { name: svcName(draft?.main) }), pay: t.wk_pay, pickLine: t.wk_pickLine, inProgress: t.wk_inProgressTitle, slots: t.wk_bookTitle,
   }[step] ?? ''
   const z = stepSizes(view)
@@ -290,8 +317,26 @@ export default function Checkout() {
     if (c.kind === 'blocked') return fill(t.wk_blockedAt, { name, time: timeOf(c.startMs) })
     return c.busyNow ? fill(t.wk_busyUntil, { name, time: timeOf(c.endMs) }) : fill(t.wk_apptAt, { name, time: timeOf(c.startMs) })
   }
-  const showInProgress = step === 'tech' && (started.length > 0 || String(data.settings.use_appointments) !== 'false')
-  const canUndo = step === 'tech' && lastSale && undoLeft > 0
+  // Until when a tech is in the chair right now (null = free). Only customers actually started count.
+  const busyUntil = id => {
+    let u = 0
+    for (const a of started) {
+      if (a.dueOnly) continue
+      for (const i of a.items ?? []) {
+        if (i.active === false || i.tech_id !== id) continue
+        const st = Date.parse(i.start_at), en = Date.parse(i.end_at)
+        if (st <= now && now < en && en > u) u = en
+      }
+    }
+    return u || null
+  }
+  // Techs who can do the chosen service, the free ones first.
+  const pickable = step === 'pickTech' && draft
+    ? data.techs.filter(x => techCanDo(data.techServices, x.id, draft.main.id))
+        .map(x => ({ x, until: busyUntil(x.id) })).sort((a, b) => (a.until ? 1 : 0) - (b.until ? 1 : 0))
+    : []
+  const showInProgress = step === 'home' && (started.length > 0 || String(data.settings.use_appointments) !== 'false')
+  const canUndo = step === 'home' && lastSale && undoLeft > 0
 
   return (
     <div className="flex flex-col gap-4 lg:h-[calc(100dvh-6rem)]">
@@ -301,7 +346,7 @@ export default function Checkout() {
           <button type="button" onClick={() => setNotice('')} aria-label={t.wk_ok} className="w-12 h-12 rounded-xl flex items-center justify-center hover:bg-amber-100 active:bg-amber-100"><X size={26} /></button>
         </div>
       )}
-      {cart.appointmentId && !cart.inProgress && step === 'tech' && (
+      {cart.appointmentId && !cart.inProgress && step === 'home' && (
         <div className="flex items-center gap-3 rounded-2xl bg-pink-50 border-2 border-pink-200 px-5 py-3 text-xl font-semibold text-pink-900">
           <span className="flex-1">{t.wk_fromCalendar}</span>
           {atLeast(role, 'manager') && (
@@ -310,8 +355,8 @@ export default function Checkout() {
         </div>
       )}
       <div className="flex items-center gap-5 flex-wrap">
-        {step !== 'tech' && (
-          <button type="button" onClick={step === 'pay' ? () => { setPayCart(null); backToTech() } : step === 'services' && cat ? () => setCat(null) : backToTech} className={`${bigBtn} flex items-center gap-2`}>
+        {(step !== 'home' || cat) && (
+          <button type="button" onClick={step === 'pay' ? () => { setPayCart(null); backToTech() } : step === 'home' ? () => setCat(null) : step === 'pickTech' ? () => { setDraft(null); setStep('home') } : backToTech} className={`${bigBtn} flex items-center gap-2`}>
             <ArrowLeft size={28} /> {t.wk_back}
           </button>
         )}
@@ -335,15 +380,17 @@ export default function Checkout() {
 
       <div className={`grid gap-4 lg:gap-5 ${cartColsClass(view)} lg:flex-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]`}>
         <section className="lg:min-h-0 lg:overflow-y-auto lg:pr-1">
-          {step === 'tech' && (
-            data.techs.length === 0
+          {step === 'pickTech' && draft && (
+            pickable.length === 0
               ? <p className="text-xl text-gray-500">{t.wk_noTechs}</p>
-              : <div className={gridClass(view)}>{data.techs.map(x => <TechTile key={x.id} view={view} tech={x} onClick={() => pickTech(x)} />)}</div>
+              : <div className={gridClass(view)}>{pickable.map(({ x, until }) => (
+                  <TechTile key={x.id} view={view} tech={x} note={until ? fill(t.wk_busyTill, { time: timeOf(until) }) : null} onClick={() => pickTech(x)} />
+                ))}</div>
           )}
 
-          {step === 'pin' && tech && <PinStep view={view} tech={tech} onCancel={backToTech} onOk={() => { setVerified(v => new Set(v).add(tech.id)); setStep('services') }} />}
+          {step === 'pin' && tech && draft && <PinStep view={view} tech={tech} onCancel={backToTech} onOk={() => { setVerified(v => new Set(v).add(tech.id)); addToCart(tech.id) }} />}
 
-          {step === 'services' && (mains.length === 0
+          {step === 'home' && (mains.length === 0
             ? <p className="text-xl text-gray-500">{t.wk_noServices}</p>
             : !cat
               ? (

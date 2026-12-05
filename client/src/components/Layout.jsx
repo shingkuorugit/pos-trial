@@ -165,7 +165,10 @@ export default function Layout({ children }) {
   const sections = [
     { key: 'daily', title: t.nav_secDaily, items: [
       ...(isFrontDesk(role) ? [{ to: '/today', label: t.nav_today, icon: Home }] : []),
-      ...(walkinOn ? [{ to: '/checkout', label: t.wk_checkout, icon: ShoppingBag }] : []),
+      ...(walkinOn ? [
+        { to: '/checkout', label: t.wk_checkout, icon: ShoppingBag },
+        { to: '/checkout?inprogress=1', label: t.wk_inProgress, icon: Users, sub: true },   // straight to the In progress screen
+      ] : []),
       { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: isFrontDesk(role) ? bookingAlerts : 0 },
       ...(techId && !isOwner ? [{ to: '/my-schedule', label: t.ms_nav, icon: CalendarClock }] : []),
       { to: '/slips/new', label: t.nav_newEntry, icon: Plus },
@@ -209,6 +212,12 @@ export default function Layout({ children }) {
     location.pathname === p ||
     (location.pathname.startsWith(p + '/') && !(p === '/slips' && location.pathname.startsWith('/slips/new'))))
 
+  // Checkout and its "In progress" sub-item share a path; the address' ?inprogress=1 tells them apart.
+  const onInProgress = onCheckout && new URLSearchParams(location.search).get('inprogress') === '1'
+  const isActive = item => item.sub ? onInProgress
+    : item.to === '/checkout' ? navActive(item.to, item.also) && !onInProgress
+    : navActive(item.to, item.also)
+
   async function handleSignOut() {
     await signOut()
     navigate('/login')
@@ -249,7 +258,7 @@ export default function Layout({ children }) {
               <div key={sec.key} className="mb-1">
                 <p className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{sec.title}</p>
                 {sec.items.map(item => (
-                  <NavLink key={item.to} item={item} active={navActive(item.to, item.also)} onClick={() => setMenuOpen(false)} />
+                  <NavLink key={item.to} item={item} active={isActive(item)} onClick={() => setMenuOpen(false)} />
                 ))}
               </div>
             ))}
@@ -275,7 +284,7 @@ export default function Layout({ children }) {
                   : <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{sec.title}</p>}
                 <div className="flex flex-col gap-0.5">
                   {sec.items.map(item => (
-                    <NavLink key={item.to} item={item} active={navActive(item.to, item.also)} compact={collapsed} />
+                    <NavLink key={item.to} item={item} active={isActive(item)} compact={collapsed} />
                   ))}
                 </div>
               </div>
@@ -378,7 +387,7 @@ export default function Layout({ children }) {
 
 /** One menu entry; compact = icon only (collapsed sidebar), with the name as a tooltip. */
 function NavLink({ item, active, compact, onClick }) {
-  const { to, label, icon: Icon, badge, warn } = item
+  const { to, label, icon: Icon, badge, warn, sub } = item
   return (
     <Link
       to={to}
@@ -386,7 +395,7 @@ function NavLink({ item, active, compact, onClick }) {
       title={compact ? label : undefined}
       aria-current={active ? 'page' : undefined}
       className={`relative flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors ${
-        compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
+        compact ? 'justify-center px-2 py-2.5' : sub ? 'ml-5 px-3 py-1.5' : 'px-3 py-2'
       } ${active ? 'bg-pink-50 text-pink-700' : 'text-gray-600 hover:bg-gray-100'}`}
     >
       <Icon size={17} className="shrink-0" />

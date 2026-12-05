@@ -10,13 +10,14 @@ function Badge({ label, color, className = 'w-24 h-24 text-5xl' }) {
   )
 }
 
-export function TechTile({ tech, onClick, view = 'medium' }) {
+export function TechTile({ tech, onClick, view = 'medium', note = null }) {
   const base = 'rounded-3xl border-2 border-gray-200 bg-white hover:bg-pink-50 active:bg-pink-50 hover:border-pink-400 active:border-pink-400 select-none'
   if (view === 'list') {
     return (
       <button type="button" onClick={onClick} className={`${base} min-h-16 px-4 py-2 flex items-center gap-4 text-left`}>
         <Badge label={tech.name} color={techColor(tech)} className="w-12 h-12 text-2xl" />
-        <span className="text-2xl font-bold text-gray-900">{tech.name}</span>
+        <span className="flex-1 text-2xl font-bold text-gray-900">{tech.name}</span>
+        {note && <span className="text-lg font-semibold text-amber-700 text-right">{note}</span>}
       </button>
     )
   }
@@ -27,6 +28,7 @@ export function TechTile({ tech, onClick, view = 'medium' }) {
       className={`${base} ${small ? 'min-h-28 p-3 gap-2' : large ? 'min-h-48 p-5 gap-4' : 'min-h-36 p-4 gap-3'} flex flex-col items-center justify-center`}>
       <Badge label={tech.name} color={techColor(tech)} className={small ? 'w-14 h-14 text-3xl' : large ? 'w-24 h-24 text-5xl' : 'w-20 h-20 text-4xl'} />
       <span className={`${small ? 'text-lg' : large ? 'text-3xl' : 'text-2xl'} font-bold text-gray-900 text-center leading-tight`}>{tech.name}</span>
+      {note && <span className={`${small ? 'text-sm' : 'text-lg'} font-semibold text-amber-700 text-center leading-tight`}>{note}</span>}
     </button>
   )
 }
