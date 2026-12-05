@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.14.0'
+export const WALKIN_VERSION = '0.14.1'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.14.1', notes: [
+    { en: 'Checkout text never spills out of its box any more: long names (like "Nail Enhancement/Extension") wrap onto more rows, breaking after a "/" first, on every screen and tile size', vi: 'Chữ ở màn hình tính tiền không còn tràn ra ngoài ô: tên dài (như "Nail Enhancement/Extension") tự xuống dòng, ưu tiên ngắt sau dấu "/", ở mọi màn hình và cỡ ô' },
+  ] },
   { version: '0.14.0', notes: [
     { en: 'Checkout now starts with the service: choose the group and the service first, then who is doing it. Only techs who can do that service are shown, free techs first, and anyone in the chair says "Busy until …"', vi: 'Tính tiền nay bắt đầu bằng dịch vụ: chọn nhóm và dịch vụ trước, rồi chọn ai làm. Chỉ hiện thợ làm được dịch vụ đó, thợ rảnh đứng trước, thợ đang làm ghi "Bận đến …"' },
     { en: 'New "In progress" link under Checkout in the left menu opens the In progress screen in one tap', vi: 'Mục "Đang làm" mới dưới Tính tiền trong menu bên trái mở thẳng màn hình Đang làm chỉ bằng một chạm' },

@@ -39,6 +39,8 @@ function techCanDo(techServices, techId, serviceId) {
   const rows = techServices.filter(r => r.tech_id === techId)
   return rows.length === 0 || rows.some(r => r.service_id === serviceId)
 }
+// "Nail Enhancement/Extension": allow a line break after a slash so long names wrap neatly.
+const breakable = s => String(s ?? '').replace(/\//g, '/\u200b')
 const readJson = key => { try { return JSON.parse(sessionStorage.getItem(key)) } catch { return null } }
 const writeJson = (key, v) => { try { if (v == null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(v)) } catch { /* ignore */ } }
 
@@ -339,7 +341,7 @@ export default function Checkout() {
   const canUndo = step === 'home' && lastSale && undoLeft > 0
 
   return (
-    <div className="flex flex-col gap-4 lg:h-[calc(100dvh-6rem)]">
+    <div className="checkout-fit flex flex-col gap-4 lg:h-[calc(100dvh-6rem)]">
       {notice && (
         <div className="flex items-center gap-3 rounded-2xl border-2 border-amber-300 bg-amber-50 px-5 py-4 text-xl font-semibold text-amber-900">
           <span className="flex-1">{notice}</span>
@@ -402,7 +404,7 @@ export default function Checkout() {
                       return (
                         <button key={c} type="button" onClick={() => setCat(c)}
                           className={`${view === 'list' ? 'min-h-16 px-4 py-2 flex-row justify-between gap-3 text-left rounded-2xl' : view === 'small' ? 'min-h-20 p-2 flex-col rounded-2xl' : 'min-h-32 p-4 flex-col rounded-3xl'} border-2 border-pink-200 bg-pink-50 flex items-center justify-center gap-1 text-center select-none hover:bg-pink-100 hover:border-pink-400 active:bg-pink-100 active:border-pink-400`}>
-                          <span className={`${view === 'small' ? 'text-lg' : 'text-2xl'} font-bold text-gray-900 leading-tight`}>{c}</span>
+                          <span className={`${view === 'small' ? 'text-lg' : 'text-2xl'} font-bold text-gray-900 leading-tight`}>{breakable(c)}</span>
                           <span className={`${view === 'small' ? 'text-sm' : 'text-lg'} text-pink-700`}>{fill(t.wk_serviceCount, { n })}</span>
                         </button>
                       )

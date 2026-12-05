@@ -61,3 +61,8 @@ input:is([type="date"], [type="month"], [type="week"], [type="datetime-local"]):
 
 /* Short screens (iPad landscape, small laptops): the walk-in checkout uses `short:` to tighten up. */
 @custom-variant short (@media (max-height: 820px));
+
+/* Checkout rule: text never leaves its box. Long names wrap onto more rows (a "/" is a place to
+   break), and a single word longer than the box breaks as a last resort instead of spilling out. */
+.checkout-fit :where(button, a, span, p, h1, h2, h3, label) { overflow-wrap: anywhere; min-width: 0; }
+.checkout-fit button { overflow: hidden; }

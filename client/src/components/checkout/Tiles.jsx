@@ -10,6 +10,8 @@ function Badge({ label, color, className = 'w-24 h-24 text-5xl' }) {
   )
 }
 
+const breakable = s => String(s ?? '').replace(/\//g, '/\u200b')
+
 export function TechTile({ tech, onClick, view = 'medium', note = null }) {
   const base = 'rounded-3xl border-2 border-gray-200 bg-white hover:bg-pink-50 active:bg-pink-50 hover:border-pink-400 active:border-pink-400 select-none'
   if (view === 'list') {
@@ -47,7 +49,7 @@ export function ServiceTile({ name, service, onClick, state = 'normal', hint, vi
         {service.image_url
           ? <img src={service.image_url} alt="" loading="lazy" className="h-12 w-12 rounded-xl object-cover shrink-0" />
           : <Badge label={name} color="#9ca3af" className="w-12 h-12 text-2xl" />}
-        <span className="flex-1 text-xl font-bold text-gray-900 leading-tight">{name}</span>
+        <span className="flex-1 text-xl font-bold text-gray-900 leading-tight">{breakable(name)}</span>
         <span className="text-xl font-semibold text-pink-700 text-right">{priceText}</span>
       </button>
     )
@@ -61,7 +63,7 @@ export function ServiceTile({ name, service, onClick, state = 'normal', hint, vi
         ? <img src={service.image_url} alt="" loading="lazy" className={`${small ? 'h-14' : large ? 'h-36' : 'h-24'} w-full object-cover`} />
         : <div className={`${small ? 'h-14' : large ? 'h-36' : 'h-24'} w-full flex items-center justify-center bg-gray-100`}><Badge label={name} color="#9ca3af" className={small ? 'w-10 h-10 text-xl' : large ? 'w-20 h-20 text-4xl' : 'w-14 h-14 text-3xl'} /></div>}
       <div className={`${small ? 'p-2 gap-1' : large ? 'p-4 gap-3' : 'p-3 gap-2'} flex-1 flex flex-col justify-between`}>
-        <span className={`${small ? 'text-base' : large ? 'text-2xl' : 'text-xl'} font-bold text-gray-900 leading-tight`}>{name}</span>
+        <span className={`${small ? 'text-base' : large ? 'text-2xl' : 'text-xl'} font-bold text-gray-900 leading-tight`}>{breakable(name)}</span>
         <span className={`${small ? 'text-base' : large ? 'text-xl' : 'text-lg'} font-semibold text-pink-700`}>{priceText}</span>
       </div>
     </button>
