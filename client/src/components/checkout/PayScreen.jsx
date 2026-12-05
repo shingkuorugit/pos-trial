@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useLanguage } from '../../context/LanguageContext'
 import { pressKey } from '../../utils/keypad.mjs'
 import { subtotalOf, discountOf } from '../../utils/checkoutCart.mjs'
-import { computeSale, dueWith, splitTip, cashQuickAmounts, cashHandover, buildSlip, CARD_METHODS } from '../../utils/checkoutPay.mjs'
+import { computeSale, dueWith, splitTip, cashQuickAmounts, cashHandover, buildSlip, ELECTRONIC_TIP_METHODS } from '../../utils/checkoutPay.mjs'
 import { fmt, torontoToday } from '../../utils/calculations.js'
 import { fill } from '../../utils/adminTranslations.js'
 import { stepSizes, bigSizes } from '../../utils/viewSize.mjs'
@@ -42,6 +42,8 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
   const [slipSaved, setSlipSaved] = useState(false) // once the slip exists, payments can't be edited
   const steps = useRef({ slip: null, gift: false, visit: false, appt: false }) // a retry never repeats a finished step
 
+  // Keypad screens fill the height they are given (the pad shrinks to fit), so every button is visible without scrolling.
+  const root = `mx-auto ${z.wrap} flex flex-col ${z.gap} lg:h-full lg:min-h-0`
   const methodLabel = { cash: t.wk_cash, credit: t.wk_credit, debit: t.wk_debit, gift_card: t.wk_giftCard, etransfer: t.wk_eTransfer }
   const args = { subtotal: subtotalOf(cart), discount: discountOf(cart), taxRate, settings, pays }
   const sale = computeSale(args)
@@ -51,7 +53,7 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
   function go(next) { setVal(''); setTipVal(''); setField('given'); setErr(''); setStep(next) }
   function apply(p) { setPays(ps => [...ps, { tip: 0, ...p }]); setPending(null); setMethod(null); go('choose') }
   function needTip(p) {
-    if (CARD_METHODS.includes(p.method) && sale.cardTips === 0) { setPending(p); go('tip') } else apply(p)
+    if (ELECTRONIC_TIP_METHODS.includes(p.method) && sale.cardTips === 0) { setPending(p); go('tip') } else apply(p)
   }
   function removePay(i) {
     const p = pays[i]
@@ -123,8 +125,8 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
   }
 
   // ── Cash: how much did the customer hand over, and is part of it a tip? ────
-  // Layout is fixed: tip + change boxes sit under the keypad and are always there,
-  // so nothing jumps around while typing.
+  // Fixed layout: every box has its label ABOVE it, the quick amounts are one row, and the pad
+  // shrinks to the height left, so all buttons stay on screen at every tile size.
   if (step === 'cash') {
     const given = parseFloat(val) || 0
     const tip = parseFloat(tipVal) || 0
@@ -135,40 +137,41 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
     // Enter: after the cash amount go to the tip box; Enter again (or on the tip) finishes.
     const onEnter = () => { if (!(given > 0)) return; if (field === 'given') setField('tip'); else if (h.tipOk) confirm() }
     const ring = on => (on ? 'border-pink-600 ring-4 ring-pink-200' : 'border-gray-200')
-    const small = 'rounded-2xl border-2 px-4 py-2 flex items-center justify-between gap-3'
+    const lbl = 'text-base font-semibold text-gray-600 leading-tight'
+    const field2 = 'rounded-2xl border-2 px-3 py-1 min-h-12 flex items-center justify-end text-2xl font-bold overflow-hidden'
     return (
-      <div className={`mx-auto ${z.wrap} flex flex-col ${z.gap}`}>
-        <p className={`text-center ${b.hint} text-gray-600`}>{t.wk_amountDue} <span className="font-bold text-gray-900">{fmt(cashDue)}</span></p>
-        <h2 className={`text-center ${z.title} font-bold text-gray-900`}>{t.wk_cashGiven}</h2>
-        <div className={`grid grid-cols-3 ${z.gap}`}>
+      <div className={root}>
+        <p className={`text-center ${b.hint} text-gray-600 shrink-0`}>{t.wk_amountDue} <span className="font-bold text-gray-900">{fmt(cashDue)}</span></p>
+        <h2 className={`text-center ${z.title} font-bold text-gray-900 shrink-0`}>{t.wk_cashGiven}</h2>
+        <div className="self-center w-max max-w-[92vw] flex flex-nowrap justify-center gap-2 shrink-0">
           {cashQuickAmounts(cashDue).map((a, i) => (
             <button key={a} type="button" onClick={() => { setField('given'); setVal(String(a)) }}
-              className={`${z.btn} rounded-2xl bg-green-50 border-2 border-green-300 font-bold text-green-800 hover:bg-green-100 active:bg-green-100`}>
+              className={`${z.btn} flex-none whitespace-nowrap px-5 rounded-2xl bg-green-50 border-2 border-green-300 font-bold text-green-800 hover:bg-green-100 active:bg-green-100`}>
               {i === 0 ? t.wk_exact : fmt(a)}
             </button>
           ))}
         </div>
         <button type="button" onClick={() => setField('given')} onMouseDown={e => e.preventDefault()} aria-pressed={field === 'given'}
-          className={`rounded-2xl border-2 px-4 py-2 text-right font-bold ${z.disp} bg-white ${ring(field === 'given')}`}>
+          className={`shrink-0 rounded-2xl border-2 px-4 py-2 text-right font-bold ${z.disp} bg-white ${ring(field === 'given')}`}>
           {val ? `$${val}` : <span className="text-gray-300">$0</span>}
         </button>
-        <NumberPad view={view} onKey={keyIn} onEnter={onEnter} />
-        <div className={`grid grid-cols-2 ${z.gap}`}>
-          <button type="button" onClick={() => setField('tip')} onMouseDown={e => e.preventDefault()} aria-pressed={field === 'tip'}
-            className={`${small} bg-white ${ring(field === 'tip')}`}>
-            <span className="text-base font-semibold text-gray-600">{t.wk_cashTip}</span>
-            <span className="text-2xl font-bold">{tipVal ? `$${tipVal}` : <span className="text-gray-300">$0</span>}</span>
-          </button>
-          <div aria-live="polite" className={`${small} ${!h.tipOk ? 'border-red-300 bg-red-50' : h.change > 0 ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-gray-50'}`}>
-            {h.tipOk ? (
-              <>
-                <span className={`text-base font-semibold ${h.change > 0 ? 'text-amber-900' : 'text-gray-500'}`}>{t.wk_change}</span>
-                <span className={`text-2xl font-bold ${h.change > 0 ? 'text-amber-900' : 'text-gray-300'}`}>{fmt(h.change)}</span>
-              </>
-            ) : <span className="text-sm font-semibold text-red-700 leading-tight">{t.wk_tipTooBig}</span>}
+        <NumberPad view={view} fill onKey={keyIn} onEnter={onEnter} />
+        <div className={`grid grid-cols-2 ${z.gap} shrink-0`}>
+          <div className="flex flex-col gap-1 min-w-0">
+            <span className={lbl}>{t.wk_cashTip}</span>
+            <button type="button" onClick={() => setField('tip')} onMouseDown={e => e.preventDefault()} aria-pressed={field === 'tip'}
+              className={`${field2} bg-white ${ring(field === 'tip')}`}>
+              {tipVal ? `$${tipVal}` : <span className="text-gray-300">$0</span>}
+            </button>
+          </div>
+          <div className="flex flex-col gap-1 min-w-0" aria-live="polite">
+            <span className={lbl}>{t.wk_change}</span>
+            <div className={`${field2} ${!h.tipOk ? 'border-red-300 bg-red-50 !justify-start !text-sm !font-semibold text-red-700 leading-tight' : h.change > 0 ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-gray-200 bg-gray-50 text-gray-300'}`}>
+              {h.tipOk ? fmt(h.change) : t.wk_tipTooBig}
+            </div>
           </div>
         </div>
-        <div className={`grid grid-cols-2 ${z.gap} sticky bottom-0 bg-gray-50 pt-1 pb-1`}>
+        <div className={`grid grid-cols-2 ${z.gap} shrink-0`}>
           <button type="button" onClick={() => go('choose')} className={ghost}>{t.wk_back}</button>
           <button type="button" disabled={!canOk} className={`${big} bg-green-600 text-white hover:bg-green-700 active:bg-green-700`}
             onClick={confirm}>
@@ -184,13 +187,13 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
     const due = dueWith(args, method)
     const amount = Math.min(parseFloat(val) || 0, due)
     return (
-      <div className={`mx-auto ${z.wrap} flex flex-col ${z.gap}`}>
+      <div className={root}>
         <p className={`text-center ${b.hint} text-gray-600`}>{t.wk_remaining} <span className="font-bold text-gray-900">{fmt(due)}</span></p>
         <h2 className={`text-center ${z.title} font-bold text-gray-900`}>{fill(t.wk_amountFor, { method: methodLabel[method] })}</h2>
         <button type="button" onClick={() => setVal(String(due))} className={`${z.btn} rounded-2xl bg-green-50 border-2 border-green-300 font-bold text-green-800`}>{fmt(due)}</button>
         <div className={`rounded-2xl border-2 border-gray-200 bg-white px-4 py-2 text-right ${z.disp} font-bold`}>{val ? `$${val}` : <span className="text-gray-300">$0</span>}</div>
-        <NumberPad view={view} onKey={k => setVal(v => pressKey(v, k))} />
-        <div className={`grid grid-cols-2 ${z.gap} sticky bottom-0 bg-gray-50 pt-1 pb-1`}>
+        <NumberPad view={view} fill onKey={k => setVal(v => pressKey(v, k))} />
+        <div className={`grid grid-cols-2 ${z.gap} shrink-0`}>
           <button type="button" onClick={() => go('choose')} className={ghost}>{t.wk_back}</button>
           <button type="button" disabled={!(amount > 0)} onClick={() => needTip({ method, base: amount })} className={`${big} bg-green-600 text-white hover:bg-green-700 active:bg-green-700`}>{t.wk_ok}</button>
         </div>
@@ -198,25 +201,15 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
     )
   }
 
-  // ── Card tip ───────────────────────────────────────────────────────────────
+  // ── Tip (credit / debit / e-transfer): always typed ────────────────────────
   if (step === 'tip' && pending) {
-    const pcts = [15, 18, 20].map(p => ({ p, amt: Math.round(sale.taxable * p) / 100 }))
     return (
-      <div className={`mx-auto ${z.wrap} flex flex-col ${z.gap}`}>
-        <h2 className={`text-center ${z.title} font-bold text-gray-900`}>{t.wk_tip}</h2>
-        <button type="button" onClick={() => apply(pending)} className={`${big} bg-gray-700 text-white hover:bg-gray-800 active:bg-gray-800`}>{t.wk_noTip}</button>
-        <div className={`grid grid-cols-3 ${z.gap}`}>
-          {pcts.map(({ p, amt }) => (
-            <button key={p} type="button" onClick={() => apply({ ...pending, tip: amt })}
-              className={`${b.tip} rounded-2xl bg-pink-600 text-white hover:bg-pink-700 active:bg-pink-700 flex flex-col items-center justify-center`}>
-              <span className={`${b.pct} font-bold`}>{p}%</span><span className="text-base">{fmt(amt)}</span>
-            </button>
-          ))}
-        </div>
-        <p className="text-center text-base text-gray-500">{t.wk_otherTip}</p>
-        <div className={`rounded-2xl border-2 border-gray-200 bg-white px-4 py-2 text-right ${z.disp} font-bold`}>{val ? `$${val}` : <span className="text-gray-300">$0</span>}</div>
-        <NumberPad view={view} onKey={k => setVal(v => pressKey(v, k))} />
-        <div className={`grid grid-cols-2 ${z.gap} sticky bottom-0 bg-gray-50 pt-1 pb-1`}>
+      <div className={root}>
+        <h2 className={`text-center ${z.title} font-bold text-gray-900 shrink-0`}>{t.wk_tip}</h2>
+        <button type="button" onClick={() => apply(pending)} className={`${big} shrink-0 bg-gray-700 text-white hover:bg-gray-800 active:bg-gray-800`}>{t.wk_noTip}</button>
+        <div className={`rounded-2xl border-2 border-gray-200 bg-white px-4 py-2 text-right ${z.disp} font-bold shrink-0`}>{val ? `$${val}` : <span className="text-gray-300">$0</span>}</div>
+        <NumberPad view={view} fill onKey={k => setVal(v => pressKey(v, k))} onEnter={() => { if (parseFloat(val) > 0) apply({ ...pending, tip: parseFloat(val) }) }} />
+        <div className={`grid grid-cols-2 ${z.gap} shrink-0`}>
           <button type="button" onClick={() => { setPending(null); go('choose') }} className={ghost}>{t.wk_back}</button>
           <button type="button" disabled={!(parseFloat(val) > 0)} onClick={() => apply({ ...pending, tip: parseFloat(val) })} className={`${big} bg-green-600 text-white hover:bg-green-700 active:bg-green-700`}>{t.wk_ok}</button>
         </div>
@@ -229,7 +222,7 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
     const due = dueWith(args, 'gift_card')
     const use = gift.card ? Math.min(Number(gift.card.remaining_balance), due) : 0
     return (
-      <div className={`mx-auto ${z.wrap} flex flex-col ${z.gap}`}>
+      <div className={root}>
         <h2 className={`text-center ${z.title} font-bold text-gray-900`}>{t.wk_giftCode}</h2>
         <div className={`rounded-2xl border-2 border-gray-200 bg-white px-4 py-2 text-center ${z.disp} font-bold tracking-[0.3em]`}>{gift.code || <span className="text-gray-300">——————</span>}</div>
         {gift.msg && <p className={`text-center ${b.hint} font-semibold text-red-600`}>{gift.msg}</p>}
@@ -237,7 +230,7 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
         {gift.card
           ? <button type="button" onClick={() => { setGiftNumber(gift.code); apply({ method: 'gift_card', base: use }) }}
               className={`${big} bg-green-600 text-white hover:bg-green-700 active:bg-green-700`}>{fill(t.wk_useGift, { amount: fmt(use) })}</button>
-          : <NumberPad view={view} decimal={false} onKey={giftKey} />}
+          : <NumberPad view={view} fill decimal={false} onKey={giftKey} />}
         <button type="button" onClick={() => go('choose')} className={ghost}>{t.wk_back}</button>
       </div>
     )
@@ -250,8 +243,8 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
     ...(giftNumber ? [] : [['gift_card', Gift]]), ['etransfer', Send],
   ]
   return (
-    <div className={`flex flex-col ${z.gap}`}>
-      <div className={`rounded-3xl bg-white border-2 border-gray-200 ${b.card} flex items-baseline justify-between gap-4 flex-wrap`}>
+    <div className={`flex flex-col ${z.gap} lg:h-full lg:min-h-0`}>
+      <div className={`shrink-0 rounded-3xl bg-white border-2 border-gray-200 ${b.card} flex items-baseline justify-between gap-4 flex-wrap`}>
         <span className={`${b.dueLbl} font-semibold text-gray-600`}>{done ? t.wk_paid : pays.length ? t.wk_remaining : t.wk_amountDue}</span>
         <span className={`${b.due} font-bold text-gray-900`}>{fmt(done ? sale.grandTotal : remaining)}</span>
       </div>
@@ -280,11 +273,12 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
         </>
       ) : (
         <>
-          <h2 className={`${b.hint} font-bold text-gray-700`}>{split ? t.wk_splitOn : t.wk_payHow}</h2>
-          <div className={b.tileGrid}>
+          <h2 className={`${b.hint} shrink-0 font-bold text-gray-700`}>{split ? t.wk_splitOn : t.wk_payHow}</h2>
+          {/* The method tiles share the height that is left, so they all fit without scrolling. */}
+          <div className={`${b.tileGrid} lg:flex-1 lg:min-h-0 lg:auto-rows-fr`}>
             {tiles.map(([m, Icon]) => (
               <button key={m} type="button" onClick={() => pick(m)}
-                className={`${b.tile} rounded-3xl border-2 border-gray-200 bg-white flex items-center justify-center hover:bg-pink-50 active:bg-pink-50 hover:border-pink-400 active:border-pink-400 select-none`}>
+                className={`${b.tile} lg:min-h-0! rounded-3xl border-2 border-gray-200 bg-white flex items-center justify-center hover:bg-pink-50 active:bg-pink-50 hover:border-pink-400 active:border-pink-400 select-none`}>
                 <Icon size={b.tileIcon} className="text-pink-600 shrink-0" />
                 <span className={`${b.tileText} font-bold text-gray-900`}>{methodLabel[m]}</span>
                 {m === 'cash' && sale.cashDiscount === 0 && cashDue < remaining && pays.length === 0 && (
@@ -293,7 +287,7 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
               </button>
             ))}
             <button type="button" onClick={() => setSplit(s => !s)} aria-pressed={split}
-              className={`${b.tile} rounded-3xl border-2 flex items-center justify-center select-none ${split ? 'border-pink-600 bg-pink-50 ring-4 ring-pink-200' : 'border-dashed border-gray-300 bg-white hover:bg-pink-50 hover:border-pink-400'}`}>
+              className={`${b.tile} lg:min-h-0! rounded-3xl border-2 flex items-center justify-center select-none ${split ? 'border-pink-600 bg-pink-50 ring-4 ring-pink-200' : 'border-dashed border-gray-300 bg-white hover:bg-pink-50 hover:border-pink-400'}`}>
               <Split size={b.tileIcon} className="text-gray-600 shrink-0" />
               <span className={`${b.tileText} font-bold text-gray-900`}>{t.wk_split}</span>
             </button>

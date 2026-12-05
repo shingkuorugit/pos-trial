@@ -7,6 +7,7 @@ import { DollarSign, ChevronDown, ChevronUp, FileText, Users } from 'lucide-reac
 import ExportButton from '../components/ExportButton.jsx'
 import SearchableSelect from '../components/SearchableSelect.jsx'
 import * as XLSX from 'xlsx'
+import { summarizePayroll, downloadPayrollSummary } from '../utils/payrollSummary.js'
 
 function toDateStr(d) {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
@@ -187,6 +188,18 @@ export default function Payroll() {
     setPayslipLoading(false)
   }
 
+  // Third button: one printable page (landscape Letter) with every tech's totals for the dates chosen above.
+  async function handleGenerateSummary() {
+    setPayslipLoading(true)
+    try {
+      const slips = await db.getSlipsByRange(payslipFrom, payslipTo)
+      const { rows, totals } = summarizePayroll(techs, slips)
+      await downloadPayrollSummary({ from: payslipFrom, to: payslipTo, rangeLabel: formatRangeLabel(payslipFrom, payslipTo) + ', ' + payslipTo.slice(0, 4), generated: torontoToday(), rows, totals })
+    } finally {
+      setPayslipLoading(false)
+    }
+  }
+
   function handleExport() {
     if (!run) return
     const headers = ['Tech', 'Slips', 'Revenue', 'Commission', 'Cash Tips', 'Card Tips', 'Total Payout']
@@ -330,7 +343,7 @@ export default function Payroll() {
           <FileText size={16} /> {t.payroll_payslipsTitle}
         </h2>
         <p className="text-xs text-gray-500 mb-4">
-          {t.payroll_payslipsHint}
+          {t.payroll_payslipsHint} {t.payroll_summaryHint}
         </p>
 
         <div className="flex flex-wrap gap-3 items-end">
@@ -370,6 +383,12 @@ export default function Payroll() {
             onExport={handleGenerateAllPayslips}
             label={t.payroll_generateAllSlips}
             icon={<Users size={15} />}
+            disabled={techs.length === 0 || payslipLoading}
+          />
+          <ExportButton
+            onExport={handleGenerateSummary}
+            label={t.payroll_summarySheet}
+            icon={<FileText size={15} />}
             disabled={techs.length === 0 || payslipLoading}
           />
         </div>

@@ -4,7 +4,8 @@
 // A sale is paid by a list of `pays`, each covering part of the bill:
 //   { method: 'cash'|'credit'|'debit'|'gift_card'|'etransfer', base, tip }
 //     base  the part of the bill (before any card fee) this payment covers
-//     tip   tip added on top (credit/debit/cash; e-transfer and gift cards take none).
+//     tip   tip added on top (cash, credit, debit, e-transfer; gift cards take none).
+//           Credit, debit and e-transfer tips are kept together as the sale's non-cash ("card") tips.
 //           A cash tip is part of the cash handed over, so it is in payment_cash like the slip form.
 //
 // Same rules as the slip form (utils/calculations.js):
@@ -16,7 +17,9 @@
 
 export const PAY_METHODS = ['cash', 'credit', 'debit', 'gift_card', 'etransfer']
 export const CARD_METHODS = ['credit', 'debit']
-export const TIP_METHODS = ['cash', 'credit', 'debit']
+export const TIP_METHODS = ['cash', 'credit', 'debit', 'etransfer']
+// Tips paid electronically (owner pays them out, like card tips) vs. cash tips handed over in cash.
+export const ELECTRONIC_TIP_METHODS = ['credit', 'debit', 'etransfer']
 
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100
 
@@ -34,7 +37,7 @@ export function computeSale({ subtotal, discount = 0, taxRate = 0, settings = {}
   const creditBase = r2(pays.filter(p => p.method === 'credit').reduce((s, p) => s + r2(p.base) + r2(p.tip), 0))
   const cardFee = feeValue > 0 && creditBase > 0 ? (feeMode === 'fixed' ? r2(feeValue) : r2(creditBase * feeValue / 100)) : 0
 
-  const cardTips = r2(pays.reduce((s, p) => s + (CARD_METHODS.includes(p.method) ? r2(p.tip) : 0), 0))
+  const cardTips = r2(pays.reduce((s, p) => s + (ELECTRONIC_TIP_METHODS.includes(p.method) ? r2(p.tip) : 0), 0))
   const cashTips = r2(pays.reduce((s, p) => s + (p.method === 'cash' ? r2(p.tip) : 0), 0))
   const tips = r2(cardTips + cashTips)
   const billDue = r2(serviceTotal - cashDiscount)

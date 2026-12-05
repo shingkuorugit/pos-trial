@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.13.3'
+export const WALKIN_VERSION = '0.13.4'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,13 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.13.4', notes: [
+    { en: 'Every number-pad screen (cash, tip, discount, price, codes, phone) now fits the screen without scrolling at every tile size: the pad shrinks to the space left. The pay-method tiles do the same', vi: 'Mọi màn hình có bàn phím số (tiền mặt, tip, giảm giá, giá, mã, số điện thoại) nay vừa màn hình mà không cần cuộn ở mọi cỡ ô: bàn phím tự thu nhỏ theo chỗ còn lại. Các ô chọn cách thanh toán cũng vậy' },
+    { en: 'Cash: the quick-amount buttons are in one row, and the Tip and Change labels sit above their boxes', vi: 'Tiền mặt: các nút số tiền nhanh nằm trên một hàng, nhãn Tip và Tiền thối nằm phía trên ô' },
+    { en: 'Tips are always typed in (no 15% / 18% / 20% buttons), and e-transfer payments can now have a tip', vi: 'Tiền tip luôn nhập tay (bỏ các nút 15% / 18% / 20%), và thanh toán e-transfer nay cũng có thể có tip' },
+    { en: 'Discount screen is centred, says No Discount, and its words stay inside the buttons', vi: 'Màn hình giảm giá được căn giữa, ghi Không Giảm Giá và chữ nằm gọn trong nút' },
+    { en: 'The name for a new phone number is typed in a box at the top, like Add name. Reopening Add name or Phone number for a customer created on this sale shows what was entered, and saving changes that customer instead of making a new one', vi: 'Tên cho số điện thoại mới được nhập trong hộp ở phía trên, giống Thêm tên. Mở lại Thêm tên hoặc Số điện thoại của khách vừa tạo sẽ hiện thông tin đã nhập, và lưu sẽ sửa khách đó thay vì tạo khách mới' },
+  ] },
   { version: '0.13.3', notes: [
     { en: 'In progress now also lists booked customers (online or from the calendar) as soon as their appointment time has passed today, with a No-show button for anyone who did not come in. Nothing is changed on the calendar until you act, so no-shows are not flagged in the activity log', vi: 'Đang thực hiện nay cũng hiện khách đã đặt lịch (online hoặc từ lịch) ngay khi qua giờ hẹn hôm nay, kèm nút Không đến cho khách không tới. Lịch không bị thay đổi cho đến khi bạn thao tác, nên không bị đánh dấu trong nhật ký hoạt động' },
   ] },

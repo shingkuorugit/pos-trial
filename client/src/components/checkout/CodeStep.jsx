@@ -33,7 +33,7 @@ export default function CodeStep({ codeSet, onOk, onCancel, verify = db.verifyAc
   }
 
   return (
-    <div className="mx-auto max-w-xs flex flex-col items-center gap-3">
+    <div className="mx-auto max-w-xs flex flex-col items-center gap-3 lg:h-full lg:min-h-0">
       <h2 className="text-2xl font-bold text-gray-900 text-center">{title ?? t.wk_accessCode}</h2>
       <div className="flex gap-3 h-6 items-center">
         {Array.from({ length: Math.max(4, code.length) }, (_, i) => (
@@ -41,8 +41,8 @@ export default function CodeStep({ codeSet, onOk, onCancel, verify = db.verifyAc
         ))}
       </div>
       <p className="h-6 text-base font-semibold text-red-600">{msg}</p>
-      <NumberPad view={view} decimal={false} onEnter={check} onKey={k => { setMsg(''); setCode(c => pressKey(c, k, { decimal: false, maxLen: 8 })) }} className="w-full" />
-      <div className="grid grid-cols-2 gap-2 w-full sticky bottom-0 bg-gray-50 pt-1 pb-1">
+      <NumberPad view={view} fill decimal={false} onEnter={check} onKey={k => { setMsg(''); setCode(c => pressKey(c, k, { decimal: false, maxLen: 8 })) }} className="w-full" />
+      <div className="grid grid-cols-2 gap-2 w-full shrink-0">
         <button type="button" onClick={onCancel} className={back}>{t.wk_back}</button>
         <button type="button" disabled={code.length < 4 || busy} onClick={check}
           className="min-h-14 rounded-2xl bg-green-600 text-white text-2xl font-bold disabled:opacity-40 disabled:pointer-events-none hover:bg-green-700 active:bg-green-700">{busy ? '…' : t.wk_ok}</button>

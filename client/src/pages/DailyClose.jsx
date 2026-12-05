@@ -8,7 +8,7 @@ import { fmt, torontoToday } from '../utils/calculations.js'
 import { Lock, ChevronDown, ChevronUp } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
 import VoidedToday from '../components/VoidedToday.jsx'
-import * as XLSX from 'xlsx'
+import { downloadDailyClose } from '../utils/dailyCloseExport.js'
 
 function StaffBreakdown({ slips }) {
   const [expandedTech, setExpandedTech] = useState(null)
@@ -313,7 +313,7 @@ export default function DailyClose() {
     }
   }
 
-  function handleExport() {
+  async function handleExport() {
     // Build staff breakdown rows for export
     const staffMap = {}
     todaySlips.forEach(slip => {
@@ -332,71 +332,7 @@ export default function DailyClose() {
     const staffTotalCashTips  = staffRows.reduce((s, t) => s + t.cash_tips, 0)
     const staffTotalCardTips  = staffRows.reduce((s, t) => s + t.card_tips, 0)
 
-    const ws_data = [
-      [`Daily Close — ${selectedDate}`],
-      [`Slips: ${todaySlips.length}`],
-      [],
-      // Revenue summary
-      ['REVENUE SUMMARY', 'Services', 'Tax / HST', totalSurcharge !== 0 ? 'Surcharge / Disc.' : null, 'Tips', 'Total Collected'].filter(Boolean),
-      ['', totalServiceRevenue, totalTax, totalSurcharge !== 0 ? totalSurcharge : null, totalTips, totalExpected].filter(v => v !== null),
-      [],
-      // Payment reconciliation
-      ['PAYMENT RECONCILIATION', 'Expected', 'Actual', 'Variance'],
-      ...METHODS.map(({ key, labelKey }) => [
-        t[labelKey],
-        key === 'cash' ? expectedCashNet : expected[key],
-        effectiveActual(key),
-        variance(key),
-      ]),
-      ['TOTAL', totalExpected, totalActual, totalVariance],
-      [],
-      // Cash adjustments
-      ['CASH ADJUSTMENTS', ''],
-      ['Cash tips paid out to techs', -totalCashTips],
-      ['Cash expenses', cashExpensesAmt > 0 ? -cashExpensesAmt : 0],
-      ...(cashExpensesNotes ? [['Expense notes', cashExpensesNotes]] : []),
-      ['Expected cash in envelope', Math.max(expectedCashNet, 0)],
-      [],
-      // Staff breakdown
-      ['STAFF BREAKDOWN', 'Services', 'Cash Tips', 'Card Tips', 'Total Tips'],
-      ...staffRows.map(t => [
-        t.name,
-        t.services,
-        t.cash_tips,
-        t.card_tips,
-        t.cash_tips + t.card_tips,
-      ]),
-      ['TOTAL', staffTotalServices, staffTotalCashTips, staffTotalCardTips, staffTotalCashTips + staffTotalCardTips],
-      [],
-      ['Notes', notes || ''],
-      [],
-      // Day Detail summary row
-      ['', 'Services', 'HST', 'Card Tips', 'Discounts/Surcharge', 'Total', 'Clover Credit', 'Clover Debit', 'E-Transfer', 'Gift Card', 'Cash', 'Total Received', 'Variance'],
-      ['DAY DETAIL', totalServiceRevenue, totalTax, totalCardTips, totalSurcharge, totalExpected, cloverCreditAmt, cloverDebitAmt, effectiveActual('etransfer'), effectiveActual('gift_card'), parseFloat(actual.cash) || 0, totalActual, totalVariance],
-    ]
-
-    const ws = XLSX.utils.aoa_to_sheet(ws_data)
-    ws['!cols'] = [
-      { wch: 26 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 18 },
-      { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 12 },
-      { wch: 12 }, { wch: 16 }, { wch: 12 },
-    ]
-
-    const bold = { font: { bold: true } }
-    // Bold the section header rows: row 4 (index 3→row4), row 8 (index 7→row8), row 13+ staff header
-    const headerRows = [4, 8, 13 + staffRows.length + 2]
-    headerRows.forEach(r => {
-      ;['A','B','C','D','E','F'].forEach(c => { if (ws[`${c}${r}`]) ws[`${c}${r}`].s = bold })
-    })
-
-    // Slip Detail sheet — one row per slip with gift card number column
-    const slipHeaders = [
-      'Date', 'Client', 'Techs', 'Services',
-      'Subtotal', 'Discount', 'Tax', 'Surcharge', 'Total',
-      'Tips', 'Grand Total',
-      'Cash', 'Credit', 'Debit', 'E-Transfer', 'Gift Card', 'Gift Card #',
-      'Notes',
-    ]
+    // One row per slip for the second tab (after the Day Detail totals).
     const slipRows = todaySlips
       .filter(sl => !sl.is_voided)
       .map(sl => {
@@ -425,25 +361,30 @@ export default function DailyClose() {
           sl.notes             || '',
         ]
       })
-    const ws2_data = [slipHeaders, ...slipRows]
-    const ws2 = XLSX.utils.aoa_to_sheet(ws2_data)
-    ws2['!cols'] = [
-      { wch: 12 }, { wch: 18 }, { wch: 18 }, { wch: 30 },
-      { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 },
-      { wch: 10 }, { wch: 12 },
-      { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 18 },
-      { wch: 20 },
-    ]
-    // Bold header row
-    slipHeaders.forEach((_, i) => {
-      const cell = XLSX.utils.encode_cell({ r: 0, c: i })
-      if (ws2[cell]) ws2[cell].s = { font: { bold: true } }
-    })
 
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Daily Close')
-    XLSX.utils.book_append_sheet(wb, ws2, 'Slip Detail')
-    XLSX.writeFile(wb, `daily_close_${selectedDate}.xlsx`)
+    // Sheet 1 fits one US Letter page (print copy); the wide Day Detail row moved to sheet 2 (utils/dailyCloseExport.js).
+    try {
+      await downloadDailyClose({
+        date: selectedDate,
+        slipCount: todaySlips.length,
+        revenue: { services: totalServiceRevenue, tax: totalTax, surcharge: totalSurcharge, tips: totalTips, total: totalExpected },
+        recon: METHODS.map(({ key, labelKey }) => ({
+          label: t[labelKey],
+          expected: key === 'cash' ? expectedCashNet : expected[key],
+          actual: effectiveActual(key),
+          variance: variance(key),
+        })),
+        reconTotal: { expected: totalExpected, actual: totalActual, variance: totalVariance },
+        cash: { tipsPaid: -totalCashTips, expenses: cashExpensesAmt > 0 ? -cashExpensesAmt : 0, expenseNotes: cashExpensesNotes, envelope: Math.max(expectedCashNet, 0) },
+        staff: staffRows,
+        staffTotal: { services: staffTotalServices, cash_tips: staffTotalCashTips, card_tips: staffTotalCardTips },
+        notes,
+        dayDetail: ['DAY DETAIL', totalServiceRevenue, totalTax, totalCardTips, totalSurcharge, totalExpected, cloverCreditAmt, cloverDebitAmt, effectiveActual('etransfer'), effectiveActual('gift_card'), parseFloat(actual.cash) || 0, totalActual, totalVariance],
+        slipRows,
+      })
+    } catch (err) {
+      setSaveError(err?.message || 'Export failed')
+    }
   }
 
   if (loading) {

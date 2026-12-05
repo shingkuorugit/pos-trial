@@ -46,9 +46,18 @@ test('fixed credit fee + split with gift card', () => {
   balanced(s)
 })
 
-test('tip is ignored on e-transfer and gift card payments', () => {
-  const s = computeSale({ subtotal: 10, settings: S, pays: [{ method: 'etransfer', base: 10, tip: 3 }] })
+test('tip is ignored on gift card payments', () => {
+  const s = computeSale({ subtotal: 10, settings: S, pays: [{ method: 'gift_card', base: 10, tip: 3 }] })
   assert.equal(s.tips, 0)
+  balanced(s)
+})
+
+test('e-transfer can carry a tip: kept with the non-cash tips, inside payment.etransfer, no card fee', () => {
+  const s = computeSale({ subtotal: 10, settings: { credit_surcharge_value: 3, credit_surcharge_mode: 'percent' }, pays: [{ method: 'etransfer', base: 10, tip: 3 }] })
+  assert.equal(s.cardTips, 3)
+  assert.equal(s.cashTips, 0)
+  assert.equal(s.cardFee, 0)
+  assert.equal(s.payment.etransfer, 13)
   balanced(s)
 })
 

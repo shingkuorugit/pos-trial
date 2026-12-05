@@ -426,7 +426,17 @@ export default function Checkout() {
           {infoOpen && cart.client && <ClientInfo client={cart.client} onClose={() => setInfoOpen(false)} />}
 
           {step === 'name' && (
-            <NameStep initial={cart.customerName} onCancel={finishInfo} onPick={c => { setCart(x => setClient(x, c)); finishInfo() }} onSave={n => { setCart(c => setCustomerName(c, n)); finishInfo() }} />
+            <NameStep
+              initial={cart.client?.created
+                ? ((cart.client.name || '').replace(/\D/g, '') === (cart.client.phone || '').replace(/\D/g, '') ? '' : cart.client.name)
+                : cart.customerName}
+              onCancel={finishInfo} onPick={c => { setCart(x => setClient(x, c)); finishInfo() }}
+              onSave={n => {
+                // a client created on this sale: renaming changes that client, not a loose name
+                if (cart.client?.created) { db.updateClient(cart.client.id, { name: n }).catch(() => {}); setCart(c => ({ ...c, client: { ...c.client, name: n } })) }
+                else setCart(c => setCustomerName(c, n))
+                finishInfo()
+              }} />
           )}
 
           {step === 'inProgress' && (
@@ -470,7 +480,7 @@ export default function Checkout() {
           {step === 'slots' && <SlotsStep view={view} cart={cart} data={data} refreshKey={slotsKey} onPick={askBook} />}
 
           {step === 'phone' && (
-            <PhoneStep view={view} defaultName={cart.customerName} onCancel={finishInfo} onPick={c => { setCart(x => setClient(x, c)); finishInfo() }} />
+            <PhoneStep view={view} defaultName={cart.customerName} editing={cart.client?.created ? cart.client : null} onCancel={finishInfo} onPick={c => { setCart(x => setClient(x, c)); finishInfo() }} />
           )}
 
           {step === 'undo' && lastSale && (

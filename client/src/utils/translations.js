@@ -679,6 +679,8 @@ export const en = {
   payroll_to:               'To',
   payroll_generateSlip:     'Generate Slip',
   payroll_generateAllSlips: 'Generate All Slips',
+  payroll_summarySheet:     'Payroll Summary',
+  payroll_summaryHint:      'Payroll Summary = one printable landscape page with every tech\'s days worked, revenue, commission and tips for these dates.',
 
   // ── Reports extra ─────────────────────────────────────────────────────────
   reports_run:            'Run Report',
@@ -1476,6 +1478,8 @@ export const vi = {
   payroll_to:               'Đến',
   payroll_generateSlip:     'Tạo Phiếu',
   payroll_generateAllSlips: 'Tạo Tất Cả',
+  payroll_summarySheet:     'Bảng Lương Tổng Hợp',
+  payroll_summaryHint:      'Bảng Lương Tổng Hợp = một trang in ngang cho tất cả thợ: số ngày làm, doanh thu, hoa hồng và tiền tip trong khoảng ngày này.',
 
   // ── Reports extra ─────────────────────────────────────────────────────────
   reports_run:            'Tạo Báo Cáo',

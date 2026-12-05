@@ -8,7 +8,7 @@ import { stepSizes } from '../../utils/viewSize.mjs'
  * The physical keyboard works too (number row and numpad; Backspace, Delete,
  * and Enter when onEnter is given) unless a text box has the focus.
  */
-export default function NumberPad({ onKey, decimal = true, onEnter, className = '', view = 'medium' }) {
+export default function NumberPad({ onKey, decimal = true, onEnter, className = '', view = 'medium', fill = false }) {
   const z = stepSizes(view)
   // Keep the latest callbacks in a ref so the keyboard listener is added once, not on every key press.
   const cb = useRef({ onKey, onEnter })
@@ -30,13 +30,13 @@ export default function NumberPad({ onKey, decimal = true, onEnter, className = 
     <button
       key={k} type="button" onClick={() => onKey(k)} aria-label={typeof label === 'string' ? label : k}
       onMouseDown={e => e.preventDefault()} /* keep focus off the key so Enter never re-presses it */
-      className={`${z.pad} rounded-2xl border-2 border-gray-200 bg-white font-bold text-gray-800 select-none hover:bg-pink-100 active:bg-pink-100 ${extra}`}
+      className={`${z.pad} ${fill ? 'lg:min-h-9! lg:h-full' : ''} rounded-2xl border-2 border-gray-200 bg-white font-bold text-gray-800 select-none hover:bg-pink-100 active:bg-pink-100 ${extra}`}
     >
       {label}
     </button>
   )
   return (
-    <div className={`grid grid-cols-3 gap-2 ${className}`}>
+    <div className={`grid grid-cols-3 gap-2 ${fill ? 'lg:flex-1 lg:min-h-0 lg:grid-rows-4' : ''} ${className}`}>
       {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(d => key(d, d))}
       {decimal ? key('.', '.') : key('clear', 'C', 'text-red-600')}
       {key('0', '0')}

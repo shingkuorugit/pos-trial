@@ -32,7 +32,7 @@ export default function PinStep({ tech, onOk, onCancel, view = 'medium' }) {
   }
 
   return (
-    <div className={`mx-auto ${z.wrap} flex flex-col items-center ${z.gap}`}>
+    <div className={`mx-auto ${z.wrap} flex flex-col items-center ${z.gap} lg:h-full lg:min-h-0`}>
       <h2 className={`${z.title} font-bold text-gray-900 text-center`}>{t.wk_enterPin}</h2>
       <p className="text-lg text-gray-500">{tech.name}</p>
       <div className="flex gap-4 h-6 items-center" aria-live="polite">
@@ -41,8 +41,8 @@ export default function PinStep({ tech, onOk, onCancel, view = 'medium' }) {
         ))}
       </div>
       <p className="h-6 text-base font-semibold text-red-600">{msg}</p>
-      <NumberPad view={view} decimal={false} onKey={press} className="w-full" />
-      <button type="button" onClick={onCancel} className={`${z.btn} w-full rounded-2xl border-2 border-gray-300 font-semibold text-gray-700 hover:bg-gray-100 active:bg-gray-100`}>
+      <NumberPad view={view} fill decimal={false} onKey={press} className="w-full" />
+      <button type="button" onClick={onCancel} className={`${z.btn} shrink-0 w-full rounded-2xl border-2 border-gray-300 font-semibold text-gray-700 hover:bg-gray-100 active:bg-gray-100`}>
         {t.wk_back}
       </button>
     </div>
