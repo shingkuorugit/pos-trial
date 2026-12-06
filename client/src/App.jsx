@@ -34,6 +34,7 @@ import MyAppointments from './pages/book/MyAppointments'
 import LegalPage from './pages/book/LegalPage'
 import Unsubscribe from './pages/book/Unsubscribe'
 import JoinAccount from './pages/book/JoinAccount'
+import { ForgotPassword, ResetPassword } from './pages/book/PasswordReset'
 import Today from './pages/Today.jsx'
 import Branding from './pages/admin/Branding.jsx'
 import LegalSettings from './pages/admin/LegalSettings'
@@ -62,6 +63,8 @@ function AppRoutes() {
       <Route path="/book/terms" element={<LegalPage doc="terms" />} />
       <Route path="/book/unsubscribe" element={<Unsubscribe />} />
       <Route path="/book/join" element={<JoinAccount />} />
+      <Route path="/book/forgot" element={<ForgotPassword />} />
+      <Route path="/book/reset" element={<ResetPassword />} />
       <Route
         path="/*"
         element={

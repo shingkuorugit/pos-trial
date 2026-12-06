@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Eye, EyeOff, Loader2, UserCheck } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { bookingApi, saveSession } from './bookingApi.js'
 
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -75,7 +76,7 @@ export function LoginForm({ onSignedIn, defaultEmail = '' }) {
         className="w-full bg-pink-600 text-white rounded-xl py-3 font-semibold hover:bg-pink-700 disabled:opacity-60 flex items-center justify-center gap-2">
         {busy && <Loader2 size={18} className="animate-spin" />} Log in
       </button>
-      <p className="text-xs text-gray-500 text-center">Forgot your password? Call the salon and we'll reset it for you.</p>
+      <p className="text-xs text-gray-500 text-center"><Link to="/book/forgot" className="text-pink-600 font-semibold hover:underline">Forgot your password?</Link></p>
     </form>
   )
 }
@@ -92,6 +93,7 @@ export function CreateAccountForm({ token, code, email, onCreated, title = 'Crea
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
+  const [codeSent, setCodeSent] = useState(false)
 
   async function submit(e) {
     e.preventDefault()
@@ -102,6 +104,7 @@ export function CreateAccountForm({ token, code, email, onCreated, title = 'Crea
     try {
       const res = await bookingApi('account-create', { token, code, password, remember, marketingOptIn: !hideMarketing && optIn })
       saveSession(res.session, res.remember)
+      setCodeSent(!!res.verifyEmailSent)
       setDone(true)
       onCreated?.()
     } catch (err) {
@@ -113,7 +116,7 @@ export function CreateAccountForm({ token, code, email, onCreated, title = 'Crea
     return (
       <div className="bg-green-50 border border-green-200 rounded-2xl p-4 text-sm text-green-900 flex items-start gap-2">
         <UserCheck size={18} className="mt-0.5 shrink-0" />
-        <span>Your account is ready. You can see all your appointments and visit history under <b>My Appointments</b>.</span>
+        <span>Your account is ready. You can see all your appointments and visit history under <b>My Appointments</b>.{codeSent && <> We emailed a 6-digit code to {email} — enter it there to verify your email.</>}</span>
       </div>
     )
   }

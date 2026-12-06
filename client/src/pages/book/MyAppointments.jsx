@@ -119,6 +119,7 @@ function ProfileSection({ data, onProfile }) {
           )}
         </div>
 
+        {data.emailEnabled && <ChangeEmail onChanged={onProfile} />}
         <ChangePassword />
       </div>
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mt-2">{error}</p>}
@@ -177,6 +178,7 @@ function ChangePassword() {
   )
 }
 import { UpcomingCard } from './ManageBooking.jsx'
+import { VerifyEmailCard, ChangeEmail } from './AccountSecurity.jsx'
 
 /** /book/account — signed-in clients: upcoming bookings + full visit history. */
 export default function MyAppointments() {
@@ -251,7 +253,7 @@ export default function MyAppointments() {
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-lg font-bold text-gray-900 truncate">Hi {data.profile.firstName || data.profile.name}</p>
-              <p className="text-xs text-gray-500 truncate">{data.profile.email}</p>
+              <p className="text-xs text-gray-500 truncate">{data.profile.email}{data.profile.emailVerified && <span className="ml-1.5 inline-flex items-center gap-0.5 font-semibold text-green-700"><Check size={11} /> Verified</span>}</p>
             </div>
             <button onClick={logout} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-800 shrink-0">
               <LogOut size={16} /> Log out
@@ -259,6 +261,10 @@ export default function MyAppointments() {
           </div>
 
           {notice && <p className="text-sm text-green-800 bg-green-50 rounded-xl px-3 py-2">{notice}</p>}
+
+          {data.emailEnabled && !data.profile.emailVerified && (
+            <VerifyEmailCard email={data.profile.email} onVerified={profile => { setData(d => ({ ...d, profile, historyLocked: false })); load() }} />
+          )}
 
           <section>
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-2">Upcoming</h2>
@@ -291,7 +297,11 @@ export default function MyAppointments() {
 
           <section>
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5"><History size={14} /> Visit history</h2>
-            {data.history.length === 0 ? (
+            {data.historyLocked ? (
+              <div className="bg-white rounded-2xl border border-gray-200 p-6 text-center text-sm text-gray-500">
+                Verify your email above to see your past visits.
+              </div>
+            ) : data.history.length === 0 ? (
               <div className="bg-white rounded-2xl border border-gray-200 p-6 text-center text-sm text-gray-500">
                 Your past visits will show here.
               </div>

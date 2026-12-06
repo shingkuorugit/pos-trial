@@ -24,7 +24,9 @@ import { parseEmailPrefs } from '../../client/src/utils/emailPrefs.mjs'
 import { brandFromSettings } from '../../client/src/utils/branding.mjs'
 import { normalizeGtmId } from '../../client/src/utils/tracking.mjs'
 import { legalInfoFromSettings, legalDocument } from '../../client/src/utils/legal.mjs'
-import { sendStaffNotification, sendClientEmail } from './email.mjs'
+import { sendStaffNotification, sendClientEmail, emailConfigured } from './email.mjs'
+import { randomUUID } from 'node:crypto'
+import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
 import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import {
   hashPassword, verifyPassword, burnPasswordCheck, newSessionToken, hashToken, validSessionToken, normEmail, weakPasswordReason,
@@ -39,6 +41,9 @@ const CHANGE_LIMIT = { max: 5, windowMin: 60 }    // change requests per device 
 const CHANGE_MAX_CHARS = 500
 const LOGIN_LIMIT = { max: 8, windowMin: 15 }     // wrong passwords per device (and per email) per 15 min
 const ACCOUNT_LIMIT = { max: 10, windowMin: 60 }  // account creations per device per hour
+const EMAIL_SEND_LIMIT = { max: 5, windowMin: 60 } // verification / email-change codes per account per hour
+const FORGOT_IP_LIMIT = { max: 6, windowMin: 60 }  // "forgot password" requests per device per hour
+const FORGOT_EMAIL_LIMIT = { max: 3, windowMin: 60 } // ... and per email address per hour
 const MAX_PREFERRED_TECHS = 3
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
@@ -473,10 +478,62 @@ async function loadInvite(admin, token) {
   return inv
 }
 
+/** A still-valid password-reset link (migration 047), or null. */
+async function loadResetRow(admin, token) {
+  if (!validSessionToken(token)) return null
+  const { data: row } = await admin.from('client_email_tokens')
+    .select('*, account:client_accounts(id, email, email_verified_at, client:clients(name))')
+    .eq('purpose', 'reset').eq('secret_hash', hashToken(token)).maybeSingle()
+  if (!row?.account || row.used_at || Date.parse(row.expires_at) < Date.now()) return null
+  return row
+}
+
 async function hasAccount(admin, clientId) {
   if (!clientId) return false
   const { data } = await admin.from('client_accounts').select('id').eq('client_id', clientId).maybeSingle()
   return !!data
+}
+
+// ── One-time codes / links for client accounts (migration 047) ──
+/** Makes a new code (verify / change) or link token (reset); older unused ones for the same purpose stop working. */
+async function issueEmailToken(admin, { accountId, purpose, email }) {
+  const id = randomUUID()
+  const reset = purpose === 'reset'
+  const secret = reset ? newLinkToken() : newCode()
+  await admin.from('client_email_tokens').update({ used_at: new Date().toISOString() })
+    .eq('account_id', accountId).eq('purpose', purpose).is('used_at', null)
+  const { error } = await admin.from('client_email_tokens').insert({
+    id, account_id: accountId, purpose, email,
+    secret_hash: reset ? hashToken(secret) : codeHash(id, secret),
+    expires_at: new Date(Date.now() + (reset ? RESET_MINUTES : CODE_MINUTES) * 60000).toISOString(),
+  })
+  if (error) throw new Error(`email token insert: ${error.message}`)
+  return secret
+}
+
+/** Emails a verify / change code. Awaited by callers: Vercel freezes the function once the response is sent. */
+async function sendAccountCode(admin, { accountId, purpose, email }) {
+  const settings = await loadSettings(admin)
+  const code = await issueEmailToken(admin, { accountId, purpose, email })
+  await sendClientEmail({ to: email, salonName: settings.salonName, ...codeEmail({ salonName: settings.salonName, code, purpose }) })
+}
+
+/** Checks a typed code against the newest unused one; throws a friendly error, counts wrong tries. */
+async function consumeCode(admin, accountId, purpose, input) {
+  const { data: row } = await admin.from('client_email_tokens').select('*')
+    .eq('account_id', accountId).eq('purpose', purpose).is('used_at', null)
+    .order('created_at', { ascending: false }).limit(1).maybeSingle()
+  if (!row || Date.parse(row.expires_at) < Date.now()) throw new PublicError(400, 'That code has expired. Please ask for a new one.', 'CODE_EXPIRED')
+  if (row.attempts >= MAX_CODE_ATTEMPTS) throw new PublicError(429, 'Too many wrong codes. Please ask for a new one.', 'CODE_EXPIRED')
+  const code = cleanCode(input)
+  if (code.length !== 6 || codeHash(row.id, code) !== row.secret_hash) {
+    await admin.from('client_email_tokens').update({ attempts: row.attempts + 1 }).eq('id', row.id)
+    throw new PublicError(400, 'That code is not right.', 'CODE_WRONG')
+  }
+  const { data: claimed } = await admin.from('client_email_tokens').update({ used_at: new Date().toISOString() })
+    .eq('id', row.id).is('used_at', null).select('id')
+  if (!claimed?.length) throw new PublicError(400, 'That code has already been used.', 'CODE_EXPIRED')
+  return row
 }
 
 async function startSession(admin, accountId, remember) {
@@ -498,7 +555,7 @@ async function loadSession(admin, token) {
     .eq('token_hash', hashToken(token)).maybeSingle()
   if (!s || Date.parse(s.expires_at) < Date.now()) throw signedOut
   const { data: acct } = await admin.from('client_accounts')
-    .select('id, email, client:clients(id, name, phone, email, preferred_tech_ids, marketing_opt_in, marketing_consent_at)').eq('id', s.account_id).maybeSingle()
+    .select('*, client:clients(id, name, phone, email, preferred_tech_ids, marketing_opt_in, marketing_consent_at)').eq('id', s.account_id).maybeSingle()
   if (!acct?.client) throw signedOut
   return acct
 }
@@ -512,6 +569,7 @@ function profileOf(acct) {
     lastName: i > 0 ? name.slice(i + 1) : '',
     phone: acct.client.phone ?? '',
     email: acct.email,
+    emailVerified: !!acct.email_verified_at,
     preferredTechIds: acct.client.preferred_tech_ids ?? [],
     marketingOptIn: !!acct.client.marketing_opt_in,
     marketingConsentAt: acct.client.marketing_consent_at ?? null,
@@ -923,7 +981,12 @@ const actions = {
       throw new Error(`account insert: ${error.message}`)
     }
     if (body.marketingOptIn === true) await setMarketing(admin, appt.client_id, true, 'online')
-    return { ...(await startSession(admin, acct.id, body.remember !== false)), email }
+    // Nobody has checked this address yet: email a code (the page asks for it under My Appointments)
+    let verifyEmailSent = false
+    if (emailConfigured()) {
+      try { await sendAccountCode(admin, { accountId: acct.id, purpose: 'verify', email }); verifyEmailSent = true } catch (err) { console.error('[account] verify code', err) }
+    }
+    return { ...(await startSession(admin, acct.id, body.remember !== false)), email, verifyEmailSent }
   },
 
   // ── Account invites (emailed to imported clients, migration 041) ──
@@ -1023,7 +1086,10 @@ const actions = {
       .filter(a => (a.items ?? []).length && Math.max(...a.items.map(it => Date.parse(it.end_at))) > now)
       .sort((a, b) => firstStartMs(a) - firstStartMs(b))
       .map(a => ({ token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs, settings.taxRate) }))
-    const history = check(slips, 'slips').map(s => ({
+    // With email set up, visit history waits until the client has proved the address is theirs
+    const emailEnabled = emailConfigured()
+    const historyLocked = emailEnabled && !acct.email_verified_at
+    const history = historyLocked ? [] : check(slips, 'slips').map(s => ({
       date: s.date,
       total: Number(s.total) || 0,
       services: [...(s.items ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
@@ -1031,7 +1097,7 @@ const actions = {
     }))
     const catalog = await loadCatalog(admin)
     return {
-      profile: profileOf(acct), upcoming, history, cutoffHours: settings.cutoffHours,
+      profile: profileOf(acct), upcoming, history, historyLocked, emailEnabled, cutoffHours: settings.cutoffHours,
       // Techs a client can pick as "preferred" (the ones bookable online)
       techs: catalog.techs.map(t => ({ id: t.id, name: t.name, color: techColor(t), photoUrl: techPhoto(t) })),
     }
@@ -1084,6 +1150,119 @@ const actions = {
     if (error) throw new Error(`password update: ${error.message}`)
     await admin.from('client_sessions').delete().eq('account_id', acct.id).neq('token_hash', hashToken(body.session))
     return { ok: true }
+  },
+
+  // ── Email verification (self-made accounts), email change, forgotten password (migration 047) ──
+  async 'account-verify-send'(admin, body) {
+    const acct = await loadSession(admin, body.session)
+    if (acct.email_verified_at) return { ok: true, alreadyVerified: true }
+    if (!emailConfigured()) throw new PublicError(503, 'This salon cannot send emails yet. Please call the salon.')
+    const key = `verify-send:${acct.id}`
+    if (await overLimit(admin, key, EMAIL_SEND_LIMIT)) throw new PublicError(429, 'Too many codes requested. Please try again in an hour.')
+    await recordHit(admin, key)
+    await sendAccountCode(admin, { accountId: acct.id, purpose: 'verify', email: acct.email })
+    return { ok: true }
+  },
+
+  async 'account-verify'(admin, body) {
+    const acct = await loadSession(admin, body.session)
+    if (acct.email_verified_at) return { profile: profileOf(acct) }
+    const row = await consumeCode(admin, acct.id, 'verify', body.code)
+    if (row.email !== acct.email) throw new PublicError(400, 'That code was for a different email. Please ask for a new one.', 'CODE_EXPIRED')
+    const { error } = await admin.from('client_accounts').update({ email_verified_at: new Date().toISOString() }).eq('id', acct.id)
+    if (error) throw new Error(`verify: ${error.message}`)
+    return { profile: profileOf(await loadSession(admin, body.session)) }
+  },
+
+  /** Step 1 of changing the login email: password + new address, a code goes to the NEW address. */
+  async 'account-email-change'(admin, body) {
+    const acct = await loadSession(admin, body.session)
+    if (!emailConfigured()) throw new PublicError(503, 'This salon cannot send emails yet. Please call the salon.')
+    const pwKey = `password:${acct.id}`
+    if (await overLimit(admin, pwKey, LOGIN_LIMIT)) throw new PublicError(429, 'Too many attempts. Please wait 15 minutes.')
+    const { data: row } = await admin.from('client_accounts').select('password_hash').eq('id', acct.id).single()
+    if (!(await verifyPassword(String(body.password ?? ''), row?.password_hash))) {
+      await recordHit(admin, pwKey)
+      throw new PublicError(400, 'Your password is not right.')
+    }
+    const email = normEmail(body.newEmail)
+    if (!EMAIL_RE.test(email)) throw new PublicError(400, 'Please enter a valid email address.')
+    if (email === acct.email) throw new PublicError(400, 'That is already your email address.')
+    const { data: taken } = await admin.from('client_accounts').select('id').eq('email', email).maybeSingle()
+    if (taken) throw new PublicError(400, 'That email address cannot be used. Please try another.')
+    const key = `email-change:${acct.id}`
+    if (await overLimit(admin, key, EMAIL_SEND_LIMIT)) throw new PublicError(429, 'Too many codes requested. Please try again in an hour.')
+    await recordHit(admin, key)
+    await sendAccountCode(admin, { accountId: acct.id, purpose: 'change', email })
+    return { ok: true, email }
+  },
+
+  /** Step 2: the code from the new inbox. Swaps the login email AND the client's email on file. */
+  async 'account-email-confirm'(admin, body) {
+    const acct = await loadSession(admin, body.session)
+    const row = await consumeCode(admin, acct.id, 'change', body.code)
+    const { error } = await admin.from('client_accounts')
+      .update({ email: row.email, email_verified_at: new Date().toISOString() }).eq('id', acct.id)
+    if (error) {
+      if (error.code === '23505') throw new PublicError(409, 'That email address cannot be used. Please try another.')
+      throw new Error(`email change: ${error.message}`)
+    }
+    // Consent was given for the old address, so it is switched off (CASL)
+    await admin.from('clients').update({ email: row.email, marketing_opt_in: false }).eq('id', acct.client.id)
+    return { profile: profileOf(await loadSession(admin, body.session)) }
+  },
+
+  /** "Forgot password": emails a one-hour link to the account's own address. Always answers the same. */
+  async 'account-forgot'(admin, body, req) {
+    const email = normEmail(body.email)
+    if (!EMAIL_RE.test(email)) throw new PublicError(400, 'Please enter your email address.')
+    if (!emailConfigured()) return { ok: true, emailed: false }
+    const ipKey = `forgot:${clientIp(req)}`
+    const emailKey = `forgot-email:${email}`
+    if (await overLimit(admin, ipKey, FORGOT_IP_LIMIT) || await overLimit(admin, emailKey, FORGOT_EMAIL_LIMIT)) {
+      throw new PublicError(429, 'Too many requests. Please try again in an hour, or call the salon.')
+    }
+    await Promise.all([recordHit(admin, ipKey), recordHit(admin, emailKey)])
+    const { data: acct } = await admin.from('client_accounts').select('id, email').eq('email', email).maybeSingle()
+    const base = siteBaseUrl(req)
+    if (acct && base) {
+      const settings = await loadSettings(admin)
+      const token = await issueEmailToken(admin, { accountId: acct.id, purpose: 'reset', email: acct.email })
+      await sendClientEmail({ to: acct.email, salonName: settings.salonName,
+        ...resetEmail({ salonName: settings.salonName, url: `${base}/book/reset?t=${token}` }) })
+    }
+    return { ok: true, emailed: true }
+  },
+
+  async 'account-reset-info'(admin, body) {
+    const settings = await loadSettings(admin)
+    const base = { salonName: settings.salonName, brand: publicBrand(settings.brand), tracking: { gtmId: settings.gtmId, currency: settings.currency } }
+    if (body.token === 'test') return { ...base, test: true }
+    const row = await loadResetRow(admin, body.token)
+    return { ...base, valid: !!row, email: row?.account?.email ?? '' }
+  },
+
+  async 'account-reset'(admin, body, req) {
+    const ipKey = `reset:${clientIp(req)}`
+    if (await overLimit(admin, ipKey, ACCOUNT_LIMIT)) throw new PublicError(429, 'Too many attempts. Please try again later.')
+    await recordHit(admin, ipKey)
+    const row = await loadResetRow(admin, body.token)
+    if (!row) throw new PublicError(410, 'This link has expired or was already used. Please ask for a new one.', 'EXPIRED')
+    const password = String(body.password ?? '')
+    if (password.length < PASSWORD_MIN) throw new PublicError(400, `Please use at least ${PASSWORD_MIN} characters.`)
+    if (password.length > 200) throw new PublicError(400, 'That password is too long.')
+    const weak = weakPasswordReason(password, { email: row.account.email, name: row.account.client?.name })
+    if (weak) throw new PublicError(400, weak)
+    const { data: claimed } = await admin.from('client_email_tokens').update({ used_at: new Date().toISOString() })
+      .eq('id', row.id).is('used_at', null).select('id')
+    if (!claimed?.length) throw new PublicError(410, 'This link has expired or was already used. Please ask for a new one.', 'EXPIRED')
+    // Opening a link sent to the account's address also proves the address is theirs
+    const patch = { password_hash: await hashPassword(password) }
+    if (!row.account.email_verified_at) patch.email_verified_at = new Date().toISOString()
+    const { error } = await admin.from('client_accounts').update(patch).eq('id', row.account_id)
+    if (error) throw new Error(`reset: ${error.message}`)
+    await admin.from('client_sessions').delete().eq('account_id', row.account_id)
+    return startSession(admin, row.account_id, body.remember !== false)
   },
 
   async 'request-change'(admin, body, req) {
