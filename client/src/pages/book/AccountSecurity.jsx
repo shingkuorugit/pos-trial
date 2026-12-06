@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Loader2, MailCheck, Mail, Check } from 'lucide-react'
+import { Loader2, MailCheck, Mail, Check, LogOut, Download, Trash2 } from 'lucide-react'
 import { bookingApi, getSession, saveContact } from './bookingApi.js'
 import { PasswordInput } from './AccountForms.jsx'
 
@@ -121,6 +121,55 @@ export function ChangeEmail({ onChanged }) {
       {step === 'done' && (
         <p className="text-sm text-green-700 flex items-center gap-1"><Check size={14} /> Email changed. Use it to log in from now on. Offers and news are switched off until you tick them again.</p>
       )}
+    </div>
+  )
+}
+
+/** Sign out everywhere, download my data, delete my online login. */
+export function AccountPrivacy({ data, onSignedOut }) {
+  const [step, setStep] = useState('closed') // closed | delete
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function signOutAll() {
+    setBusy(true); setError('')
+    try { await bookingApi('account-signout-all', { session: getSession() }); onSignedOut() } catch (err) { setError(err.message); setBusy(false) }
+  }
+  async function del(e) {
+    e.preventDefault(); setBusy(true); setError('')
+    try { await bookingApi('account-delete', { session: getSession(), password }); onSignedOut() } catch (err) { setError(err.message); setBusy(false) }
+  }
+  function download() {
+    const out = { exportedAt: new Date().toISOString(), profile: data.profile, upcomingAppointments: data.upcoming, visitHistory: data.historyLocked ? 'Verify your email to include it.' : data.history }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }))
+    const a = document.createElement('a'); a.href = url; a.download = 'my-salon-data.json'; a.click(); URL.revokeObjectURL(url)
+  }
+
+  return (
+    <div className="p-4 flex flex-col gap-3">
+      <button type="button" onClick={signOutAll} disabled={busy} className="font-medium text-gray-900 flex items-center gap-1.5 hover:text-pink-700 text-left disabled:opacity-60">
+        <LogOut size={16} className="text-pink-600" /> Sign out of all devices
+      </button>
+      <button type="button" onClick={download} className="font-medium text-gray-900 flex items-center gap-1.5 hover:text-pink-700 text-left">
+        <Download size={16} className="text-pink-600" /> Download my data
+      </button>
+      {step === 'closed' ? (
+        <button type="button" onClick={() => setStep('delete')} className="font-medium text-red-700 flex items-center gap-1.5 hover:underline text-left">
+          <Trash2 size={16} /> Delete my online account
+        </button>
+      ) : (
+        <form onSubmit={del} className="flex flex-col gap-2.5 bg-red-50 rounded-xl p-3">
+          <p className="text-sm text-red-800">This deletes your login. Your appointments and visits stay with the salon. You can create a new account after a future booking.</p>
+          <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" placeholder="Your password" />
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => { setStep('closed'); setPassword(''); setError('') }} className="flex-1 bg-white border border-gray-300 rounded-xl py-2.5 text-sm font-medium text-gray-700">Keep</button>
+            <button type="submit" disabled={busy} className="flex-1 bg-red-600 text-white rounded-xl py-2.5 text-sm font-semibold hover:bg-red-700 disabled:opacity-60">{busy ? 'Deleting…' : 'Delete account'}</button>
+          </div>
+        </form>
+      )}
+      {step === 'closed' && error && <p className="text-sm text-red-600">{error}</p>}
     </div>
   )
 }

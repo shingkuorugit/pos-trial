@@ -6,6 +6,8 @@ import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { addDays, salonToUtc, utcToSalon, formatMinutes, formatDateLabel } from '../utils/schedule.mjs'
 import { ROLES } from '../utils/roles.js'
+import StaffMoneyReview from '../components/StaffMoneyReview.jsx'
+import { useSecuritySettings } from '../hooks/useSecurity.js'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const money = v => (v == null || v === '' ? '—' : Number(v) > 0 ? fmt(Number(v)) : 'TBD')
@@ -21,6 +23,8 @@ export default function Activity() {
   const [staff, setStaff] = useState('')
   const [data, setData] = useState(null) // { rows, missing, key }
   const [error, setError] = useState('')
+  const secSettings = useSecuritySettings()
+  const reviewOn = String(secSettings?.staff_review_enabled ?? '').toLowerCase() === 'true'
 
   const key = `${from}|${to}`
   useEffect(() => {
@@ -81,6 +85,8 @@ export default function Activity() {
       case 'tech_link': return { what: t.act_techLink }
       case 'login_created': return { what: t.act_loginCreated, change: roleName(r.to_value), note: r.detail }
       case 'login_removed': return { what: t.act_loginRemoved }
+      case 'exported': return { what: t.act_exported, note: r.detail }
+      case 'login': return { what: t.act_login, note: r.detail }
       case 'shift_changed': return { what: t.act_shift, change: `${r.detail}: ${r.from_value} → ${r.to_value}` }
       case 'shift_reset': return { what: t.act_shiftReset, change: `${r.detail}: ${r.from_value} → ${r.to_value}` }
       default: return { what: r.action }
@@ -88,7 +94,7 @@ export default function Activity() {
   }
 
   function refLabel(r) {
-    if (!r.ref_time || r.entity === 'shift' || r.entity === 'user') return null
+    if (!r.ref_time || r.entity === 'shift' || r.entity === 'user' || r.entity === 'export' || r.entity === 'login') return null
     const s = utcToSalon(r.ref_time)
     return r.entity === 'slip'
       ? t.act_slipOf.replace('{d}', formatDateLabel(s.date, { month: 'short', day: 'numeric' }))
@@ -98,6 +104,7 @@ export default function Activity() {
   function openLink(r) {
     if (r.entity === 'shift') return '/staff-hours'
     if (r.entity === 'user') return '/admin/logins'
+    if (r.entity === 'export' || r.entity === 'login') return null
     if (r.entity === 'slip') return r.action === 'deleted' ? null : `/slips/${r.entity_id}`
     if (r.action === 'deleted') return null
     const d = r.ref_time ? utcToSalon(r.ref_time).date : utcToSalon(r.at).date
@@ -109,7 +116,10 @@ export default function Activity() {
 
   return (
     <div className="max-w-4xl mx-auto">
-      <h1 className="text-2xl font-bold text-gray-900">{t.act_title}</h1>
+      <div className="flex items-start justify-between gap-3">
+        <h1 className="text-2xl font-bold text-gray-900">{t.act_title}</h1>
+        <Link to="/admin/security" className="text-sm font-semibold text-pink-600 hover:underline shrink-0 mt-1">{t.act_options}</Link>
+      </div>
       <p className="text-sm text-gray-500 mt-1 mb-5">{t.act_sub}</p>
 
       {/* Filters */}
@@ -150,6 +160,8 @@ export default function Activity() {
             <Tile label={t.act_colCancels} value={byStaff.reduce((s, x) => s + x.cancels, 0)} />
             <Tile label={`${t.act_colDeleted} / ${t.act_colVoids}`} value={byStaff.reduce((s, x) => s + x.deleted + x.voids, 0)} />
           </div>
+
+          {reviewOn && <StaffMoneyReview from={from} to={to} />}
 
           {byStaff.length > 0 && (
             <div className="bg-white rounded-xl border border-gray-200 mb-5 overflow-x-auto">

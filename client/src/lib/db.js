@@ -261,6 +261,12 @@ export const db = {
   },
 
   // ── Services ───────────────────────────────────────────────────────────────
+  /** { [userId]: name } for every staff login (names are readable by all staff). */
+  async getUserNames() {
+    const { data } = await supabase.from('user_profiles').select('id, name')
+    return Object.fromEntries((data ?? []).map(u => [u.id, u.name || '']))
+  },
+
   async getServices() {
     const { data } = await supabase.from('service_catalog').select('*').order('category').order('name')
     return data ?? []
@@ -557,6 +563,11 @@ export const db = {
     const { data, error } = await supabase.rpc('client_verified_ids')
     if (error) return []
     return (data ?? []).map(r => (typeof r === 'string' ? r : Object.values(r)[0]))
+  },
+
+  /** Writes "exported <what>" to the owner's activity log (migration 048). Never blocks the export. */
+  async logExport(what) {
+    try { await supabase.rpc('log_export', { p_what: what }) } catch { /* older database: no log */ }
   },
 
   async resetClientAccount(clientId) {

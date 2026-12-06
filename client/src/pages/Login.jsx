@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { supabase } from '../lib/supabase.js'
+import { reportLogin } from '../lib/loginEvent.js'
 
 export default function Login() {
   const { user, loading } = useAuth()
@@ -13,6 +14,8 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [error,    setError]    = useState('')
   const [busy,     setBusy]     = useState(false)
+  // Shown once after the owner's inactivity sign-out (Admin → Security)
+  const [idleNote] = useState(() => { try { const v = localStorage.getItem('idle_signed_out'); if (v) localStorage.removeItem('idle_signed_out'); return !!v } catch { return false } })
 
   useEffect(() => {
     if (!loading && user) navigate('/slips', { replace: true })
@@ -33,6 +36,7 @@ export default function Login() {
       return
     }
 
+    reportLogin() // optional sign-in history (Admin → Security); never blocks the login
     navigate('/slips', { replace: true })
   }
 
@@ -67,6 +71,7 @@ export default function Login() {
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </div>
+            {idleNote && !error && <p className="text-sm text-amber-700">{t.login_idleOut}</p>}
             {error && <p className="text-sm text-red-600">{error}</p>}
             <button
               type="submit"

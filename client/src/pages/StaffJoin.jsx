@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { reportLogin } from '../lib/loginEvent.js'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import { supabase } from '../lib/supabase.js'
@@ -38,6 +39,7 @@ export default function StaffJoin({ reset = false }) {
     try {
       const res = await staffInviteApi(reset ? 'reset-accept' : 'accept', { token, password })
       const { error: signInErr } = await supabase.auth.signInWithPassword({ email: res.email, password })
+      if (!signInErr) reportLogin()
       navigate(signInErr ? '/login' : '/slips', { replace: true })
     } catch (err) {
       setError(err.message); setBusy(false)

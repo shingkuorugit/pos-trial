@@ -71,6 +71,27 @@ export function weakPasswordReason(password, { email = '', name = '' } = {}) {
   return null
 }
 
+/**
+ * True when the password appears in a public breach list (Have I Been Pwned "range" API).
+ * Only the first 5 characters of the password's SHA-1 are sent, never the password. If the
+ * service is slow or down this says false, so it can never block someone from signing up.
+ */
+export async function isBreachedPassword(password, fetchFn = fetch) {
+  try {
+    const sha = createHash('sha1').update(String(password)).digest('hex').toUpperCase()
+    const res = await fetchFn(`https://api.pwnedpasswords.com/range/${sha.slice(0, 5)}`, {
+      headers: { 'Add-Padding': 'true' }, signal: AbortSignal.timeout(2500),
+    })
+    if (!res.ok) return false
+    const suffix = sha.slice(5)
+    for (const line of (await res.text()).split(/\r?\n/)) {
+      const [h, n] = line.trim().split(':')
+      if (h === suffix && Number(n) > 0) return true
+    }
+    return false
+  } catch { return false }
+}
+
 export function newSessionToken() {
   return randomBytes(32).toString('hex')
 }

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, AlertTriangle, MessageSquare, UserRound } from 'lucide-react'
 import ClientProfile from '../ClientProfile.jsx'
+import { useContactHidden } from '../../hooks/useSecurity.js'
+import { maskPhone, maskEmailAddress } from '../../utils/security.mjs'
 import { hasOpenChangeRequest } from '../../lib/db.js'
 import { fmt } from '../../utils/calculations.js'
 import { formatMinutes, formatDateLabel, formatDuration, utcToSalon, techColor } from '../../utils/schedule.mjs'
@@ -18,6 +20,7 @@ export default function AppointmentDetails({
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const hide = useContactHidden()
 
   const style = STATUS_STYLE[appt.status] ?? STATUS_STYLE.booked
   const first = appt.items[0]
@@ -50,8 +53,8 @@ export default function AppointmentDetails({
             </p>
             <h2 className="text-xl font-bold text-gray-900 truncate mt-0.5">{appt.customer_name}</h2>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-sm text-gray-700">
-              {appt.customer_phone && <a href={`tel:${appt.customer_phone.replace(/[^\d+]/g, '')}`} className="flex items-center gap-1 hover:underline"><Phone size={13} /> {appt.customer_phone}</a>}
-              {appt.customer_email && <a href={`mailto:${appt.customer_email}`} className="flex items-center gap-1 hover:underline truncate"><Mail size={13} /> {appt.customer_email}</a>}
+              {appt.customer_phone && (hide ? <span className="flex items-center gap-1"><Phone size={13} /> {maskPhone(appt.customer_phone)}</span> : <a href={`tel:${appt.customer_phone.replace(/[^\d+]/g, '')}`} className="flex items-center gap-1 hover:underline"><Phone size={13} /> {appt.customer_phone}</a>)}
+              {appt.customer_email && (hide ? <span className="flex items-center gap-1 truncate"><Mail size={13} /> {maskEmailAddress(appt.customer_email)}</span> : <a href={`mailto:${appt.customer_email}`} className="flex items-center gap-1 hover:underline truncate"><Mail size={13} /> {appt.customer_email}</a>)}
             </div>
             {appt.client_id && (
               <button type="button" onClick={() => setProfileOpen(true)}
@@ -105,7 +108,7 @@ export default function AppointmentDetails({
             )}
             <p className="text-xs text-amber-800 mt-2">{t.cal_changeRequestHelp}</p>
             <div className="flex flex-wrap gap-2 mt-2">
-              {appt.customer_phone && (
+              {appt.customer_phone && !hide && (
                 <a href={`tel:${appt.customer_phone.replace(/[^\d+]/g, '')}`}
                   className="flex items-center gap-1 bg-white border border-amber-300 rounded-lg px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-100">
                   <Phone size={14} /> {appt.customer_phone}

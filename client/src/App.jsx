@@ -34,6 +34,7 @@ import MyAppointments from './pages/book/MyAppointments'
 import LegalPage from './pages/book/LegalPage'
 import Unsubscribe from './pages/book/Unsubscribe'
 import JoinAccount from './pages/book/JoinAccount'
+import SecuritySettings from './pages/admin/SecuritySettings'
 import { ForgotPassword, ResetPassword } from './pages/book/PasswordReset'
 import Today from './pages/Today.jsx'
 import Branding from './pages/admin/Branding.jsx'
@@ -152,6 +153,10 @@ function AppRoutes() {
                 <Route
                   path="/admin/checkout"
                   element={<ProtectedRoute requiredRole="owner"><AdminGuard><WalkinGate><CheckoutSettings /></WalkinGate></AdminGuard></ProtectedRoute>}
+                />
+                <Route
+                  path="/admin/security"
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><SecuritySettings /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/legal"

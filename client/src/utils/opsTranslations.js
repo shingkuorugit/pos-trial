@@ -80,6 +80,13 @@ export const opsEn = {
   act_techLink:   'changed the linked tech profile of',
   act_loginCreated: 'created a login for',
   act_loginRemoved: 'removed the login of',
+  act_exported: 'exported data:',
+  act_login: 'signed in:',
+  act_options: 'Activity log options',
+  sr_title: 'Staff money review',
+  sr_hint: 'Per login, for the dates above. Discounts and prices are not wrong by themselves — look for a login that stands out. On a shared front-desk login this shows the front desk, not a person.',
+  sr_staff: 'Staff', sr_slips: 'Slips', sr_sales: 'Sales (before tax)', sr_discounts: 'Discounts',
+  sr_biggest: 'Biggest discount', sr_belowMenu: 'Below menu price', sr_closes: 'Daily closes', sr_balanced: 'balanced',
 
   // My schedule (techs) + day editor
   ms_nav:         'My schedule',
@@ -187,6 +194,13 @@ export const opsVi = {
   act_techLink:   'đổi hồ sơ thợ gắn với',
   act_loginCreated: 'tạo tài khoản cho',
   act_loginRemoved: 'xóa tài khoản của',
+  act_exported: 'xuất dữ liệu:',
+  act_login: 'đăng nhập:',
+  act_options: 'Tùy chọn nhật ký',
+  sr_title: 'Tổng hợp tiền theo nhân viên',
+  sr_hint: 'Theo từng tài khoản, trong khoảng ngày ở trên. Giảm giá và giá thấp hơn chưa chắc là sai — hãy tìm tài khoản nổi bật. Với tài khoản chung ở quầy, đây là cả quầy chứ không phải một người.',
+  sr_staff: 'Nhân viên', sr_slips: 'Phiếu', sr_sales: 'Doanh thu (chưa thuế)', sr_discounts: 'Giảm giá',
+  sr_biggest: 'Giảm lớn nhất', sr_belowMenu: 'Dưới giá menu', sr_closes: 'Chốt ngày', sr_balanced: 'khớp',
 
   ms_nav:         'Lịch làm của tôi',
   nav_staffHours: 'Giờ làm nhân viên',

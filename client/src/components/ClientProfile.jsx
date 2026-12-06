@@ -8,6 +8,8 @@ import { formatMinutes, utcToSalon } from '../utils/schedule.mjs'
 import { formatDate, formatClientId } from '../utils/clientFormat.js'
 import { useLoyaltyOn } from '../hooks/useLoyalty.js'
 import { useAuth } from '../context/AuthContext'
+import { useContactHidden } from '../hooks/useSecurity.js'
+import { maskPhone, maskEmailAddress } from '../utils/security.mjs'
 
 // The client profile window: contact + notes (editable), appointments, favourite techs, marketing
 // consent, online account and past visits. Used by Clients (click a client) and, through
@@ -228,6 +230,7 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
   const { t } = useLanguage()
   const { role } = useAuth()
   const isOwner = role === 'owner'
+  const hide = useContactHidden() // owner switch: front desk and techs see masked phone / email
   // Phone / email already on file are locked (migration 045): blank = anyone may add; filled = owner
   // only, behind "Change"; an email with an online account = nobody (Reset login first).
   const [hasAccount, setHasAccount] = useState(false)
@@ -304,6 +307,7 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
         <div className="overflow-y-auto px-6 pb-6 flex flex-col gap-5">
           {editing ? (
             <form onSubmit={saveInfo} className="flex flex-col gap-3 text-sm bg-gray-50 border border-gray-200 rounded-xl p-3">
+              {!hide && <>
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_phone}</label>
                 <input type="tel" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
@@ -332,6 +336,7 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
                   </p>
                 )}
               </div>
+              </>}
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_notes}</label>
                 <textarea rows={2} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
@@ -356,14 +361,14 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
               {client.phone && (
                 <div className="flex gap-3">
                   <span className="text-gray-400 w-14 shrink-0">{t.clients_phone}</span>
-                  <span className="text-gray-800">{formatPhone(client.phone)}</span>
+                  <span className="text-gray-800">{hide ? maskPhone(client.phone) : formatPhone(client.phone)}</span>
                 </div>
               )}
               {client.email && (
                 <div className="flex gap-3">
                   <span className="text-gray-400 w-14 shrink-0">{t.clients_email}</span>
                   <span className="text-gray-800 min-w-0">
-                    <span className="break-all">{client.email}</span>
+                    <span className="break-all">{hide ? maskEmailAddress(client.email) : client.email}</span>
                     {verified && <span className="block"><VerifiedEmail /></span>}
                   </span>
                 </div>

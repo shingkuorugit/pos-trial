@@ -1,4 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
+import { useContactHidden } from '../hooks/useSecurity.js'
+import { maskPhone } from '../utils/security.mjs'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
@@ -37,6 +39,7 @@ export default function SlipForm() {
   const appointmentId = isEdit ? null : searchParams.get('appointment')
   const { user, role, techId: userTechId } = useAuth()
   const { t, svcName } = useLanguage()
+  const hideContact = useContactHidden()
   const navigate = useNavigate()
   const TODAY = torontoToday()
   const [rebook, setRebook] = useState(null) // "book next visit?" prompt after checkout
@@ -567,7 +570,7 @@ export default function SlipForm() {
                         onClick={() => { setSelectedClient({ id: c.id, name: c.name, credits: c.referral_credits || 0 }); setClientSearch('') }}
                       >
                         <span className="font-medium">{c.name}</span>
-                        {c.phone && <span className="text-gray-400">{formatPhone(c.phone)}</span>}
+                        {c.phone && <span className="text-gray-400">{hideContact ? maskPhone(c.phone) : formatPhone(c.phone)}</span>}
                       </button>
                     ))}
                   </div>

@@ -17,6 +17,7 @@ import { Toaster } from './Toast.jsx'
 import LanguageToggle from './LanguageToggle.jsx'
 import WalkinVersion from './WalkinVersion.jsx'
 import { useWalkinOn } from '../hooks/useWalkin.js'
+import { useIdleSignOut } from '../hooks/useIdleSignOut.js'
 import { brandFromSettings } from '../utils/branding.mjs'
 import { applyBranding, BRAND_EVENT } from '../utils/applyBranding.js'
 
@@ -31,6 +32,7 @@ export default function Layout({ children }) {
   const [menuOpen, setMenuOpen] = useState(false)
 
   const isOwner = role === 'owner'
+  useIdleSignOut()
   const isManager = role === 'manager' || isOwner
   const loyaltyOn = useLoyaltyOn()
   const setupReview = useSetupReview() // ⚠ after an appointment import (owner only)
@@ -166,7 +168,7 @@ export default function Layout({ children }) {
     { key: 'daily', title: t.nav_secDaily, items: [
       ...(isFrontDesk(role) ? [{ to: '/today', label: t.nav_today, icon: Home }] : []),
       ...(walkinOn ? [
-        { to: '/checkout', label: t.wk_checkout, icon: ShoppingBag },
+        { to: '/checkout', label: t.wk_checkout, icon: ShoppingBag, fresh: true },   // every click starts a clear booking
         { to: '/checkout?inprogress=1', label: t.wk_inProgress, icon: Users, sub: true },   // straight to the In progress screen
       ] : []),
       { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: isFrontDesk(role) ? bookingAlerts : 0 },
@@ -195,6 +197,7 @@ export default function Layout({ children }) {
       { to: '/admin/loyalty', label: t.nav_setLoyalty, icon: Gift },
       { to: '/admin/legal', label: t.nav_setLegal, icon: Scale },
       { to: '/admin/logins', label: t.nav_setLogins, icon: ShieldCheck },
+      { to: '/admin/security', label: t.nav_setSecurity, icon: Lock },
       { to: '/activity', label: t.nav_setActivity, icon: History },
     ] : [] },
   ].filter(sec => sec.items.length)
@@ -387,11 +390,13 @@ export default function Layout({ children }) {
 
 /** One menu entry; compact = icon only (collapsed sidebar), with the name as a tooltip. */
 function NavLink({ item, active, compact, onClick }) {
-  const { to, label, icon: Icon, badge, warn, sub } = item
+  const { to, label, icon: Icon, badge, warn, sub, fresh } = item
+  const navigate = useNavigate()
   return (
     <Link
       to={to}
-      onClick={onClick}
+      // "fresh" items (New booking) always arrive with a new timestamp, so even a click while already on the page resets it
+      onClick={fresh ? e => { e.preventDefault(); onClick?.(e); navigate(to, { state: { fresh: Date.now() } }) } : onClick}
       title={compact ? label : undefined}
       aria-current={active ? 'page' : undefined}
       className={`relative flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors ${

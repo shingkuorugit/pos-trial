@@ -9,6 +9,8 @@ import { useLoyaltyOn } from '../hooks/useLoyalty.js'
 import * as XLSX from 'xlsx'
 import { formatDate, formatClientId } from '../utils/clientFormat.js'
 import { ClientDetail, VerifiedEmail } from '../components/ClientProfile.jsx'
+import { useContactHidden } from '../hooks/useSecurity.js'
+import { maskPhone, maskEmailAddress } from '../utils/security.mjs'
 
 function parseClientId(str) {
   const n = parseInt(String(str ?? '').replace(/[,\s]/g, ''), 10)
@@ -200,6 +202,7 @@ export default function Clients() {
   const loyaltyOn = useLoyaltyOn()
   const [clients,       setClients]       = useState([])
   const [verifiedIds,   setVerifiedIds]   = useState(() => new Set())
+  const hideContact = useContactHidden()
   const [loading,       setLoading]       = useState(true)
   const [search,        setSearch]        = useState('')
   const [showAdd,       setShowAdd]       = useState(false)
@@ -560,7 +563,7 @@ export default function Clients() {
               </>
             )}
           </div>
-          <ExportButton onExport={handleExport} label={t.export} disabled={clients.length === 0} />
+          <ExportButton onExport={handleExport} label={t.export} logAs="Client list (names, phones, emails)" disabled={clients.length === 0} />
           <button
             onClick={() => setShowAdd(o => !o)}
             className="flex items-center gap-2 bg-pink-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-pink-700"
@@ -723,7 +726,7 @@ export default function Clients() {
                       {(() => {
                         const p = phoneDigits(group[0].phone)
                         const sharedPhone = p && group.every(c => phoneDigits(c.phone) === p)
-                        return sharedPhone ? formatPhone(group[0].phone) : (group.find(c => c.email)?.email ?? formatPhone(group[0].phone))
+                        return hideContact ? maskPhone(group[0].phone) : sharedPhone ? formatPhone(group[0].phone) : (group.find(c => c.email)?.email ?? formatPhone(group[0].phone))
                       })()} — {group.length} {t.clients_recordsSuffix}
                     </span>
                   </div>
@@ -740,7 +743,7 @@ export default function Clients() {
                       <div className="min-w-0">
                         <p className="font-medium text-gray-900">{client.name}</p>
                         <p className="text-xs text-gray-500 truncate">
-                          {[client.email].filter(Boolean).join('') || t.clients_noEmail}
+                          {(hideContact ? maskEmailAddress(client.email) : client.email) || t.clients_noEmail}
                         </p>
                         {client.email && verifiedIds.has(client.id) && <VerifiedEmail />}
                         {client.client_id_number && (
@@ -796,7 +799,7 @@ export default function Clients() {
                   <div className="min-w-0">
                     <p className="font-medium text-gray-900">{client.name}</p>
                     <p className="text-xs text-gray-500 truncate">
-                      {[client.phone ? formatPhone(client.phone) : null, client.email].filter(Boolean).join(' · ') || t.clients_noContact}
+                      {(hideContact ? [maskPhone(client.phone), maskEmailAddress(client.email)] : [client.phone ? formatPhone(client.phone) : null, client.email]).filter(Boolean).join(' · ') || t.clients_noContact}
                     </p>
                     {client.email && verifiedIds.has(client.id) && <VerifiedEmail />}
                     {client.client_id_number && (

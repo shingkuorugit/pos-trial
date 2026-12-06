@@ -166,6 +166,18 @@ export default function AdminSettings({ section = 'salon' }) {
     }
   }
 
+  // Online-account security emails (verify email, change email, forgot password, alerts) — off by default.
+  const acctSecOn = settings?.account_email_security === 'true'
+  const [acctBusy, setAcctBusy] = useState(false)
+  const [acctError, setAcctError] = useState('')
+  async function toggleAcctSec(on) {
+    const next = on ? 'true' : 'false'
+    setAcctBusy(true); setAcctError('')
+    try { await db.updateSettings({ account_email_security: next }); commit('account_email_security', next) }
+    catch (err) { setAcctError(err.message || t.ad_switchFail) }
+    finally { setAcctBusy(false) }
+  }
+
   // Client email extras (address, map link, "More info") — saved right away
   // from their own panel, like the notification emails.
   const [emailSetupOpen, setEmailSetupOpen] = useState(false)
@@ -521,6 +533,16 @@ export default function AdminSettings({ section = 'salon' }) {
             <Plus size={14} /> {t.ad_notifyAdd}
           </button>
         </form>
+      </div>
+
+      {/* ── Online account security emails ── */}
+      <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <h2 className="font-semibold text-gray-800 flex items-center gap-2"><Mail size={16} /> {t.ad_acctSec}</h2>
+          <Switch on={acctSecOn} disabled={acctBusy} title={t.ad_acctSec} onChange={toggleAcctSec} />
+        </div>
+        <p className="text-xs text-gray-500">{acctSecOn ? t.ad_acctSecOnD : t.ad_acctSecOffD}</p>
+        {acctError && <p className="text-xs text-red-600 mt-2">{acctError}</p>}
       </div>
 
       {/* ── Client Confirmation Emails ── */}

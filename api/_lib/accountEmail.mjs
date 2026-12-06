@@ -80,3 +80,29 @@ export function resetEmail({ salonName, url }) {
     }),
   }
 }
+
+/**
+ * Heads-up sent to the address that was (or still is) on the account after a sensitive change.
+ * kind: 'password_changed' | 'email_changed' | 'account_deleted'. `newEmail` is only for email_changed.
+ */
+export function alertEmail({ salonName, kind, newEmail }) {
+  const salon = salonName || 'the salon'
+  const what = {
+    password_changed: ['Your password was changed', `The password for your ${salon} online account was just changed.`],
+    email_changed: ['Your email was changed', `The login email for your ${salon} online account was just changed${newEmail ? ` to ${maskEmail(newEmail)}` : ''}. This address no longer logs in.`],
+    account_deleted: ['Your online account was deleted', `Your ${salon} online account was just deleted. Your appointments stay with the salon.`],
+  }[kind]
+  return {
+    subject: what[0],
+    ...layout({
+      salonName, heading: what[0], intro: what[1],
+      note: 'If this was you, you do not need to do anything. If it was not, please call the salon right away so they can secure your account.',
+    }),
+  }
+}
+
+/** j***@gmail.com — enough to recognise, not enough to share. */
+export function maskEmail(e) {
+  const [u = '', d = ''] = String(e).split('@')
+  return `${u.slice(0, 1)}***@${d}`
+}

@@ -7,7 +7,7 @@
 //   1.5.0 → 1.6.0  new feature        1.5.0 → 1.5.1  fix / small tweak
 // (Salon repos never edit this file — their own changes are listed in CUSTOM.md.)
 // ─────────────────────────────────────────────────────────────────────────────
-export const CORE_VERSION = '1.17.0'
+export const CORE_VERSION = '1.19.1'
 
 // Filled in at build time by vite.config.js (Vercel's commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''

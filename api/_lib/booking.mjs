@@ -26,10 +26,10 @@ import { normalizeGtmId } from '../../client/src/utils/tracking.mjs'
 import { legalInfoFromSettings, legalDocument } from '../../client/src/utils/legal.mjs'
 import { sendStaffNotification, sendClientEmail, emailConfigured } from './email.mjs'
 import { randomUUID } from 'node:crypto'
-import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
+import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, alertEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
 import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import {
-  hashPassword, verifyPassword, burnPasswordCheck, newSessionToken, hashToken, validSessionToken, normEmail, weakPasswordReason,
+  hashPassword, verifyPassword, burnPasswordCheck, newSessionToken, hashToken, validSessionToken, normEmail, weakPasswordReason, isBreachedPassword,
   PASSWORD_MIN, SESSION_DAYS_REMEMBER, SESSION_HOURS_SHORT,
 } from './clientAuth.mjs'
 
@@ -143,6 +143,8 @@ async function loadSettings(admin) {
     // Safe-by-default: anything other than the literal string 'false' (including
     // the key not existing yet on an older DB) means client emails stay blocked.
     clientEmailsBlocked: s.client_emails_disabled !== 'false',
+    // Online-account security emails (verify, change email, forgot password, alerts): OFF unless the owner ticks it
+    accountEmails: s.account_email_security === 'true',
     // Per-email switches (default all OFF) — utils/emailPrefs.mjs
     emailPrefs: parseEmailPrefs(s.email_prefs),
     // Shown in client emails (Admin → Settings → Client Confirmation Emails → Set up)
@@ -492,6 +494,26 @@ async function hasAccount(admin, clientId) {
   if (!clientId) return false
   const { data } = await admin.from('client_accounts').select('id').eq('client_id', clientId).maybeSingle()
   return !!data
+}
+
+/** Online-account emails need BOTH the owner's switch (Settings → Emails) and a working Resend setup. */
+function accountEmailsOn(settings) {
+  return !!settings.accountEmails && emailConfigured()
+}
+
+/** Reason a new password is refused: too easy to guess, or found in a public breach list. */
+async function passwordProblem(password, ctx) {
+  return weakPasswordReason(password, ctx)
+    || ((await isBreachedPassword(password)) ? 'That password has appeared in a data breach, so it is not safe to use. Please choose another.' : null)
+}
+
+/** Heads-up email after a sensitive change. Awaited, never throws. */
+async function sendSecurityAlert(admin, { to, kind, newEmail }) {
+  try {
+    const settings = await loadSettings(admin)
+    if (!accountEmailsOn(settings)) return
+    await sendClientEmail({ to, salonName: settings.salonName, ...alertEmail({ salonName: settings.salonName, kind, newEmail }) })
+  } catch (err) { console.error('[account] security alert', err) }
 }
 
 // ── One-time codes / links for client accounts (migration 047) ──
@@ -966,7 +988,7 @@ const actions = {
     const { data: client } = await admin.from('clients').select('email').eq('id', appt.client_id).maybeSingle()
     const email = normEmail(appt.customer_email || client?.email)
     if (!EMAIL_RE.test(email)) throw new PublicError(400, 'This booking has no email address. Please call the salon.')
-    const weak = weakPasswordReason(password, { email, name: appt.customer_name })
+    const weak = await passwordProblem(password, { email, name: appt.customer_name })
     if (weak) throw new PublicError(400, weak)
 
     const { data: acct, error } = await admin.from('client_accounts')
@@ -983,7 +1005,7 @@ const actions = {
     if (body.marketingOptIn === true) await setMarketing(admin, appt.client_id, true, 'online')
     // Nobody has checked this address yet: email a code (the page asks for it under My Appointments)
     let verifyEmailSent = false
-    if (emailConfigured()) {
+    if (accountEmailsOn(await loadSettings(admin))) {
       try { await sendAccountCode(admin, { accountId: acct.id, purpose: 'verify', email }); verifyEmailSent = true } catch (err) { console.error('[account] verify code', err) }
     }
     return { ...(await startSession(admin, acct.id, body.remember !== false)), email, verifyEmailSent }
@@ -1011,7 +1033,7 @@ const actions = {
     if (password.length < PASSWORD_MIN) throw new PublicError(400, `Please use at least ${PASSWORD_MIN} characters.`)
     if (password.length > 200) throw new PublicError(400, 'That password is too long.')
     const email = normEmail(inv.email)
-    const weak = weakPasswordReason(password, { email, name: inv.client.name })
+    const weak = await passwordProblem(password, { email, name: inv.client.name })
     if (weak) throw new PublicError(400, weak)
     // The emailed link proves they own this inbox, so the account starts with a verified email (046)
     const hash = await hashPassword(password)
@@ -1087,7 +1109,7 @@ const actions = {
       .sort((a, b) => firstStartMs(a) - firstStartMs(b))
       .map(a => ({ token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs, settings.taxRate) }))
     // With email set up, visit history waits until the client has proved the address is theirs
-    const emailEnabled = emailConfigured()
+    const emailEnabled = accountEmailsOn(settings)
     const historyLocked = emailEnabled && !acct.email_verified_at
     const history = historyLocked ? [] : check(slips, 'slips').map(s => ({
       date: s.date,
@@ -1144,11 +1166,35 @@ const actions = {
     const next = String(body.newPassword ?? '')
     if (next.length < PASSWORD_MIN) throw new PublicError(400, `Please use at least ${PASSWORD_MIN} characters.`)
     if (next.length > 200) throw new PublicError(400, 'That password is too long.')
-    const weak = weakPasswordReason(next, { email: acct.email, name: acct.client.name })
+    const weak = await passwordProblem(next, { email: acct.email, name: acct.client.name })
     if (weak) throw new PublicError(400, weak)
     const { error } = await admin.from('client_accounts').update({ password_hash: await hashPassword(next) }).eq('id', acct.id)
     if (error) throw new Error(`password update: ${error.message}`)
     await admin.from('client_sessions').delete().eq('account_id', acct.id).neq('token_hash', hashToken(body.session))
+    await sendSecurityAlert(admin, { to: acct.email, kind: 'password_changed' })
+    return { ok: true }
+  },
+
+  /** "Sign out of all devices", this one included. */
+  async 'account-signout-all'(admin, body) {
+    const acct = await loadSession(admin, body.session)
+    await admin.from('client_sessions').delete().eq('account_id', acct.id)
+    return { ok: true }
+  },
+
+  /** Deletes the online login only (password, sessions, codes). The client's record and visits stay with the salon. */
+  async 'account-delete'(admin, body) {
+    const acct = await loadSession(admin, body.session)
+    const key = `password:${acct.id}`
+    if (await overLimit(admin, key, LOGIN_LIMIT)) throw new PublicError(429, 'Too many attempts. Please wait 15 minutes.')
+    const { data: row } = await admin.from('client_accounts').select('password_hash').eq('id', acct.id).single()
+    if (!(await verifyPassword(String(body.password ?? ''), row?.password_hash))) {
+      await recordHit(admin, key)
+      throw new PublicError(400, 'Your password is not right.')
+    }
+    const { error } = await admin.from('client_accounts').delete().eq('id', acct.id)
+    if (error) throw new Error(`account delete: ${error.message}`)
+    await sendSecurityAlert(admin, { to: acct.email, kind: 'account_deleted' })
     return { ok: true }
   },
 
@@ -1156,7 +1202,7 @@ const actions = {
   async 'account-verify-send'(admin, body) {
     const acct = await loadSession(admin, body.session)
     if (acct.email_verified_at) return { ok: true, alreadyVerified: true }
-    if (!emailConfigured()) throw new PublicError(503, 'This salon cannot send emails yet. Please call the salon.')
+    if (!accountEmailsOn(await loadSettings(admin))) throw new PublicError(503, 'This salon cannot send emails yet. Please call the salon.')
     const key = `verify-send:${acct.id}`
     if (await overLimit(admin, key, EMAIL_SEND_LIMIT)) throw new PublicError(429, 'Too many codes requested. Please try again in an hour.')
     await recordHit(admin, key)
@@ -1177,7 +1223,7 @@ const actions = {
   /** Step 1 of changing the login email: password + new address, a code goes to the NEW address. */
   async 'account-email-change'(admin, body) {
     const acct = await loadSession(admin, body.session)
-    if (!emailConfigured()) throw new PublicError(503, 'This salon cannot send emails yet. Please call the salon.')
+    if (!accountEmailsOn(await loadSettings(admin))) throw new PublicError(503, 'This salon cannot send emails yet. Please call the salon.')
     const pwKey = `password:${acct.id}`
     if (await overLimit(admin, pwKey, LOGIN_LIMIT)) throw new PublicError(429, 'Too many attempts. Please wait 15 minutes.')
     const { data: row } = await admin.from('client_accounts').select('password_hash').eq('id', acct.id).single()
@@ -1209,6 +1255,7 @@ const actions = {
     }
     // Consent was given for the old address, so it is switched off (CASL)
     await admin.from('clients').update({ email: row.email, marketing_opt_in: false }).eq('id', acct.client.id)
+    await sendSecurityAlert(admin, { to: acct.email, kind: 'email_changed', newEmail: row.email })
     return { profile: profileOf(await loadSession(admin, body.session)) }
   },
 
@@ -1216,7 +1263,7 @@ const actions = {
   async 'account-forgot'(admin, body, req) {
     const email = normEmail(body.email)
     if (!EMAIL_RE.test(email)) throw new PublicError(400, 'Please enter your email address.')
-    if (!emailConfigured()) return { ok: true, emailed: false }
+    if (!accountEmailsOn(await loadSettings(admin))) return { ok: true, emailed: false }
     const ipKey = `forgot:${clientIp(req)}`
     const emailKey = `forgot-email:${email}`
     if (await overLimit(admin, ipKey, FORGOT_IP_LIMIT) || await overLimit(admin, emailKey, FORGOT_EMAIL_LIMIT)) {
@@ -1251,7 +1298,7 @@ const actions = {
     const password = String(body.password ?? '')
     if (password.length < PASSWORD_MIN) throw new PublicError(400, `Please use at least ${PASSWORD_MIN} characters.`)
     if (password.length > 200) throw new PublicError(400, 'That password is too long.')
-    const weak = weakPasswordReason(password, { email: row.account.email, name: row.account.client?.name })
+    const weak = await passwordProblem(password, { email: row.account.email, name: row.account.client?.name })
     if (weak) throw new PublicError(400, weak)
     const { data: claimed } = await admin.from('client_email_tokens').update({ used_at: new Date().toISOString() })
       .eq('id', row.id).is('used_at', null).select('id')
@@ -1262,6 +1309,7 @@ const actions = {
     const { error } = await admin.from('client_accounts').update(patch).eq('id', row.account_id)
     if (error) throw new Error(`reset: ${error.message}`)
     await admin.from('client_sessions').delete().eq('account_id', row.account_id)
+    await sendSecurityAlert(admin, { to: row.account.email, kind: 'password_changed' })
     return startSession(admin, row.account_id, body.remember !== false)
   },
 

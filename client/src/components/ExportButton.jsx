@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase.js'
+import { db } from '../lib/db.js'
 import { Download, Lock, Eye, EyeOff } from 'lucide-react'
 
-export default function ExportButton({ onExport, label = 'Export to Excel', className = '', disabled = false, icon = null }) {
+export default function ExportButton({ onExport, label = 'Export to Excel', className = '', disabled = false, icon = null, logAs = '' }) {
   const { role, user } = useAuth()
   const [showModal, setShowModal] = useState(false)
   const [password,  setPassword]  = useState('')
@@ -32,6 +33,7 @@ export default function ExportButton({ onExport, label = 'Export to Excel', clas
     setLoading(false)
     if (authErr) { setError('Incorrect password'); return }
     setShowModal(false)
+    await db.logExport(logAs || `${label} (${window.location.pathname})`)
     onExport()
   }
 

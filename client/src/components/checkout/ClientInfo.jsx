@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useContactHidden } from '../../hooks/useSecurity.js'
+import { maskPhone, maskEmailAddress } from '../../utils/security.mjs'
 import { X, UserRound, Phone, Mail, StickyNote } from 'lucide-react'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
@@ -10,6 +12,7 @@ import { useLanguage } from '../../context/LanguageContext'
  */
 export default function ClientInfo({ client, onClose }) {
   const { t } = useLanguage()
+  const hide = useContactHidden()
   const [full, setFull] = useState(null)   // null = loading
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -18,7 +21,7 @@ export default function ClientInfo({ client, onClose }) {
     return () => { alive = false }
   }, [client.id])
 
-  const phone = full?.phone || ''   // shown exactly as stored
+  const phone = hide ? maskPhone(full?.phone) : (full?.phone || '')   // shown exactly as stored (masked when the owner hides contact details)
   const row = (Icon, label, value) => (
     <div className="flex items-start gap-3 rounded-2xl bg-gray-50 border border-gray-200 px-4 py-3">
       <Icon size={24} className="text-pink-600 shrink-0 mt-0.5" />
@@ -42,7 +45,7 @@ export default function ClientInfo({ client, onClose }) {
           <>
             {row(UserRound, t.wk_nameLabel, full.name || client.name)}
             {row(Phone, t.wk_phone, phone)}
-            {full.email ? row(Mail, t.wk_emailLabel, full.email) : null}
+            {full.email ? row(Mail, t.wk_emailLabel, hide ? maskEmailAddress(full.email) : full.email) : null}
             {row(StickyNote, t.wk_notesLabel, full.notes)}
             {failed && <p className="text-base text-red-600">{t.wk_clientInfoFailed}</p>}
             <p className="text-base text-gray-500">{t.wk_clientInfoHint}</p>

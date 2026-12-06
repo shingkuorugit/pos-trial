@@ -11,7 +11,7 @@ import TechAvatar from './TechAvatar.jsx'
 const MAX_FAVOURITES = 3
 
 /** Preferred techs, marketing consent and password (migration 032). */
-function ProfileSection({ data, onProfile }) {
+function ProfileSection({ data, onProfile, onSignedOut }) {
   const { profile, techs = [] } = data
   // Edits stay on screen until "Save changes"
   const [favs, setFavs] = useState(profile.preferredTechIds ?? [])
@@ -121,6 +121,7 @@ function ProfileSection({ data, onProfile }) {
 
         {data.emailEnabled && <ChangeEmail onChanged={onProfile} />}
         <ChangePassword />
+        <AccountPrivacy data={data} onSignedOut={onSignedOut} />
       </div>
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mt-2">{error}</p>}
     </section>
@@ -178,7 +179,7 @@ function ChangePassword() {
   )
 }
 import { UpcomingCard } from './ManageBooking.jsx'
-import { VerifyEmailCard, ChangeEmail } from './AccountSecurity.jsx'
+import { VerifyEmailCard, ChangeEmail, AccountPrivacy } from './AccountSecurity.jsx'
 
 /** /book/account — signed-in clients: upcoming bookings + full visit history. */
 export default function MyAppointments() {
@@ -293,7 +294,7 @@ export default function MyAppointments() {
             </Link>
           </section>
 
-          <ProfileSection data={data} onProfile={profile => { setData(d => ({ ...d, profile })); saveFavouriteTechs(profile.preferredTechIds) }} />
+          <ProfileSection data={data} onSignedOut={() => { clearSession(); setSession(null); setData(null) }} onProfile={profile => { setData(d => ({ ...d, profile })); saveFavouriteTechs(profile.preferredTechIds) }} />
 
           <section>
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5"><History size={14} /> Visit history</h2>
