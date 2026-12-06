@@ -552,6 +552,13 @@ export const db = {
     return data ?? null
   },
 
+  /** Ids of clients whose online-account email is verified (migration 046). Empty if not available. */
+  async getVerifiedClientIds() {
+    const { data, error } = await supabase.rpc('client_verified_ids')
+    if (error) return []
+    return (data ?? []).map(r => (typeof r === 'string' ? r : Object.values(r)[0]))
+  },
+
   async resetClientAccount(clientId) {
     const { error } = await supabase.rpc('reset_client_account', { p_client_id: clientId })
     if (error) throw new Error(error.message)
@@ -591,8 +598,10 @@ export const db = {
 
     await supabase.from('clients').update({
       name,
-      phone:            phone  || null,
-      email:            email  || null,
+      // Phone / email already on the kept client stay as they are (migration 045 locks them);
+      // the duplicate's value only fills a blank
+      phone:            keeper.phone ? keeper.phone : (phone || null),
+      email:            keeper.email ? keeper.email : (email || null),
       notes:            notes  || null,
       visit_count:      (keeper.visit_count      || 0) + (dropper.visit_count      || 0),
       visit_dates:      allDates,

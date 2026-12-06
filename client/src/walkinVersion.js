@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.14.4'
+export const WALKIN_VERSION = '0.14.5'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.14.5', notes: [
+    { en: 'Number pads (owner code, discount, price, tips, phone) no longer stretch tall when the browser is zoomed out: they stop at a comfortable size', vi: 'Bàn phím số (mã chủ, giảm giá, giá, tiền tip, số điện thoại) không còn bị kéo dài khi thu nhỏ trình duyệt: chỉ cao tối đa một cỡ vừa phải' },
+  ] },
   { version: '0.14.3', notes: [
     { en: 'In progress cards now have a "View client profile" button (for customers who are in the client list). It opens the full client profile: notes, phone, email, upcoming and recent appointments, past visits, favourite techs. Notes, phone and email can be edited there', vi: 'Thẻ Đang làm nay có nút "Xem hồ sơ khách" (cho khách có trong danh sách khách). Mở hồ sơ khách đầy đủ: ghi chú, số điện thoại, email, lịch hẹn sắp tới và gần đây, các lần đã làm, thợ yêu thích. Có thể sửa ghi chú, số điện thoại và email tại đó' },
   ] },

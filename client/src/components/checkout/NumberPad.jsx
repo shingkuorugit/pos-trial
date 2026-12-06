@@ -36,7 +36,7 @@ export default function NumberPad({ onKey, decimal = true, onEnter, className = 
     </button>
   )
   return (
-    <div className={`grid grid-cols-3 gap-2 ${fill ? 'lg:flex-1 lg:min-h-0 lg:grid-rows-4' : ''} ${className}`}>
+    <div className={`grid grid-cols-3 gap-2 ${fill ? 'lg:flex-1 lg:min-h-0 lg:max-h-[32rem] lg:grid-rows-4' : ''} ${className}`}>
       {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(d => key(d, d))}
       {decimal ? key('.', '.') : key('clear', 'C', 'text-red-600')}
       {key('0', '0')}

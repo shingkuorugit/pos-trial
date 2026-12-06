@@ -950,9 +950,16 @@ const actions = {
     const email = normEmail(inv.email)
     const weak = weakPasswordReason(password, { email, name: inv.client.name })
     if (weak) throw new PublicError(400, weak)
-    const { data: acct, error } = await admin.from('client_accounts')
-      .insert({ client_id: inv.client_id, email, password_hash: await hashPassword(password) })
+    // The emailed link proves they own this inbox, so the account starts with a verified email (046)
+    const hash = await hashPassword(password)
+    let { data: acct, error } = await admin.from('client_accounts')
+      .insert({ client_id: inv.client_id, email, password_hash: hash, email_verified_at: new Date().toISOString() })
       .select('id').single()
+    if (error && /email_verified_at/.test(error.message)) { // 046 not run yet
+      ;({ data: acct, error } = await admin.from('client_accounts')
+        .insert({ client_id: inv.client_id, email, password_hash: hash })
+        .select('id').single())
+    }
     if (error) {
       if (error.code === '23505') throw new PublicError(409, 'This email is already used by another account. Please log in or call the salon.', 'EXISTS')
       throw new Error(`account insert: ${error.message}`)

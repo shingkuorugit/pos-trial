@@ -8,7 +8,7 @@ import { ClientTabs } from '../components/SectionTabs.jsx'
 import { useLoyaltyOn } from '../hooks/useLoyalty.js'
 import * as XLSX from 'xlsx'
 import { formatDate, formatClientId } from '../utils/clientFormat.js'
-import { ClientDetail } from '../components/ClientProfile.jsx'
+import { ClientDetail, VerifiedEmail } from '../components/ClientProfile.jsx'
 
 function parseClientId(str) {
   const n = parseInt(String(str ?? '').replace(/[,\s]/g, ''), 10)
@@ -199,6 +199,7 @@ export default function Clients() {
   const { t } = useLanguage()
   const loyaltyOn = useLoyaltyOn()
   const [clients,       setClients]       = useState([])
+  const [verifiedIds,   setVerifiedIds]   = useState(() => new Set())
   const [loading,       setLoading]       = useState(true)
   const [search,        setSearch]        = useState('')
   const [showAdd,       setShowAdd]       = useState(false)
@@ -220,6 +221,7 @@ export default function Clients() {
       setClients(data)
       setLoading(false)
     })
+    db.getVerifiedClientIds().then(ids => setVerifiedIds(new Set(ids)))
   }, [])
 
   async function refresh() {
@@ -740,6 +742,7 @@ export default function Clients() {
                         <p className="text-xs text-gray-500 truncate">
                           {[client.email].filter(Boolean).join('') || t.clients_noEmail}
                         </p>
+                        {client.email && verifiedIds.has(client.id) && <VerifiedEmail />}
                         {client.client_id_number && (
                           <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
                         )}
@@ -795,6 +798,7 @@ export default function Clients() {
                     <p className="text-xs text-gray-500 truncate">
                       {[client.phone ? formatPhone(client.phone) : null, client.email].filter(Boolean).join(' · ') || t.clients_noContact}
                     </p>
+                    {client.email && verifiedIds.has(client.id) && <VerifiedEmail />}
                     {client.client_id_number && (
                       <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
                     )}

@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { X, ChevronDown, ChevronUp } from 'lucide-react'
+import { X, ChevronDown, ChevronUp, Check } from 'lucide-react'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt, formatPhone } from '../utils/calculations.js'
 import { formatMinutes, utcToSalon } from '../utils/schedule.mjs'
 import { formatDate, formatClientId } from '../utils/clientFormat.js'
 import { useLoyaltyOn } from '../hooks/useLoyalty.js'
+import { useAuth } from '../context/AuthContext'
 
 // The client profile window: contact + notes (editable), appointments, favourite techs, marketing
 // consent, online account and past visits. Used by Clients (click a client) and, through
@@ -210,6 +211,12 @@ function ClientChoices({ client, onUpdated }) {
   )
 }
 
+/** Small green tag: this client's online-account email was verified (migration 046). */
+export function VerifiedEmail() {
+  const { t } = useLanguage()
+  return <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-green-700"><Check size={12} /> {t.clients_verifiedEmail}</span>
+}
+
 export function ClientDetail({ client: initialClient, onClose, onSaved }) {
   const loyaltyOn = useLoyaltyOn()
   const [expandedDate, setExpandedDate] = useState(null)
@@ -219,6 +226,19 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const { t } = useLanguage()
+  const { role } = useAuth()
+  const isOwner = role === 'owner'
+  // Phone / email already on file are locked (migration 045): blank = anyone may add; filled = owner
+  // only, behind "Change"; an email with an online account = nobody (Reset login first).
+  const [hasAccount, setHasAccount] = useState(false)
+  const [verified, setVerified] = useState(false)
+  const [unlocked, setUnlocked] = useState({ phone: false, email: false })
+  useEffect(() => {
+    let alive = true
+    db.getClientAccount(client.id).then(a => { if (alive) setHasAccount(!!a) }).catch(() => {})
+    db.getVerifiedClientIds().then(ids => { if (alive) setVerified(ids.includes(client.id)) })
+    return () => { alive = false }
+  }, [client.id])
 
   const visitDates = client.visit_dates ?? (client.last_visit_date ? [client.last_visit_date] : [])
 
@@ -229,6 +249,7 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
   function startEdit() {
     setForm({ phone: client.phone ?? '', email: client.email ?? '', notes: client.notes ?? '' })
     setSaveError('')
+    setUnlocked({ phone: false, email: false })
     setEditing(true)
   }
 
@@ -240,11 +261,14 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
   async function saveInfo(e) {
     e.preventDefault()
     setSaving(true); setSaveError('')
-    const patch = {
-      phone: form.phone.trim() || null,
-      email: form.email.trim() || null,
-      notes: form.notes.trim() || null,
+    const patch = { notes: form.notes.trim() || null }
+    // Only send phone / email when they were blank or the owner pressed Change
+    if (!client.phone || unlocked.phone) patch.phone = form.phone.trim() || null
+    if (!client.email || unlocked.email) patch.email = form.email.trim() || null
+    if (patch.email && patch.email !== client.email && client.email && !window.confirm('Change this email? Their offers & news consent will be switched off, because they agreed for the old address.')) {
+      setSaving(false); return
     }
+    if (client.marketing_opt_in !== undefined && patch.email !== undefined && patch.email !== (client.email ?? null) && client.email) patch.marketing_opt_in = false
     try {
       await db.updateClient(client.id, patch)
       applyLocal(patch)
@@ -283,13 +307,30 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_phone}</label>
                 <input type="tel" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
-                  placeholder="1 416-555-0101"
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+                  placeholder="1 416-555-0101" disabled={!!client.phone && !unlocked.phone}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-100 disabled:text-gray-500" />
+                {client.phone && !unlocked.phone && (
+                  <p className="text-xs text-gray-500 mt-1">
+                    {isOwner
+                      ? <>Locked once saved. <button type="button" onClick={() => setUnlocked(u => ({ ...u, phone: true }))} className="font-semibold text-pink-600 hover:underline">Change</button></>
+                      : 'Locked once saved. Ask the owner to change it.'}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_email}</label>
                 <input type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+                  disabled={!!client.email && !unlocked.email}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-100 disabled:text-gray-500" />
+                {client.email && !unlocked.email && (
+                  <p className="text-xs text-gray-500 mt-1">
+                    {hasAccount
+                      ? 'This client has an online account, so their email is their login and cannot be changed here. Use Reset login below first.'
+                      : isOwner
+                        ? <>Locked once saved. <button type="button" onClick={() => setUnlocked(u => ({ ...u, email: true }))} className="font-semibold text-pink-600 hover:underline">Change</button> (switches off their offers & news consent)</>
+                        : 'Locked once saved. Ask the owner to change it.'}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_notes}</label>
@@ -321,7 +362,10 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
               {client.email && (
                 <div className="flex gap-3">
                   <span className="text-gray-400 w-14 shrink-0">{t.clients_email}</span>
-                  <span className="text-gray-800">{client.email}</span>
+                  <span className="text-gray-800 min-w-0">
+                    <span className="break-all">{client.email}</span>
+                    {verified && <span className="block"><VerifiedEmail /></span>}
+                  </span>
                 </div>
               )}
               {client.notes && (
