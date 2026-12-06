@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.15.0'
+export const WALKIN_VERSION = '0.15.1'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.15.1', notes: [
+    { en: 'Setting or removing the access code or the owner void code now asks for your admin password again. Removing a code always asks; setting one asks unless you entered the password in the last 3 minutes', vi: 'Đặt hoặc xóa mã truy cập hay mã hủy của chủ nay phải nhập lại mật khẩu quản trị. Xóa mã luôn hỏi; đặt mã chỉ hỏi nếu bạn chưa nhập mật khẩu trong 3 phút qua' },
+  ] },
   { version: '0.15.0', notes: [
     { en: 'In progress: tap a customer and their checkout appears on the right, with no screen change, so reception can click through customers without pressing Back. Each customer card has an Edit button to change their services', vi: 'Đang làm: bấm vào khách là phần tính tiền của họ hiện ở bên phải, không đổi màn hình, nên lễ tân bấm qua từng khách mà không cần nút Quay lại. Mỗi thẻ khách có nút Sửa để đổi dịch vụ' },
     { en: 'The "WALK-IN/Checkout" menu item is now "New booking". Every click starts a clear, empty booking, even if another customer was still on screen', vi: 'Mục "KHÁCH VÃNG LAI/Tính tiền" nay là "Đặt lịch mới". Mỗi lần bấm là bắt đầu một lượt mới, trống, kể cả khi còn khách khác trên màn hình' },

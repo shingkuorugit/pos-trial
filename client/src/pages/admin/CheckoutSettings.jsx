@@ -4,6 +4,7 @@ import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import Switch from '../../components/Switch.jsx'
 import { toast } from '../../components/Toast.jsx'
+import { useRecentPassword } from '../../hooks/useRecentPassword.jsx'
 
 const input = 'w-32 border border-gray-300 rounded-lg px-3 py-2 text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-pink-500'
 const btn = 'rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-40'
@@ -24,6 +25,8 @@ export default function CheckoutSettings() {
   const [pins, setPins] = useState({})
   const [undoMin, setUndoMin] = useState('')
   const [busy, setBusy] = useState('')
+  // Setting or removing the access code / void code asks for the admin password again
+  const { ask, modal } = useRecentPassword()
 
   function apply([s, ts]) {
     setSettings(s)
@@ -64,10 +67,10 @@ export default function CheckoutSettings() {
           <input type="password" inputMode="numeric" autoComplete="new-password" placeholder={t.ks_newCode}
             value={code} onChange={e => setCode(digitsOnly(e.target.value, 8))} className={input} />
           <button type="button" disabled={busy === 'code' || code.length < 4}
-            onClick={() => run('code', async () => { await db.setAccessCode(code); setCode('') }, t.ks_codeSaved)}
+            onClick={() => ask(() => run('code', async () => { await db.setAccessCode(code); setCode('') }, t.ks_codeSaved), { hint: t.ks_pwHintSet })}
             className={`${btn} bg-pink-600 text-white hover:bg-pink-700`}>{t.ks_saveCode}</button>
           {codeSet && (
-            <button type="button" disabled={busy === 'code'} onClick={() => run('code', () => db.setAccessCode(null), t.ks_codeRemoved)}
+            <button type="button" disabled={busy === 'code'} onClick={() => ask(() => run('code', () => db.setAccessCode(null), t.ks_codeRemoved), { always: true, hint: t.ks_pwHintRemove })}
               className={`${btn} border border-gray-300 text-gray-700 hover:bg-gray-50`}>{t.ks_removeCode}</button>
           )}
         </div>
@@ -83,10 +86,10 @@ export default function CheckoutSettings() {
           <input type="password" inputMode="numeric" autoComplete="new-password" placeholder={t.ks_newCode}
             value={voidCode} onChange={e => setVoidCode(digitsOnly(e.target.value, 8))} className={input} />
           <button type="button" disabled={busy === 'void' || voidCode.length < 4}
-            onClick={() => run('void', async () => { await db.setVoidCode(voidCode); setVoidCode('') }, t.ks_voidSaved)}
+            onClick={() => ask(() => run('void', async () => { await db.setVoidCode(voidCode); setVoidCode('') }, t.ks_voidSaved), { hint: t.ks_pwHintSet })}
             className={`${btn} bg-pink-600 text-white hover:bg-pink-700`}>{t.ks_saveCode}</button>
           {voidSet && (
-            <button type="button" disabled={busy === 'void'} onClick={() => run('void', () => db.setVoidCode(null), t.ks_voidRemoved)}
+            <button type="button" disabled={busy === 'void'} onClick={() => ask(() => run('void', () => db.setVoidCode(null), t.ks_voidRemoved), { always: true, hint: t.ks_pwHintRemove })}
               className={`${btn} border border-gray-300 text-gray-700 hover:bg-gray-50`}>{t.ks_removeCode}</button>
           )}
         </div>
@@ -124,6 +127,8 @@ export default function CheckoutSettings() {
           })}
         </div>
       </section>
+
+      {modal}
 
       {/* Undo window */}
       <section className="bg-white rounded-xl border border-gray-200 p-5">
