@@ -1121,6 +1121,19 @@ export const db = {
     return data ?? null
   },
 
+  /** A client's appointments (upcoming first, then the most recent), each with its items. */
+  async getClientAppointments(clientId, limit = 8) {
+    const { data, error } = await supabase.from('appointments').select(APPT_SELECT)
+      .eq('client_id', clientId).order('created_at', { ascending: false }).limit(40)
+    if (error) throw new Error(error.message)
+    const startOf = a => Date.parse(a.items?.[0]?.start_at) || 0
+    const list = (data ?? []).map(sortApptItems).filter(a => a.items.length > 0)
+    const now = Date.now()
+    const upcoming = list.filter(a => startOf(a) >= now && !['cancelled', 'no_show', 'completed'].includes(a.status)).sort((x, y) => startOf(x) - startOf(y))
+    const past = list.filter(a => !upcoming.includes(a)).sort((x, y) => startOf(y) - startOf(x))
+    return [...upcoming, ...past].slice(0, limit)
+  },
+
   /** One client's full record (null when not found). */
   async getClient(id) {
     const { data, error } = await supabase.from('clients').select('*').eq('id', id).maybeSingle()

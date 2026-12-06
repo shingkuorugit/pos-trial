@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, AlertTriangle, MessageSquare } from 'lucide-react'
+import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, AlertTriangle, MessageSquare, UserRound } from 'lucide-react'
+import ClientProfile from '../ClientProfile.jsx'
 import { hasOpenChangeRequest } from '../../lib/db.js'
 import { fmt } from '../../utils/calculations.js'
 import { formatMinutes, formatDateLabel, formatDuration, utcToSalon, techColor } from '../../utils/schedule.mjs'
@@ -16,6 +17,7 @@ export default function AppointmentDetails({
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
 
   const style = STATUS_STYLE[appt.status] ?? STATUS_STYLE.booked
   const first = appt.items[0]
@@ -51,6 +53,12 @@ export default function AppointmentDetails({
               {appt.customer_phone && <a href={`tel:${appt.customer_phone.replace(/[^\d+]/g, '')}`} className="flex items-center gap-1 hover:underline"><Phone size={13} /> {appt.customer_phone}</a>}
               {appt.customer_email && <a href={`mailto:${appt.customer_email}`} className="flex items-center gap-1 hover:underline truncate"><Mail size={13} /> {appt.customer_email}</a>}
             </div>
+            {appt.client_id && (
+              <button type="button" onClick={() => setProfileOpen(true)}
+                className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white/80 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-white">
+                <UserRound size={14} /> {t.cal_viewProfile}
+              </button>
+            )}
           </div>
           <button onClick={onClose} className="text-gray-500 hover:text-gray-800 shrink-0"><X size={20} /></button>
         </div>
@@ -212,6 +220,8 @@ export default function AppointmentDetails({
           </div>
         )}
       </div>
+
+      {profileOpen && appt.client_id && <ClientProfile clientId={appt.client_id} onClose={() => setProfileOpen(false)} />}
 
       {/* Footer */}
       <div className="border-t border-gray-200 px-5 py-3 flex flex-wrap items-center gap-2 bg-white">

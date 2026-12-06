@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.14.1'
+export const WALKIN_VERSION = '0.14.4'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,12 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.14.3', notes: [
+    { en: 'In progress cards now have a "View client profile" button (for customers who are in the client list). It opens the full client profile: notes, phone, email, upcoming and recent appointments, past visits, favourite techs. Notes, phone and email can be edited there', vi: 'Thẻ Đang làm nay có nút "Xem hồ sơ khách" (cho khách có trong danh sách khách). Mở hồ sơ khách đầy đủ: ghi chú, số điện thoại, email, lịch hẹn sắp tới và gần đây, các lần đã làm, thợ yêu thích. Có thể sửa ghi chú, số điện thoại và email tại đó' },
+  ] },
+  { version: '0.14.2', notes: [
+    { en: 'In progress cards: the No-show and Cancel service buttons are now always the same size and sit at the bottom of every card, whatever the name length', vi: 'Thẻ Đang làm: nút Không đến và Hủy dịch vụ nay luôn cùng cỡ và nằm sát đáy mọi thẻ, dù tên dài hay ngắn' },
+  ] },
   { version: '0.14.1', notes: [
     { en: 'Checkout text never spills out of its box any more: long names (like "Nail Enhancement/Extension") wrap onto more rows, breaking after a "/" first, on every screen and tile size', vi: 'Chữ ở màn hình tính tiền không còn tràn ra ngoài ô: tên dài (như "Nail Enhancement/Extension") tự xuống dòng, ưu tiên ngắt sau dấu "/", ở mọi màn hình và cỡ ô' },
   ] },

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Undo2, X, Users } from 'lucide-react'
+import { ArrowLeft, Undo2, X, Users, UserRound } from 'lucide-react'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
@@ -16,6 +16,7 @@ import DiscountStep from '../components/checkout/DiscountStep.jsx'
 import PhoneStep from '../components/checkout/PhoneStep.jsx'
 import NameStep from '../components/checkout/NameStep.jsx'
 import ClientInfo from '../components/checkout/ClientInfo.jsx'
+import ClientProfile from '../components/ClientProfile.jsx'
 import SlotsStep from '../components/checkout/SlotsStep.jsx'
 import VoidFlow from '../components/checkout/VoidFlow.jsx'
 import { undoNeedsCode } from '../utils/voidReasons.mjs'
@@ -64,7 +65,8 @@ export default function Checkout() {
   const [techId, setTechId] = useState(null)
   const [view, setViewState] = useState(() => { try { return cleanView(localStorage.getItem(VIEW_KEY)) } catch { return cleanView() } })
   const setView = v => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } }
-  const [infoOpen, setInfoOpen] = useState(false)    // read-only details of the client already on the sale
+  const [profileClient, setProfileClient] = useState(null) // { id, name } — "View client profile" on an In progress card
+  const [infoOpen, setInfoOpen] = useState(false)   // read-only details of the client already on the sale
   const [returnStep, setReturnStep] = useState(null) // after Add name / Add phone, go back here instead of the first screen
   const [bookPrompt, setBookPrompt] = useState(null) // { date, min } waiting for Yes
   const [slotsKey, setSlotsKey] = useState(0)        // bump to reload the free times
@@ -473,6 +475,7 @@ export default function Checkout() {
           )}
 
           {infoOpen && cart.client && <ClientInfo client={cart.client} onClose={() => setInfoOpen(false)} />}
+          {profileClient && <ClientProfile clientId={profileClient.id} onClose={() => setProfileClient(null)} />}
 
           {step === 'name' && (
             <NameStep
@@ -504,19 +507,25 @@ export default function Checkout() {
                         <div key={a.id} className="rounded-3xl border-2 border-gray-200 bg-white flex flex-col overflow-hidden">
                           <button type="button"
                             onClick={() => { if (cart.lines.length && cart.appointmentId !== a.id) setNotice(t.wk_finishFirst); else loadAppointment(a, { inProgress: true }) }}
-                            className={`${b.progMain} text-left flex flex-col hover:bg-pink-50 active:bg-pink-50 select-none`}>
+                            className={`${b.progMain} flex-1 text-left flex flex-col hover:bg-pink-50 active:bg-pink-50 select-none`}>
                             <span className={`${b.progName} font-bold text-gray-900`}>{a.customer_name || t.wk_walkIn}</span>
                             {techNames.length > 0 && <span className={`${b.progSub} font-semibold text-pink-700`}>{techNames.join(', ')}</span>}
                             <span className={`${b.progSub} text-gray-700`}>{items.map(i => i.service_name).join(' · ')}</span>
                             {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(a.dueOnly ? t.wk_bookedAt : t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
                           </button>
-                          <div className={`grid ${a.dueOnly ? 'grid-cols-2' : 'grid-cols-1'} border-t-2 border-gray-100`}>
+                          {a.client_id && (
+                            <button type="button" onClick={() => setProfileClient({ id: a.client_id, name: a.customer_name })}
+                              className={`${b.progCancel} px-2 flex items-center justify-center gap-2 text-center leading-tight border-t-2 border-gray-100 font-semibold text-pink-700 hover:bg-pink-50 active:bg-pink-50`}>
+                              <UserRound size={20} className="shrink-0" /> {t.wk_viewProfile}
+                            </button>
+                          )}
+                          <div className={`grid auto-rows-fr ${a.dueOnly ? 'grid-cols-2' : 'grid-cols-1'} border-t-2 border-gray-100`}>
                             {a.dueOnly && (
                               <button type="button" onClick={() => markNoShow(a)}
-                                className={`${b.progCancel} border-r-2 border-gray-100 font-semibold text-gray-700 hover:bg-gray-100 active:bg-gray-100`}>{t.wk_noShow}</button>
+                                className={`${b.progCancel} px-2 flex items-center justify-center text-center leading-tight border-r-2 border-gray-100 font-semibold text-gray-700 hover:bg-gray-100 active:bg-gray-100`}>{t.wk_noShow}</button>
                             )}
                             <button type="button" onClick={() => { setVoidCtx({ kind: 'cancel', appt: a }); setStep('void') }}
-                              className={`${b.progCancel} font-semibold text-red-700 hover:bg-red-50 active:bg-red-50`}>{t.wk_cancelService}</button>
+                              className={`${b.progCancel} px-2 flex items-center justify-center text-center leading-tight font-semibold text-red-700 hover:bg-red-50 active:bg-red-50`}>{t.wk_cancelService}</button>
                           </div>
                         </div>
                       )
