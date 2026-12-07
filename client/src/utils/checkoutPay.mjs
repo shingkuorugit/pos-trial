@@ -120,6 +120,7 @@ export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTip
       id: l.id, techId: l.techId, techName: tech?.name ?? '', techCommissionPct: pct,
       serviceId: l.serviceId, serviceName: svc?.name ?? '', serviceCategory: svc?.category ?? '',
       price: r2(l.price), commission_base: base, commission_amount: r2(base * pct),
+      techRequested: !!l.requested,
     }
   })
   const tips = [...new Set([...Object.keys(tipByTech), ...Object.keys(cashTipByTech)])]

@@ -6,6 +6,7 @@ import { legalEn, legalVi } from './legalTranslations.js'
 import { walkinEn, walkinVi } from './walkinTranslations.js'
 import { siEn, siVi } from './serviceImportTranslations.js'
 import { invEn, invVi } from './staffInviteTranslations.js'
+import { rotEn, rotVi } from './rotationTranslations.js'
 
 export const en = {
   // ── Nav ──────────────────────────────────────────────────────────────────
@@ -1643,3 +1644,5 @@ Object.assign(en, siEn)
 Object.assign(vi, siVi)
 Object.assign(en, invEn)
 Object.assign(vi, invVi)
+Object.assign(en, rotEn)
+Object.assign(vi, rotVi)

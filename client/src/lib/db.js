@@ -5,6 +5,7 @@ import { findHoursProblems, newlyAffected } from '../utils/hoursProblems.mjs'
 import { isAddonCategory } from '../utils/serviceOrder.mjs'
 import { DUE_STATUSES, inProgressList } from '../utils/inProgress.mjs'
 import { resizeImageForUpload } from '../utils/imageResize.mjs'
+import { ROTATION_KEYS } from '../utils/waitTime.mjs'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
 // Supabase returns snake_case. Pages use camelCase for nested objects.
@@ -17,6 +18,7 @@ function normalizeLine(li) {
     techId:           li.tech_id,
     techName:         li.tech_name,
     techCommissionPct: li.tech_commission_pct,
+    techRequested:    li.tech_requested ?? false,
     serviceId:        li.service_id,
     serviceName:      li.service_name,
     serviceCategory:  li.service_category,
@@ -741,15 +743,44 @@ export const db = {
   async getDayLoad(date) {
     const fromIso = salonToUtc(date, 0).toISOString()
     const toIso = salonToUtc(addDays(date, 1), 0).toISOString()
-    const [shiftData, items, blocks, slips] = await Promise.all([
+    const [shiftData, items, blocks, slips, settings, services, checkins] = await Promise.all([
       db.getShiftData(date, date),
-      supabase.from('appointment_items').select('appointment_id, tech_id, start_at, end_at, price, appointment:appointments(status)')
+      supabase.from('appointment_items').select('appointment_id, tech_id, tech_requested, start_at, end_at, price, appointment:appointments(status, slip_id)')
         .eq('active', true).lt('start_at', toIso).gt('end_at', fromIso),
       supabase.from('blocked_times').select('tech_id, start_at, end_at').lt('start_at', toIso).gt('end_at', fromIso),
-      supabase.from('slips').select('date, is_voided, line_items:slip_line_items(tech_id, commission_amount)').eq('date', date),
+      // line items as * so this still works before migration 205 adds tech_requested
+      supabase.from('slips').select('id, date, created_at, is_voided, line_items:slip_line_items(*)').eq('date', date),
+      // Staff recommendation mode + Turn rotation settings
+      supabase.from('app_settings').select('key, value').in('key', ['tech_suggest_mode', ...Object.values(ROTATION_KEYS)]),
+      supabase.from('service_catalog').select('id, duration_min'),
+      db.getCheckins(date),
     ])
-    for (const r of [items, blocks, slips]) if (r.error) throw new Error(r.error.message)
-    return { shiftData, items: items.data ?? [], blocks: blocks.data ?? [], slips: slips.data ?? [] }
+    for (const r of [items, blocks, slips, services]) if (r.error) throw new Error(r.error.message)
+    return {
+      shiftData, items: items.data ?? [], blocks: blocks.data ?? [], slips: slips.data ?? [],
+      mode: (settings.data ?? []).find(r => r.key === 'tech_suggest_mode')?.value ?? null,
+      rotationSettings: Object.fromEntries((settings.data ?? []).map(r => [r.key, r.value])),
+      durations: new Map((services.data ?? []).map(x => [x.id, Number(x.duration_min) || 30])),
+      checkins,
+    }
+  },
+
+  // ── Staff check-in (Today page; Staff recommendation → wait time) ──────────
+  /** tech_checkins rows for a date. [] if migration 206 hasn't been run yet. */
+  async getCheckins(date) {
+    const { data, error } = await supabase.from('tech_checkins').select('tech_id, date, checked_in_at').eq('date', date)
+    return error ? [] : (data ?? [])
+  },
+  /** Check a tech in now (front desk). Checking in again keeps the first time. */
+  async checkInTech(techId, date) {
+    const { error } = await supabase.from('tech_checkins')
+      .upsert({ tech_id: techId, date }, { onConflict: 'tech_id,date', ignoreDuplicates: true })
+    if (error) throw new Error(error.message)
+  },
+  /** Undo a check-in made by mistake. */
+  async undoCheckIn(techId, date) {
+    const { error } = await supabase.from('tech_checkins').delete().eq('tech_id', techId).eq('date', date)
+    if (error) throw new Error(error.message)
   },
 
   async getShiftData(from, to) {
@@ -1400,6 +1431,9 @@ export const db = {
           price:              li.price,
           commission_base:    li.commission_base,
           commission_amount:  li.commission_amount,
+          // Client asked for this tech (walk-in checkout). Only sent when used, so saving
+          // still works before migration 205 adds the column.
+          ...(line_items.some(x => x.techRequested) ? { tech_requested: !!li.techRequested } : {}),
           sort_order:         i,
         }))
       )
@@ -1463,6 +1497,7 @@ export const db = {
             price:              li.price,
             commission_base:    li.commission_base,
             commission_amount:  li.commission_amount,
+            ...(line_items.some(x => x.techRequested) ? { tech_requested: !!li.techRequested } : {}),
             sort_order:         i,
           }))
         )

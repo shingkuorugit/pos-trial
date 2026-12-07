@@ -18,6 +18,7 @@
 import { addDays, salonToUtc, utcToSalon, techColor, formatTime, fromMinutes } from '../../client/src/utils/schedule.mjs'
 import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
 import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
+import { checkinMap, rotationOptionsOf } from '../../client/src/utils/waitTime.mjs'
 import { parseCategoryOrder, sortServices, isAddonCategory } from '../../client/src/utils/serviceOrder.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 import { parseEmailPrefs } from '../../client/src/utils/emailPrefs.mjs'
@@ -137,6 +138,9 @@ async function loadSettings(admin) {
     threshold: Math.max(0, num(s.booking_approval_threshold, 0)),
     maxGroup: Math.min(10, Math.max(1, num(s.booking_max_group_size, 4))),
     cleanup: Math.min(60, Math.max(0, num(s.booking_cleanup_min, 5))),
+    // Admin → Nail techs → Staff recommendation: 'fair_share' (default) or 'wait_time'
+    suggestMode: s.tech_suggest_mode || null,
+    rotation: rotationOptionsOf(s), // Admin → Settings → Turn rotation
     categoryOrder: parseCategoryOrder(s.booking_category_order),
     taxRate: Math.max(0, Math.min(1, num(s.tax_rate, 0))),
     notifyEmails: parseNotifyEmails(s.notify_emails),
@@ -275,29 +279,38 @@ async function loadCatalog(admin) {
  * Commission (for "any professional" fair share) = commission on that day's
  * slips + expected commission (price × tech %) on bookings not checked out yet.
  */
-async function loadRange(admin, catalog, from, to, excludeApptId = null) {
+async function loadRange(admin, catalog, from, to, excludeApptId = null, requestPct = 50) {
   const fromIso = salonToUtc(from, 0).toISOString()
   const toIso = salonToUtc(addDays(to, 1), 0).toISOString()
-  const [patterns, overrides, timeOff, items, blocks, slips] = await Promise.all([
+  const [patterns, overrides, timeOff, items, blocks, slips, checkins] = await Promise.all([
     admin.from('tech_shift_patterns').select('*'),
     admin.from('tech_shift_overrides').select('*').gte('date', from).lte('date', to),
     admin.from('time_off').select('*').lte('start_date', to).gte('end_date', from),
-    admin.from('appointment_items').select('appointment_id, tech_id, start_at, end_at, price, appointment:appointments(status)')
+    admin.from('appointment_items').select('appointment_id, tech_id, tech_requested, start_at, end_at, price, appointment:appointments(status, slip_id)')
       .eq('active', true).lt('start_at', toIso).gt('end_at', fromIso),
     admin.from('blocked_times').select('tech_id, start_at, end_at').lt('start_at', toIso).gt('end_at', fromIso),
-    admin.from('slips').select('date, is_voided, line_items:slip_line_items(tech_id, commission_amount)')
+    // line items as * so this still works before migration 032 adds tech_requested
+    admin.from('slips').select('id, date, created_at, is_voided, line_items:slip_line_items(*)')
       .gte('date', from).lte('date', to),
+    // Staff check-ins (Today page). Ignored if migration 033 hasn't been run yet.
+    admin.from('tech_checkins').select('tech_id, date, checked_in_at').gte('date', from).lte('date', to),
   ])
   const shiftData = {
     patterns: check(patterns, 'patterns'),
     overrides: check(overrides, 'overrides'),
     timeOff: check(timeOff, 'time off'),
   }
-  const { busyByDate, commissionByDate } = summarizeDays({
+  const { busyByDate, commissionByDate, turnsByDate } = summarizeDays({
     items: check(items, 'items'), blocks: check(blocks, 'blocks'), slips: check(slips, 'slips'),
-    pctFor: id => catalog.techMap.get(id)?.commission_pct, excludeApptId,
+    pctFor: id => catalog.techMap.get(id)?.commission_pct,
+    durationFor: id => catalog.serviceMap.get(id)?.duration_min ?? 30, excludeApptId, requestPct,
   })
-  return { shiftData, busyByDate, commissionByDate }
+  const checkinRows = checkins.error ? [] : (checkins.data ?? [])
+  const checkinsByDate = new Map()
+  for (const d of new Set(checkinRows.map(r => r.date))) {
+    checkinsByDate.set(d, checkinMap(checkinRows.filter(r => r.date === d), salonToUtc(d, 0).getTime()))
+  }
+  return { shiftData, busyByDate, commissionByDate, turnsByDate, checkinsByDate }
 }
 
 // ── Booking window (min notice / max advance) ───────────────────────────────
@@ -318,12 +331,15 @@ function dayFor(catalog, range, date, settings) {
     techs: catalog.techs, qualified: catalog.qualified, shiftData: range.shiftData,
     busy: range.busyByDate.get(date) ?? new Map(),
     commission: range.commissionByDate.get(date) ?? new Map(),
-    cleanup: settings.cleanup, date,
+    turns: range.turnsByDate.get(date) ?? new Map(),
+    checkins: range.checkinsByDate.get(date) ?? new Map(),
+    now: date === utcToSalon(new Date()).date ? utcToSalon(new Date()).minutes : null,
+    cleanup: settings.cleanup, date, mode: settings.suggestMode, rotation: settings.rotation,
   })
 }
 
 async function computeSlots(admin, catalog, settings, guests, from, to, w, excludeApptId, maxStay = 0) {
-  const range = await loadRange(admin, catalog, from, to, excludeApptId)
+  const range = await loadRange(admin, catalog, from, to, excludeApptId, settings.rotation?.requestPct ?? 50)
   const slots = {}
   for (const d of dateRange(from, to)) {
     const earliest = earliestMinFor(d, w)
@@ -751,7 +767,7 @@ async function planAt(admin, catalog, settings, guests, date, start, excludeAppt
   if (earliest == null || !Number.isInteger(start) || start < earliest || start < 0 || start >= 1440) {
     throw new PublicError(409, 'That time is no longer available. Please pick another time.', 'TAKEN')
   }
-  const range = await loadRange(admin, catalog, date, date, excludeApptId)
+  const range = await loadRange(admin, catalog, date, date, excludeApptId, settings.rotation?.requestPct ?? 50)
   const assignment = assignAt(dayFor(catalog, range, date, settings), guests, start, { maxStay, step: settings.interval })
   if (!assignment) throw new PublicError(409, 'Sorry, that time was just taken. Please pick another time.', 'TAKEN')
   return assignment

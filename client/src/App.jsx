@@ -38,6 +38,7 @@ import SecuritySettings from './pages/admin/SecuritySettings'
 import { ForgotPassword, ResetPassword } from './pages/book/PasswordReset'
 import Today from './pages/Today.jsx'
 import Branding from './pages/admin/Branding.jsx'
+import RotationSettings from './pages/admin/RotationSettings.jsx'
 import LegalSettings from './pages/admin/LegalSettings'
 import ClientEmail from './pages/ClientEmail'
 import { useAuth } from './context/AuthContext'
@@ -161,6 +162,10 @@ function AppRoutes() {
                 <Route
                   path="/admin/legal"
                   element={<ProtectedRoute requiredRole="owner"><AdminGuard><LegalSettings /></AdminGuard></ProtectedRoute>}
+                />
+                <Route
+                  path="/admin/rotation"
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><RotationSettings /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/branding"

@@ -18,7 +18,7 @@ export function planStart({ cart, services, nowMin }) {
     const dur = Math.max(5, Number(svc?.duration_min) || 30)
     const startMin = cursor.get(l.techId) ?? nowMin
     cursor.set(l.techId, startMin + dur)
-    return { lineId: l.id, techId: l.techId, serviceId: l.serviceId, serviceName: svc?.name ?? '', price: Number(l.price) || 0, startMin, endMin: startMin + dur }
+    return { lineId: l.id, techId: l.techId, serviceId: l.serviceId, serviceName: svc?.name ?? '', price: Number(l.price) || 0, startMin, endMin: startMin + dur, ...(l.requested ? { requested: true } : {}) }
   })
 }
 
@@ -61,7 +61,9 @@ export function findUnavailable({ plan, shiftData, today }) {
 /** appointment_items rows for db.createAppointment (all one guest). */
 export function toItems(plan, today) {
   return plan.map(p => ({
-    guest_index: 0, guest_name: null, service_id: p.serviceId, service_name: p.serviceName, tech_id: p.techId, tech_requested: true,
+    guest_index: 0, guest_name: null, service_id: p.serviceId, service_name: p.serviceName, tech_id: p.techId,
+    // Only when the client asked for this tech (Staff recommendation: a request costs half the minutes)
+    tech_requested: !!p.requested,
     start_at: salonToUtc(today, p.startMin).toISOString(), end_at: salonToUtc(today, p.endMin).toISOString(), price: p.price,
   }))
 }
@@ -83,7 +85,7 @@ export function cartFromAppointment(appt, { services, isAddon }) {
     if (!svc) return { error: 'missingService' }
     const parent = isAddon(svc) ? lastMain.get(it.tech_id) ?? null : null
     const id = `a${n++}-${it.id ?? ''}`
-    lines.push({ id, techId: it.tech_id, serviceId: svc.id, price: Number(it.price) || 0, parentId: parent })
+    lines.push({ id, techId: it.tech_id, serviceId: svc.id, price: Number(it.price) || 0, parentId: parent, ...(it.tech_requested ? { requested: true } : {}) })
     if (!parent) lastMain.set(it.tech_id, id)
   }
   const client = appt.client_id ? { id: appt.client_id, name: appt.customer_name ?? '' } : null

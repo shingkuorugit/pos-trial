@@ -6,7 +6,7 @@ import { db } from '../lib/db.js'
 import {
   ClipboardList, Plus, BarChart2, Users, LogOut, DollarSign, BookOpen, Menu, X, Gift, Home, Lock,
   CalendarDays, CalendarClock, Clock3, Store, Scissors, UserCog, Globe, Mail, ShieldCheck, History,
-  ChevronsLeft, ChevronsRight, Palette, Scale, ShoppingBag,
+  ChevronsLeft, ChevronsRight, Palette, Scale, ShoppingBag, ListOrdered,
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { isFrontDesk } from '../utils/roles.js'
@@ -191,6 +191,7 @@ export default function Layout({ children }) {
       { to: '/admin/settings', label: t.nav_setSalon, icon: Store },
       { to: '/admin/services', label: t.nav_setServices, icon: Scissors, warn: !!setupReview.services?.length },
       { to: '/admin/techs', label: t.nav_setTechs, icon: UserCog, warn: !!setupReview.techs?.length },
+      { to: '/admin/rotation', label: t.nav_setRotation, icon: ListOrdered },
       { to: '/admin/appointments', label: t.nav_setBooking, icon: Globe, warn: !!setupReview.booking?.length },
       { to: '/admin/emails', label: t.nav_setEmails, icon: Mail },
       { to: '/admin/branding', label: t.nav_setBranding, icon: Palette },

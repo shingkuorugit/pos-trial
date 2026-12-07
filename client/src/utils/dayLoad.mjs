@@ -3,6 +3,7 @@
 // the public booking API and the staff calendar's fair-share suggestion.
 // ─────────────────────────────────────────────────────────────────────────────
 import { addDays, utcToSalon } from './schedule.mjs'
+import { turnMinutes } from './waitTime.mjs'
 
 const NOT_COUNTED = ['completed', 'no_show', 'cancelled'] // completed ones count through their slip
 
@@ -11,12 +12,17 @@ const NOT_COUNTED = ['completed', 'no_show', 'cancelled'] // completed ones coun
  * @param blocks blocked_times rows: { tech_id, start_at, end_at }
  * @param slips  slips rows: { date, is_voided, line_items: [{ tech_id, commission_amount }] }
  * @param pctFor techId → commission % (0–1)
+ * @param durationFor serviceId → catalog minutes (for slips entered without an appointment)
+ *   Optional extra fields used for the wait-time turns (utils/waitTime.mjs):
+ *   items: tech_requested, appointment.slip_id · slips: id, created_at, line_items[].service_id,
+ *   line_items[].is_gift_card / is_product / tech_requested
  * @returns {
  *   busyByDate:       Map date → Map techId → [{ start, end, kind: 'appt'|'block' }]
  *   commissionByDate: Map date → Map techId → $ (slips + expected from open bookings)
+ *   turnsByDate:      Map date → Map techId → [{ start, minutes }] services that cost wait time
  * }
  */
-export function summarizeDays({ items = [], blocks = [], slips = [], pctFor = () => 0, excludeApptId = null }) {
+export function summarizeDays({ items = [], blocks = [], slips = [], pctFor = () => 0, durationFor = () => 30, excludeApptId = null, requestPct = 50 }) {
   const busyByDate = new Map()
   const add = (techId, startAt, endAt, kind) => {
     const s = utcToSalon(startAt)
@@ -41,11 +47,28 @@ export function summarizeDays({ items = [], blocks = [], slips = [], pctFor = ()
     m.set(techId, (m.get(techId) ?? 0) + amount)
   }
 
+  // Wait-time turns: each started service costs its booked length (half if requested).
+  const turnsByDate = new Map()
+  const addTurn = (date, techId, start, minutes) => {
+    if (!techId || !(minutes > 0)) return
+    if (!turnsByDate.has(date)) turnsByDate.set(date, new Map())
+    const m = turnsByDate.get(date)
+    if (!m.has(techId)) m.set(techId, [])
+    m.get(techId).push({ start, minutes })
+  }
+  const voidedSlips = new Set(slips.filter(sl => sl.is_voided).map(sl => sl.id))
+  const linkedSlips = new Set(items.map(i => i.appointment?.slip_id).filter(Boolean))
+
   for (const i of items) {
     if (excludeApptId && i.appointment_id === excludeApptId) continue
     const status = i.appointment?.status
     if (status === 'cancelled') continue
     add(i.tech_id, i.start_at, i.end_at, 'appt')
+    if (status !== 'no_show' && !voidedSlips.has(i.appointment?.slip_id)) {
+      const s = utcToSalon(i.start_at)
+      const len = (Date.parse(i.end_at) - Date.parse(i.start_at)) / 60000
+      addTurn(s.date, i.tech_id, s.minutes, turnMinutes(len, Boolean(i.tech_requested), requestPct))
+    }
     if (NOT_COUNTED.includes(status)) continue
     addCommission(utcToSalon(i.start_at).date, i.tech_id, (Number(i.price) || 0) * (Number(pctFor(i.tech_id)) || 0))
   }
@@ -53,6 +76,15 @@ export function summarizeDays({ items = [], blocks = [], slips = [], pctFor = ()
   for (const sl of slips) {
     if (sl.is_voided) continue
     for (const li of sl.line_items ?? []) addCommission(sl.date, li.tech_id, Number(li.commission_amount) || 0)
+    // A sale with no appointment behind it (New Entry, or paid at the walk-in checkout
+    // without "Start service") costs the catalog minutes, ending when the slip was saved.
+    if (linkedSlips.has(sl.id) || !sl.created_at) continue
+    const savedAt = utcToSalon(sl.created_at)
+    for (const li of sl.line_items ?? []) {
+      if (li.is_gift_card || li.is_product) continue
+      const len = Number(durationFor(li.service_id)) || 30
+      addTurn(sl.date, li.tech_id, Math.max(0, savedAt.minutes - len), turnMinutes(len, Boolean(li.tech_requested), requestPct))
+    }
   }
-  return { busyByDate, commissionByDate }
+  return { busyByDate, commissionByDate, turnsByDate }
 }

@@ -121,11 +121,11 @@ export default function AppointmentForm({
     [dayLoad, date, techs, techServices, appt, cleanup],
   )
 
-  /** Lowest-commission qualified tech who is free for this line (null = nobody free). */
+  /** Suggested qualified tech who is free for this line (Staff recommendation setting; null = nobody free). */
   function fairPickFor(gi, line) {
     const others = guests.flatMap((g, i) => g.lines
       .filter(x => x.key !== line.key && x.techId)
-      .map(x => ({ techId: x.techId, start: x.startMin, end: x.startMin + x.duration, gi: i, price: Number(x.price) || 0 })))
+      .map(x => ({ techId: x.techId, start: x.startMin, end: x.startMin + x.duration, gi: i, price: Number(x.price) || 0, requested: !!x.techRequested })))
     return suggestTech(fairDay, {
       serviceId: line.serviceId, price: Number(line.price) || 0, start: line.startMin, end: line.startMin + line.duration, gi,
     }, others)

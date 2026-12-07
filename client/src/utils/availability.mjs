@@ -17,6 +17,9 @@
 //    previous service, otherwise picks the qualified free tech with the LEAST
 //    COMMISSION that day (earned on slips + expected from bookings), then the
 //    least booked time.
+//    OR, when the owner picks "Accumulated wait time Minus service time"
+//    (day.mode = 'wait_time', see utils/waitTime.mjs): the qualified free tech
+//    with the most wait time at that start, ties rotating daily by name.
 //  • Start times offered: the regular interval grid, plus the moment each
 //    tech becomes free after a booking + cleanup (e.g. 11:05), so the cleanup
 //    doesn't waste a whole interval.
@@ -27,6 +30,7 @@
 //    option, tagged with its spread, instead of the day looking fully booked.
 // ─────────────────────────────────────────────────────────────────────────────
 import { shiftsForDate, toMinutes } from './schedule.mjs'
+import { SUGGEST_WAIT, suggestModeOf, turnMinutes, waitMinutes, tieRanks, notHereYet, ROTATION_DEFAULTS } from './waitTime.mjs'
 
 /**
  * @param {object} day
@@ -37,18 +41,30 @@ import { shiftsForDate, toMinutes } from './schedule.mjs'
  *   commission: Map techId → $ commission already earned/booked that date
  *   cleanup:    minutes between clients
  *   date:       'YYYY-MM-DD'
+ *   mode:       'fair_share' (default) | 'wait_time'
+ *   turns:      Map techId → [{ start, minutes }] services that cost wait time (wait_time mode)
+ *   checkins:   Map techId → check-in minute that date (Today page; wait_time mode)
+ *   now:        current salon minute when `date` is today, else null
+ *   rotation:   options from rotationOptionsOf() (Admin → Settings → Turn rotation)
  * @returns per-tech context for that date
  */
-export function buildDay({ techs, qualified, shiftData, busy, commission = new Map(), cleanup = 0, date }) {
+export function buildDay({ techs, qualified, shiftData, busy, commission = new Map(), cleanup = 0, date, mode, turns = new Map(), checkins = new Map(), now = null, rotation = ROTATION_DEFAULTS }) {
   const byTech = new Map()
   for (const t of techs) {
     const shifts = shiftsForDate(shiftData, t.id, date).shifts
       .map(s => ({ start: toMinutes(s.start), end: toMinutes(s.end) }))
     const taken = busy.get(t.id) ?? []
     const load = taken.reduce((s, b) => s + (b.end - b.start), 0)
-    byTech.set(t.id, { shifts, taken, load, commission: commission.get(t.id) ?? 0, pct: Number(t.commission_pct) || 0 })
+    byTech.set(t.id, { shifts, taken, load, commission: commission.get(t.id) ?? 0, pct: Number(t.commission_pct) || 0, turns: turns.get(t.id) ?? [], checkin: checkins.get(t.id) ?? null })
   }
-  return { date, techs, qualified, byTech, cleanup: Math.max(0, cleanup) }
+  const m = suggestModeOf(mode)
+  return {
+    date, techs, qualified, byTech, cleanup: Math.max(0, cleanup), mode: m,
+    tieRank: tieRanks(techs, date, checkins),
+    // Check-ins only matter in wait-time mode
+    checkins: m === SUGGEST_WAIT ? checkins : new Map(), now: m === SUGGEST_WAIT ? now : null,
+    rotation: { ...ROTATION_DEFAULTS, ...rotation },
+  }
 }
 
 /** Two intervals clash if they overlap or sit closer together than `gap` minutes. */
@@ -61,17 +77,29 @@ function techFree(day, techId, iv, tentative) {
   const ctx = day.byTech.get(techId)
   if (!ctx) return false
   if (!ctx.shifts.some(s => iv.start >= s.start && iv.end <= s.end)) return false
+  if (notHereYet(day, techId, iv.start)) return false
   if (ctx.taken.some(b => clash(b, iv, b.kind === 'appt' ? day.cleanup : 0))) return false
   if (tentative.some(x => x.techId === techId && clash(x, iv, x.gi === iv.gi ? 0 : day.cleanup))) return false
   return true
+}
+
+/** A tech's wait time at `at`, counting services this booking already gives them. */
+export function waitAt(day, techId, at, tentative = []) {
+  const ctx = day.byTech.get(techId)
+  if (!ctx) return -Infinity
+  const extra = tentative.reduce((s, x) => s + (x.techId === techId && x.start <= at ? (x.minutes ?? 0) : 0), 0)
+  const blocks = ctx.taken.filter(b => b.kind === 'block')
+  return waitMinutes({ ...ctx, blocks }, at, day.rotation ?? ROTATION_DEFAULTS) - extra
 }
 
 /**
  * Qualified techs for a line: the requested tech; or for "any" — the tech who did
  * this guest's previous service first, then least commission today (counting what
  * this booking already gives them), then least booked time.
+ * Wait-time mode: after the previous-service tech, the most wait time at `at`,
+ * then the day's tie rotation.
  */
-function candidatesFor(day, line, prev, tentative) {
+function candidatesFor(day, line, prev, tentative, at = 0) {
   // An add-on is always done by the same tech as the service before it (its main),
   // so it inherits that tech and skips the per-service tech_services check.
   if (line.isAddon) {
@@ -84,8 +112,15 @@ function candidatesFor(day, line, prev, tentative) {
     const extra = tentative.reduce((s, x) => s + (x.techId === id ? x.commission : 0), 0)
     return (ctx?.commission ?? 0) + extra
   }
-  return day.techs.map(t => t.id)
-    .filter(id => day.qualified.has(`${id}:${line.serviceId}`))
+  const ids = day.techs.map(t => t.id).filter(id => day.qualified.has(`${id}:${line.serviceId}`))
+  if (day.mode === SUGGEST_WAIT) {
+    const wait = new Map(ids.map(id => [id, waitAt(day, id, at, tentative)]))
+    return ids.sort((a, b) =>
+      (b === prev ? 1 : 0) - (a === prev ? 1 : 0) ||
+      wait.get(b) - wait.get(a) ||
+      (day.tieRank.get(a) ?? 0) - (day.tieRank.get(b) ?? 0))
+  }
+  return ids
     .sort((a, b) =>
       (b === prev ? 1 : 0) - (a === prev ? 1 : 0) ||
       score(a) - score(b) ||
@@ -93,7 +128,12 @@ function candidatesFor(day, line, prev, tentative) {
 }
 
 function place(day, techId, l, iv) {
-  return { techId, start: iv.start, end: iv.end, gi: iv.gi, commission: (Number(l.price) || 0) * (day.byTech.get(techId)?.pct ?? 0) }
+  const requested = Boolean(l.techId || l.requested)
+  return {
+    techId, start: iv.start, end: iv.end, gi: iv.gi,
+    commission: (Number(l.price) || 0) * (day.byTech.get(techId)?.pct ?? 0),
+    minutes: turnMinutes(iv.end - iv.start, requested, day.rotation?.requestPct),
+  }
 }
 
 /**
@@ -102,9 +142,36 @@ function place(day, techId, l, iv) {
  * that day. `others`: lines already on the form [{ techId, start, end, gi, price }].
  */
 export function suggestTech(day, { serviceId, price = 0, start, end, gi = 0 }, others = []) {
-  const tentative = others.filter(o => o.techId).map(o => place(day, o.techId, { price: o.price }, o))
+  const tentative = others.filter(o => o.techId).map(o => place(day, o.techId, { price: o.price, requested: o.requested }, o))
   const iv = { start, end, gi }
-  return candidatesFor(day, { serviceId, techId: null }, null, tentative).find(id => techFree(day, id, iv, tentative)) ?? null
+  return candidatesFor(day, { serviceId, techId: null }, null, tentative, start).find(id => techFree(day, id, iv, tentative)) ?? null
+}
+
+/**
+ * The turn line at minute `at` (Today page, wait-time mode), regardless of service:
+ * every tech in line order (most wait time first, then the tie order), with
+ * whether they could take a client right now. `wait` is for ordering only —
+ * screens don't show it. A tech whose next booking starts within rotation.bookedSoonMin
+ * minutes isn't free (`bookedAt`) but keeps their place in line.
+ * Returns [{ techId, free, here, onShift, busyUntil, busyKind, bookedAt }].
+ */
+export function lineOrder(day, at) {
+  return day.techs.map(t => {
+    const ctx = day.byTech.get(t.id)
+    const onShift = ctx.shifts.some(s => at >= s.start && at < s.end)
+    const here = !notHereYet(day, t.id, at)
+    const busy = ctx.taken
+      .filter(b => b.start <= at && at < b.end + (b.kind === 'appt' ? day.cleanup : 0))
+      .sort((a, b) => b.end - a.end)[0] ?? null
+    const soon = busy ? null : ctx.taken
+      .filter(b => b.kind === 'appt' && b.start > at && b.start - at < (day.rotation?.bookedSoonMin ?? ROTATION_DEFAULTS.bookedSoonMin))
+      .sort((a, b) => a.start - b.start)[0] ?? null
+    return {
+      techId: t.id, onShift, here, free: onShift && here && !busy && !soon,
+      busyUntil: busy ? busy.end : null, busyKind: busy?.kind ?? null, bookedAt: soon ? soon.start : null,
+      wait: waitAt(day, t.id, at), rank: day.tieRank.get(t.id) ?? 999,
+    }
+  }).sort((a, b) => b.wait - a.wait || a.rank - b.rank)
 }
 
 /**
@@ -117,7 +184,7 @@ export function suggestTech(day, { serviceId, price = 0, start, end, gi = 0 }, o
 export function techsForWalkIn(day, { serviceId, start, end }) {
   const len = end - start
   const gap = b => (b.kind === 'appt' ? day.cleanup : 0)
-  const rank = new Map(candidatesFor(day, { serviceId, techId: null }, null, []).map((id, i) => [id, i]))
+  const rank = new Map(candidatesFor(day, { serviceId, techId: null }, null, [], start).map((id, i) => [id, i]))
   const fits = (id, s) => techFree(day, id, { start: s, end: s + len, gi: 0 }, [])
   const rows = day.techs.map(t => {
     const ctx = day.byTech.get(t.id)
@@ -185,7 +252,7 @@ export function assignAt(day, guests, start, opts = {}) {
     const s = slots[idx]
     const prevIdx = s.li > 0 ? slots.findIndex(x => x.gi === s.gi && x.li === s.li - 1) : -1
     const prev = prevIdx >= 0 ? chosen[prevIdx] : null
-    for (const techId of candidatesFor(day, s.line, prev, tentative)) {
+    for (const techId of candidatesFor(day, s.line, prev, tentative, s.start)) {
       if (!techFree(day, techId, s, tentative)) continue
       chosen[idx] = techId
       tentative.push(place(day, techId, s.line, s))
@@ -239,7 +306,7 @@ function assignTakingTurns(day, guests, start, { maxStay, step = 15 }) {
     if (li === g.lines.length) return guest(gi + 1, someoneAtStart)
     const l = g.lines[li]
     const iv = { start: t, end: t + l.duration, gi }
-    for (const techId of candidatesFor(day, l, prev, tentative)) {
+    for (const techId of candidatesFor(day, l, prev, tentative, iv.start)) {
       if (--budget <= 0) return false
       if (!techFree(day, techId, iv, tentative)) continue
       tentative.push(place(day, techId, l, iv))

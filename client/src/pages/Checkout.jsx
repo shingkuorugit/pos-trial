@@ -32,6 +32,9 @@ import { planStart, findConflicts, findUnavailable, toItems, cartFromAppointment
 import { fill } from '../utils/adminTranslations.js'
 import { dayLabel } from '../utils/bookLater.mjs'
 import { toast } from '../components/Toast.jsx'
+import { buildFairDay } from '../utils/fairDay.js'
+import { techsForWalkIn } from '../utils/availability.mjs'
+import { SUGGEST_WAIT, suggestModeOf } from '../utils/waitTime.mjs'
 
 const CART_KEY = 'checkout_cart'
 const LAST_KEY = 'checkout_last_sale'
@@ -96,6 +99,10 @@ export default function Checkout() {
   const [lastSale, setLastSale] = useState(() => readJson(LAST_KEY)) // { slipId, at, total, cart }
   const [now, setNow] = useState(() => Date.now())
   const [startBusy, setStartBusy] = useState(false)
+  // Staff recommendation → wait time: today's turns, the "Did the client ask for …?" question, its answer
+  const [turnLoad, setTurnLoad] = useState(null)
+  const [askReq, setAskReq] = useState(null)       // tech tapped who isn't next
+  const [reqFlag, setReqFlag] = useState(false)    // carried through the PIN step
   const [startPrompt, setStartPrompt] = useState(null) // { plan, conflicts, today } — tech not free for the whole service
   const [notice, setNotice] = useState('')
   const [voidCtx, setVoidCtx] = useState(null) // { kind: 'cancel', appt } | { kind: 'undo' }
@@ -208,6 +215,28 @@ export default function Checkout() {
   const undoMs = (Number(data?.settings.kiosk_undo_minutes) || 3) * 60000
   const undoLeft = lastSale ? lastSale.at + undoMs - now : 0
 
+  // ── Staff recommendation: "Accumulated wait time Minus service time" ──────
+  // Only the tech who is next is shown (no minutes), so the line stays simple for staff.
+  const waitMode = suggestModeOf(data?.settings.tech_suggest_mode) === SUGGEST_WAIT
+  useEffect(() => {
+    if (!waitMode || step !== 'pickTech') return
+    let alive = true
+    const today = torontoToday()
+    db.getDayLoad(today).then(d => { if (alive) setTurnLoad({ date: today, ...d }) }).catch(() => { if (alive) setTurnLoad(null) })
+    return () => { alive = false }
+  }, [waitMode, step])
+  const nextTechId = useMemo(() => {
+    if (!waitMode || !turnLoad || !draft || !data) return null
+    const ids = data.techs.filter(x => techCanDo(data.techServices, x.id, draft.main.id)).map(x => x.id)
+    // Same "no rows = can do everything" rule as the tiles
+    const rows = [...data.techServices, ...ids.filter(id => !data.techServices.some(r => r.tech_id === id)).map(id => ({ tech_id: id, service_id: draft.main.id }))]
+    const day = buildFairDay({ dayLoad: turnLoad, date: turnLoad.date, techs: data.techs, techServices: rows, cleanup: Number(data.settings.booking_cleanup_min ?? 5) || 0 })
+    if (!day) return null
+    const len = [draft.main, ...draft.addons].reduce((sum, x) => sum + (Number(x.duration_min) || 30), 0)
+    const start = floor5(salonNowMinutes())
+    return techsForWalkIn(day, { serviceId: draft.main.id, start, end: start + len }).find(r => r.free && ids.includes(r.techId))?.techId ?? null
+  }, [waitMode, turnLoad, draft, data])
+
   // Mains at least one active tech can do. A tech with no "who can do it" rows yet may do everything.
   const mains = useMemo(() => {
     if (!data) return []
@@ -225,15 +254,24 @@ export default function Checkout() {
   function finishInfo() { const r = returnStep; setReturnStep(null); if (r) setStep(r); else backToTech() }
 
   // The service is chosen first; this is "who is doing it" (PIN if that tech has one), then it goes on the cart.
+  // Wait-time mode: picking someone other than the tech who is next asks whether the client asked for them
+  // (a requested service costs that tech only half its minutes).
   function pickTech(x) {
-    setTechId(x.id)
-    if (usePins && x.has_pin && !verified.has(x.id)) setStep('pin')
-    else addToCart(x.id)
+    if (waitMode && nextTechId && x.id !== nextTechId) { setAskReq(x); return }
+    choose(x, false)
   }
 
-  function addToCart(tid, d = draft) {
+  function choose(x, requested) {
+    setAskReq(null)
+    setTechId(x.id); setReqFlag(requested)
+    if (usePins && x.has_pin && !verified.has(x.id)) setStep('pin')
+    else addToCart(x.id, draft, requested)
+  }
+
+  function addToCart(tid, d = draft, requested = false) {
     const priced = s => ({ service: s, price: s.price > 0 ? s.price : d.prices[s.id] })
-    setCart(c => addGroup(c, tid, priced(d.main), d.addons.map(priced)))
+    setCart(c => addGroup(c, tid, priced(d.main), d.addons.map(priced), requested))
+    setReqFlag(false)
     backToTech()
   }
 
@@ -387,10 +425,11 @@ export default function Checkout() {
     }
     return u || null
   }
-  // Techs who can do the chosen service, the free ones first.
+  // Techs who can do the chosen service, the free ones first (wait-time mode: the tech who is next first).
   const pickable = step === 'pickTech' && draft
     ? data.techs.filter(x => techCanDo(data.techServices, x.id, draft.main.id))
-        .map(x => ({ x, until: busyUntil(x.id) })).sort((a, b) => (a.until ? 1 : 0) - (b.until ? 1 : 0))
+        .map(x => ({ x, until: busyUntil(x.id) }))
+        .sort((a, b) => (b.x.id === nextTechId ? 1 : 0) - (a.x.id === nextTechId ? 1 : 0) || (a.until ? 1 : 0) - (b.until ? 1 : 0))
     : []
   const showInProgress = step === 'home' && (started.length > 0 || String(data.settings.use_appointments) !== 'false')
   const canUndo = step === 'home' && lastSale && undoLeft > 0
@@ -441,11 +480,11 @@ export default function Checkout() {
             pickable.length === 0
               ? <p className="text-xl text-gray-500">{t.wk_noTechs}</p>
               : <div className={gridClass(view)}>{pickable.map(({ x, until }) => (
-                  <TechTile key={x.id} view={view} tech={x} note={until ? fill(t.wk_busyTill, { time: timeOf(until) }) : null} onClick={() => pickTech(x)} />
+                  <TechTile key={x.id} view={view} tech={x} note={until ? fill(t.wk_busyTill, { time: timeOf(until) }) : null} next={x.id === nextTechId ? t.wk_nextTurn : null} onClick={() => pickTech(x)} />
                 ))}</div>
           )}
 
-          {step === 'pin' && tech && draft && <PinStep view={view} tech={tech} onCancel={backToTech} onOk={() => { setVerified(v => new Set(v).add(tech.id)); addToCart(tech.id) }} />}
+          {step === 'pin' && tech && draft && <PinStep view={view} tech={tech} onCancel={backToTech} onOk={() => { setVerified(v => new Set(v).add(tech.id)); addToCart(tech.id, draft, reqFlag) }} />}
 
           {step === 'home' && (mains.length === 0
             ? <p className="text-xl text-gray-500">{t.wk_noServices}</p>
@@ -648,6 +687,19 @@ export default function Checkout() {
           onRemoveClient={() => setCart(c => setClient(c, null))}
           onStart={String(data.settings.use_appointments) !== 'false' && !startBusy ? startService : null}
           onBookTime={String(data.settings.use_appointments) !== 'false' ? () => setStep('slots') : null} />
+
+        {askReq && (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">
+            <div className="w-full max-w-xl rounded-3xl bg-white p-8 shadow-2xl flex flex-col gap-5">
+              <p className="text-3xl font-bold text-gray-900">{fill(t.wk_askRequested, { name: askReq.name })}</p>
+              <button type="button" onClick={() => choose(askReq, true)}
+                className="min-h-16 rounded-2xl bg-green-600 text-white text-2xl font-bold hover:bg-green-700 active:bg-green-700">{fill(t.wk_reqYes, { name: askReq.name })}</button>
+              <button type="button" onClick={() => choose(askReq, false)}
+                className="min-h-16 rounded-2xl border-2 border-gray-300 bg-white text-2xl font-semibold text-gray-700 hover:bg-gray-100 active:bg-gray-100">{t.wk_reqNo}</button>
+              <button type="button" onClick={() => setAskReq(null)} className="min-h-12 text-lg font-semibold text-gray-500 hover:text-gray-800">{t.wk_back}</button>
+            </div>
+          </div>
+        )}
 
         {bookPrompt && (
           <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">

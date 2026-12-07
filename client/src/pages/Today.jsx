@@ -9,6 +9,7 @@ import { addDays, salonToUtc, utcToSalon, formatMinutes, formatDateLabel, techsW
 import { atLeast } from '../utils/roles.js'
 import { fill } from '../utils/adminTranslations.js'
 import SetupChecklist from '../components/SetupChecklist.jsx'
+import CheckInCard from '../components/CheckInCard.jsx'
 
 // Front desk home screen: what's happening today at a glance, plus the
 // buttons used most. Read-only — every tile links to the page that does the work.
@@ -96,6 +97,9 @@ export default function Today() {
       )}
 
       {isOwner && <SetupChecklist variant="nudge" />}
+
+      {/* Staff recommendation → wait time: front desk checks techs in as they arrive */}
+      <CheckInCard today={today} />
 
       {/* Needs attention */}
       {(alerts > 0 || waitingCheckout.length > 0) && (
