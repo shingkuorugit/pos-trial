@@ -2,7 +2,7 @@
 // appointment on the calendar (now, back to back per tech), warns when a tech
 // is not free for that long, and rebuilds a cart from an appointment so the
 // big checkout can take payment for it later.
-import { salonToUtc } from './schedule.mjs'
+import { salonToUtc, notWorking } from './schedule.mjs'
 
 /** Round down to a 5-minute mark, like the walk-in board. */
 export const floor5 = min => Math.floor(min / 5) * 5
@@ -40,6 +40,22 @@ export function findConflicts({ plan, items = [], blocks = [], today }) {
     if (hits[0]) out.push({ techId, kind: hits[0].kind, startMs: hits[0].s, endMs: hits[0].e, busyNow: hits[0].s <= from })
   }
   return out.sort((a, b) => a.startMs - b.startMs)
+}
+
+/**
+ * Techs in the plan who are not working today, with why: 'closed' (salon closed), 'time_off',
+ * 'dayOff' (their hours are set but not today, or a one-day change) or 'noHours' (no regular hours
+ * set at all). `shiftData` = { patterns, overrides, timeOff } as from db.getShiftData. `reason` is
+ * the owner's own note on the closed date / time off, when there is one. Only a warning: starting
+ * anyway is allowed, so hours can be set afterwards.
+ */
+export function findUnavailable({ plan, shiftData, today }) {
+  const out = []
+  for (const techId of [...new Set(plan.map(p => p.techId))]) {
+    const w = notWorking(shiftData, techId, today)
+    if (w) out.push({ techId, ...w })
+  }
+  return out
 }
 
 /** appointment_items rows for db.createAppointment (all one guest). */

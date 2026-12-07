@@ -1,6 +1,7 @@
 import { supabase } from './supabase.js'
 import { torontoToday } from '../utils/calculations.js'
-import { addDays, salonToUtc } from '../utils/schedule.mjs'
+import { addDays, salonToUtc, utcToSalon } from '../utils/schedule.mjs'
+import { findHoursProblems, newlyAffected } from '../utils/hoursProblems.mjs'
 import { isAddonCategory } from '../utils/serviceOrder.mjs'
 import { DUE_STATUSES, inProgressList } from '../utils/inProgress.mjs'
 import { resizeImageForUpload } from '../utils/imageResize.mjs'
@@ -959,6 +960,51 @@ export const db = {
     const { data, error } = await supabase.from('appointments').select(APPT_SELECT).eq('id', id).maybeSingle()
     if (error) throw new Error(error.message)
     return data ? sortApptItems(data) : null
+  },
+
+  /**
+   * Upcoming pending/booked appointments (today on) + the hours data to judge them against.
+   * Only the future services of each appointment are returned. { appointments, shiftData, techs, today }
+   */
+  async getHoursCheckData() {
+    const today = torontoToday()
+    const { data, error } = await supabase
+      .from('appointments').select('*, items:appointment_items!inner(*)')
+      .in('status', ['pending', 'booked'])
+      .eq('items.active', true).gte('items.start_at', salonToUtc(today, 0).toISOString())
+      .limit(1000)
+    if (error) throw new Error(error.message)
+    const appointments = (data ?? []).map(sortApptItems)
+    const last = appointments.reduce((m, a) => a.items.reduce((m2, i) => { const d = utcToSalon(i.start_at).date; return d > m2 ? d : m2 }, m), today)
+    const [shiftData, techs] = await Promise.all([db.getShiftData(today, last), db.getTechs()])
+    return { appointments, shiftData, techs, today }
+  },
+
+  /**
+   * Bookings whose tech is not on duty at the booked time (hours changed, time off, closed date…).
+   * [{ appt, issues }] earliest first — see utils/hoursProblems.mjs.
+   */
+  async getHoursProblems() {
+    const { appointments, shiftData, techs, today } = await db.getHoursCheckData()
+    const activeTechIds = new Set(techs.filter(x => x.is_active).map(x => x.id))
+    return findHoursProblems({ appointments, shiftData, activeTechIds, today })
+  },
+
+  /**
+   * Before saving a change to hours / time off / closed dates: which bookings would newly be left
+   * with nobody on duty. `change(shiftData)` returns the hours data as it would be after the save.
+   * Never throws — a failed check must not block saving — it returns { problems: [], techs: [] }.
+   */
+  async hoursChangeImpact(change) {
+    try {
+      const { appointments, shiftData, techs, today } = await db.getHoursCheckData()
+      const activeTechIds = new Set(techs.filter(x => x.is_active).map(x => x.id))
+      const before = findHoursProblems({ appointments, shiftData, activeTechIds, today })
+      const after = findHoursProblems({ appointments, shiftData: change(shiftData), activeTechIds, today })
+      return { problems: newlyAffected(before, after), techs }
+    } catch {
+      return { problems: [], techs: [] }
+    }
   },
 
   /** Online bookings staff haven't opened yet + bookings waiting for approval. */

@@ -28,7 +28,7 @@ import {
 } from '../utils/checkoutCart.mjs'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { salonNowMinutes, formatMinutes, utcToSalon } from '../utils/schedule.mjs'
-import { planStart, findConflicts, toItems, cartFromAppointment, floor5 } from '../utils/startService.mjs'
+import { planStart, findConflicts, findUnavailable, toItems, cartFromAppointment, floor5 } from '../utils/startService.mjs'
 import { fill } from '../utils/adminTranslations.js'
 import { dayLabel } from '../utils/bookLater.mjs'
 import { toast } from '../components/Toast.jsx'
@@ -266,7 +266,8 @@ export default function Checkout() {
       const plan = planStart({ cart, services: data.services, nowMin: floor5(salonNowMinutes()) })
       const day = await db.getDayLoad(today)
       const conflicts = findConflicts({ plan, items: day.items, blocks: day.blocks, today })
-      if (conflicts.length) setStartPrompt({ plan, conflicts, today })
+      const unavailable = findUnavailable({ plan, shiftData: day.shiftData, today })
+      if (conflicts.length || unavailable.length) setStartPrompt({ plan, conflicts, unavailable, today })
       else await commitStart(plan, today, false)
     } catch (e) {
       toast(`${t.wk_startFailed} (${e.message || e})`, 'error')
@@ -287,7 +288,7 @@ export default function Checkout() {
       toast(t.wk_started)
       newCustomer()
     } catch (e) {
-      if (e.code === 'OVERLAP') setStartPrompt({ plan, conflicts: [], today }) // someone booked it a moment ago
+      if (e.code === 'OVERLAP') setStartPrompt({ plan, conflicts: [], unavailable: [], today }) // someone booked it a moment ago
       else { setStartPrompt(null); toast(`${t.wk_startFailed} (${e.message || e})`, 'error') }
     }
     setStartBusy(false)
@@ -367,6 +368,11 @@ export default function Checkout() {
     const name = data.techs.find(x => x.id === c.techId)?.name ?? ''
     if (c.kind === 'blocked') return fill(t.wk_blockedAt, { name, time: timeOf(c.startMs) })
     return c.busyNow ? fill(t.wk_busyUntil, { name, time: timeOf(c.endMs) }) : fill(t.wk_apptAt, { name, time: timeOf(c.startMs) })
+  }
+  const unavailableLine = c => {
+    const name = data.techs.find(x => x.id === c.techId)?.name ?? ''
+    const why = { noHours: t.wk_why_noHours, dayOff: t.wk_why_dayOff, time_off: t.wk_why_timeOff, closed: t.wk_why_closed }[c.kind]
+    return fill(t.wk_unavailable, { name, reason: c.reason ? `${why}: ${c.reason}` : why })
   }
   // Until when a tech is in the chair right now (null = free). Only customers actually started count.
   const busyUntil = id => {
@@ -660,13 +666,14 @@ export default function Checkout() {
         {startPrompt && (
           <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">
             <div className="w-full max-w-xl rounded-3xl bg-white p-8 shadow-2xl flex flex-col gap-5">
+              {startPrompt.unavailable?.map(c => <p key={`u${c.techId}`} className="text-3xl font-bold text-gray-900">{unavailableLine(c)}</p>)}
               {startPrompt.conflicts.length
                 ? startPrompt.conflicts.map(c => <p key={c.techId} className="text-3xl font-bold text-gray-900">{conflictLine(c)}</p>)
-                : <p className="text-3xl font-bold text-gray-900">{t.cal_overlapMsg}</p>}
-              <p className="text-2xl text-gray-600">{t.wk_sureContinue}</p>
+                : !startPrompt.unavailable?.length && <p className="text-3xl font-bold text-gray-900">{t.cal_overlapMsg}</p>}
+              <p className="text-2xl text-gray-600">{startPrompt.unavailable?.length ? t.wk_startAnyway : t.wk_sureContinue}</p>
               <div className="grid grid-cols-2 gap-4">
                 <button type="button" disabled={startBusy} onClick={() => setStartPrompt(null)} className={bigBtn}>{t.wk_cancel}</button>
-                <button type="button" disabled={startBusy} onClick={() => commitStart(startPrompt.plan, startPrompt.today, true)}
+                <button type="button" disabled={startBusy} onClick={() => commitStart(startPrompt.plan, startPrompt.today, startPrompt.conflicts.length > 0 || !startPrompt.unavailable?.length)}
                   className="min-h-16 rounded-2xl bg-pink-600 text-white text-2xl font-bold disabled:opacity-40 hover:bg-pink-700 active:bg-pink-700">{t.wk_yesContinue}</button>
               </div>
             </div>

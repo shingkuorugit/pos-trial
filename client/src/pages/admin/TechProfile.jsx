@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { db } from '../../lib/db.js'
+import { confirmHoursChange } from '../../lib/hoursWarning.js'
+import { patternsAfterSave, patternsAfterEnd } from '../../utils/hoursProblems.mjs'
 import { torontoToday, fmt } from '../../utils/calculations.js'
 import {
   TECH_COLORS, techColor, patternForDate, formatShifts, shiftMinutes, formatHours,
@@ -345,7 +347,9 @@ function ShiftsCard({ techId, today, patterns, onSaved, report }) {
           for (const s of grid[w][d]) shifts.push({ week: w + 1, day: d + 1, start: s.start, end: s.end })
         }
       }
-      await db.saveShiftPattern(techId, { startDate, repeatWeeks, shifts })
+      const change = { startDate, repeatWeeks, shifts }
+      if (!await confirmHoursChange(sd => ({ ...sd, patterns: patternsAfterSave(sd.patterns, techId, change) }), t)) throw new Error(t.hp_notSaved)
+      await db.saveShiftPattern(techId, change)
       await onSaved()
       setEditing(false)
   }
@@ -354,6 +358,7 @@ function ShiftsCard({ techId, today, patterns, onSaved, report }) {
   async function clearShifts() {
     if (!confirm(t.tp_confirmClear)) return
     await run(async () => {
+      if (!await confirmHoursChange(sd => ({ ...sd, patterns: patternsAfterEnd(sd.patterns, techId, today) }), t)) throw new Error(t.hp_notSaved)
       await db.endShiftPatterns(techId, today)
       await onSaved()
       setEditing(false)
@@ -505,6 +510,8 @@ function TimeOffCard({ techId, today, timeOff, setTimeOff }) {
     if (!form.startDate) { setError(t.ad_pickStart); return }
     if (endDate < form.startDate) { setError(t.ad_endBefore); return }
     try {
+      const added = { tech_id: techId, start_date: form.startDate, end_date: endDate, reason: form.reason || null }
+      if (!await confirmHoursChange(sd => ({ ...sd, timeOff: [...sd.timeOff, added] }), t)) return
       const row = await db.addTimeOff({ techId, startDate: form.startDate, endDate, reason: form.reason })
       setTimeOff(list => [...list, row])
       setForm({ startDate: '', endDate: '', reason: '' })

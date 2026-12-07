@@ -42,6 +42,8 @@ export const legalEn = {
   tr_setup4: 'The Privacy Policy on your booking page mentions Google Analytics automatically while tracking is on (Settings → Privacy & terms).',
   // Clients → Email clients (pages/ClientEmail.jsx)
   ce_tab: "Email clients",
+  ce_sendButton: "Send out client emails",
+  ce_sendButtonHint: "Promotions, news and invites to create an online account.",
   ce_title: "Email clients",
   ce_intro: "Send news and offers to clients who agreed to get emails from you. Every email has an unsubscribe link, and clients who unsubscribe are taken off automatically.",
   ce_needMigration: "This needs a database update (migration 041) before it can be used. Ask IT to run it.",
@@ -120,6 +122,8 @@ export const legalVi = {
   tp_removed: 'Đã xoá ảnh',
   tp_hint: 'Bấm vào vòng tròn của thợ để thêm ảnh. Khách thấy ảnh khi chọn thợ online, nên dễ tìm lại thợ quen dù quên tên.',
   ce_tab: "Email khách",
+  ce_sendButton: "Gửi email cho khách",
+  ce_sendButtonHint: "Khuyến mãi, tin tức và lời mời tạo tài khoản online.",
   ce_title: "Gửi email cho khách",
   ce_intro: "Gửi tin tức và khuyến mãi cho khách đã đồng ý nhận email. Mỗi email có liên kết huỷ đăng ký, và khách huỷ sẽ tự động bị loại khỏi danh sách.",
   ce_needMigration: "Cần cập nhật cơ sở dữ liệu (migration 041) trước khi dùng. Hãy nhờ IT chạy.",

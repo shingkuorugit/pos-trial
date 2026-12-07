@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.15.1'
+export const WALKIN_VERSION = '0.15.2'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.15.2', notes: [
+    { en: 'Start service now also checks that the tech is working today. If they have time off, the salon is closed, today is not one of their days or their hours are not set, it says why (for example "hours not set") and asks "Would you like to start the service anyway?", so the service can start now and the hours be set later', vi: 'Bắt đầu dịch vụ nay cũng kiểm tra thợ có làm hôm nay không. Nếu thợ nghỉ phép, tiệm đóng cửa, hôm nay không phải ngày làm của thợ hoặc chưa đặt giờ làm, hệ thống nói rõ lý do (ví dụ "chưa đặt giờ làm") và hỏi "Bạn có muốn bắt đầu dịch vụ dù vậy không?", để bắt đầu ngay và đặt giờ sau' },
+  ] },
   { version: '0.15.1', notes: [
     { en: 'Setting or removing the access code or the owner void code now asks for your admin password again. Removing a code always asks; setting one asks unless you entered the password in the last 3 minutes', vi: 'Đặt hoặc xóa mã truy cập hay mã hủy của chủ nay phải nhập lại mật khẩu quản trị. Xóa mã luôn hỏi; đặt mã chỉ hỏi nếu bạn chưa nhập mật khẩu trong 3 phút qua' },
   ] },

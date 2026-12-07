@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import { Settings2, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin, Image as ImageIcon, Globe, Loader2 } from 'lucide-react'
@@ -489,6 +490,16 @@ export default function AdminSettings({ section = 'salon' }) {
       )}
 
       {section === 'emails' && <>
+      <Link to="/clients/email" className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-pink-600 px-5 py-4 text-white hover:bg-pink-700">
+        <span className="flex items-center gap-3 min-w-0">
+          <Mail size={20} className="shrink-0" />
+          <span className="min-w-0">
+            <span className="block font-semibold">{t.ce_sendButton}</span>
+            <span className="block text-xs text-white/80">{t.ce_sendButtonHint}</span>
+          </span>
+        </span>
+        <span aria-hidden="true">→</span>
+      </Link>
       {/* ── Notification Emails ── */}
       <div className="bg-white rounded-xl border border-gray-200 p-5">
         <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">

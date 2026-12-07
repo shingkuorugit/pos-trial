@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Plus, CalendarDays, BookOpen, Bell, CheckCircle2, Clock, Users, DollarSign, UserPlus } from 'lucide-react'
+import { Plus, CalendarDays, BookOpen, Bell, CheckCircle2, Clock, Users, DollarSign, UserPlus, AlertTriangle } from 'lucide-react'
 import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
-import { addDays, salonToUtc, utcToSalon, formatMinutes, formatDateLabel } from '../utils/schedule.mjs'
+import { addDays, salonToUtc, utcToSalon, formatMinutes, formatDateLabel, techsWithoutHours } from '../utils/schedule.mjs'
 import { atLeast } from '../utils/roles.js'
 import { fill } from '../utils/adminTranslations.js'
 import SetupChecklist from '../components/SetupChecklist.jsx'
@@ -31,8 +31,10 @@ export default function Today() {
       db.countBookingAlerts().catch(() => 0),
       db.getClose(today).catch(() => null),
       canSeeSales ? db.getSlipsByDate(today).catch(() => []) : Promise.resolve([]),
-    ]).then(([cal, techs, alerts, close, slips]) => {
-      if (alive) setState({ loading: false, appts: cal.appointments ?? [], techs, alerts, close, slips, nowMs: Date.now() })
+      db.getShiftData(today, today).then(d => d.patterns).catch(() => null), // null = couldn't load: don't warn
+      db.getHoursProblems().catch(() => []),
+    ]).then(([cal, techs, alerts, close, slips, patterns, hoursProblems]) => {
+      if (alive) setState({ loading: false, appts: cal.appointments ?? [], techs, alerts, close, slips, patterns, hoursProblems, nowMs: Date.now() })
     })
     load()
     const id = setInterval(load, 60000)
@@ -42,7 +44,8 @@ export default function Today() {
 
   if (state.loading) return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
 
-  const { appts, techs, alerts, close, slips, nowMs } = state
+  const { appts, techs, alerts, close, slips, patterns, hoursProblems, nowMs } = state
+  const noHours = patterns ? techsWithoutHours(techs, patterns, today) : []
   const techName = id => techs.find(x => x.id === id)?.name ?? ''
   const startOf = a => (a.items?.[0]?.start_at ? new Date(a.items[0].start_at) : null)
   const sorted = [...appts].sort((a, b) => (startOf(a)?.getTime() ?? 0) - (startOf(b)?.getTime() ?? 0))
@@ -69,6 +72,28 @@ export default function Today() {
         <QuickAction to="/clients" icon={UserPlus} label={t.td_clients} hide={!isOwner} />
         <QuickAction to="/daily-close" icon={BookOpen} label={t.td_close} />
       </div>
+
+      {hoursProblems.length > 0 && (
+        <Link to={`/calendar?date=${hoursProblems[0].issues[0].date}&appt=${hoursProblems[0].appt.id}`}
+          className="flex items-start gap-3 rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3 mb-6 hover:bg-red-100">
+          <AlertTriangle size={20} className="text-red-600 shrink-0 mt-0.5" />
+          <span className="text-sm text-red-900">
+            <span className="block font-semibold">{fill(t.td_noStaff, { n: hoursProblems.length })}</span>
+            <span className="block mt-0.5">{hoursProblems.slice(0, 3).map(p => `${p.appt.customer_name || '—'} · ${formatDateLabel(p.issues[0].date)} ${formatMinutes(p.issues[0].start)} (${techName(p.issues[0].techId) || '—'})`).join(' · ')}{hoursProblems.length > 3 ? ` · +${hoursProblems.length - 3}` : ''}</span>
+            <span className="block mt-0.5 text-red-700">{t.td_noStaffD}</span>
+          </span>
+        </Link>
+      )}
+
+      {noHours.length > 0 && (
+        <Link to="/staff-hours" className="flex items-start gap-3 rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3 mb-6 hover:bg-red-100">
+          <AlertTriangle size={20} className="text-red-600 shrink-0 mt-0.5" />
+          <span className="text-sm text-red-900">
+            <span className="block font-semibold">{fill(t.td_noHours, { names: noHours.map(x => x.name).join(', ') })}</span>
+            <span className="block mt-0.5">{t.td_noHoursD}</span>
+          </span>
+        </Link>
+      )}
 
       {isOwner && <SetupChecklist variant="nudge" />}
 

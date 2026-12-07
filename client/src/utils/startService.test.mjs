@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { planStart, findConflicts, toItems, cartFromAppointment, floor5 } from './startService.mjs'
-import { salonToUtc } from './schedule.mjs'
+import { planStart, findConflicts, findUnavailable, toItems, cartFromAppointment, floor5 } from './startService.mjs'
+import { salonToUtc, techHasHours, techsWithoutHours } from './schedule.mjs'
 
 const services = [
   { id: 'gel', name: 'Gel', duration_min: 45 }, { id: 'art', name: 'Art', duration_min: 15 }, { id: 'ped', name: 'Pedi', duration_min: 60 },
@@ -50,4 +50,47 @@ test('cart from appointment: add-on rides on the tech\'s main; finished appointm
   assert.deepEqual(c.client, { id: 'c1', name: 'Hoa' })
   assert.equal(cartFromAppointment({ ...appt, status: 'completed' }, { services, isAddon: () => false }).error, 'gone')
   assert.equal(cartFromAppointment({ ...appt, items: [{ ...appt.items[0], service_id: 'zzz' }] }, { services, isAddon: () => false }).error, 'missingService')
+})
+
+// ── not working today ──────────────────────────────────────────────────────
+test('findUnavailable: says why a tech is not working today', () => {
+  const plan = [{ techId: 'A' }, { techId: 'B' }, { techId: 'C' }, { techId: 'D' }]
+  const monday = '2026-12-07' // a Monday
+  const wk = [{ day: 1, week: 1, start: '09:00', end: '17:00' }]
+  const shiftData = {
+    patterns: [
+      { tech_id: 'A', start_date: '2026-01-05', end_date: null, repeat_weeks: 1, shifts: wk },
+      { tech_id: 'B', start_date: '2026-01-05', end_date: null, repeat_weeks: 1, shifts: [{ day: 2, week: 1, start: '09:00', end: '17:00' }] },
+      { tech_id: 'C', start_date: '2026-01-05', end_date: null, repeat_weeks: 1, shifts: wk },
+    ],
+    overrides: [],
+    timeOff: [{ tech_id: 'C', start_date: monday, end_date: monday, reason: 'Vacation' }],
+  }
+  const r = findUnavailable({ plan, shiftData, today: monday })
+  assert.deepEqual(r.map(x => [x.techId, x.kind]), [['B', 'dayOff'], ['C', 'time_off'], ['D', 'noHours']])
+  assert.equal(r[1].reason, 'Vacation')
+})
+
+test('findUnavailable: working techs and a closed salon', () => {
+  const day = '2026-12-07'
+  const shiftData = { patterns: [{ tech_id: 'A', start_date: '2026-01-05', repeat_weeks: 1, shifts: [{ day: 1, week: 1, start: '09:00', end: '17:00' }] }], overrides: [], timeOff: [] }
+  assert.deepEqual(findUnavailable({ plan: [{ techId: 'A' }], shiftData, today: day }), [])
+  const closed = { ...shiftData, timeOff: [{ tech_id: null, start_date: day, end_date: day, reason: 'Holiday' }] }
+  assert.deepEqual(findUnavailable({ plan: [{ techId: 'A' }], shiftData: closed, today: day }), [{ techId: 'A', kind: 'closed', reason: 'Holiday' }])
+  // a one-day change with no shifts = day off, not "hours not set"
+  const off = { ...shiftData, overrides: [{ tech_id: 'A', date: day, shifts: [] }] }
+  assert.equal(findUnavailable({ plan: [{ techId: 'A' }], shiftData: off, today: day })[0].kind, 'dayOff')
+})
+
+test('techsWithoutHours: nobody can be booked without regular hours that are still running', () => {
+  const day = '2026-12-07'
+  const sh = [{ day: 1, week: 1, start: '09:00', end: '17:00' }]
+  const patterns = [
+    { tech_id: 'A', end_date: null, shifts: sh },
+    { tech_id: 'B', end_date: '2026-06-30', shifts: sh },  // ended
+    { tech_id: 'C', end_date: null, shifts: [] },          // nothing in it
+  ]
+  const techs = [{ id: 'A', name: 'A' }, { id: 'B', name: 'B' }, { id: 'C', name: 'C' }, { id: 'D', name: 'D' }, { id: 'E', name: 'E', is_active: false }]
+  assert.deepEqual(techsWithoutHours(techs, patterns, day).map(x => x.id), ['B', 'C', 'D'])
+  assert.equal(techHasHours(patterns, 'A', day), true)
 })

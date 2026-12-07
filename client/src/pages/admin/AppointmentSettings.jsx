@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
+import { confirmHoursChange } from '../../lib/hoursWarning.js'
 import { fmt, torontoToday } from '../../utils/calculations.js'
 import { formatDateLabel } from '../../utils/schedule.mjs'
 import { useLanguage } from '../../context/LanguageContext'
@@ -149,6 +150,8 @@ export default function AppointmentSettings() {
     if (!startDate) { setClosureError(t.ad_pickStart); return }
     if (endDate < startDate) { setClosureError(t.ad_endBefore); return }
     try {
+      const added = { tech_id: null, start_date: startDate, end_date: endDate, reason: reason || null }
+      if (!await confirmHoursChange(sd => ({ ...sd, timeOff: [...sd.timeOff, added] }), t)) return
       const row = await db.addTimeOff({ techId: null, startDate, endDate, reason })
       setClosures(c => [...c, row].sort((a, b) => a.start_date.localeCompare(b.start_date)))
       setNewClosure({ startDate: '', endDate: '', reason: '' })

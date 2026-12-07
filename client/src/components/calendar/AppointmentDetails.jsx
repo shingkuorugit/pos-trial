@@ -14,7 +14,7 @@ const MANUAL_STATUSES = ['booked', 'arrived', 'started', 'no_show']
 
 export default function AppointmentDetails({
   t, appt, techs, canEdit, isManager, onClose, onEdit, onStatus, onApprove, onDecline, onCancelAppt, onCheckout, onSetPrice,
-  quickPricesFor = () => [], onChangeRequestHandled = null,
+  quickPricesFor = () => [], onChangeRequestHandled = null, hoursIssues = null,
 }) {
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [reason, setReason] = useState('')
@@ -165,6 +165,12 @@ export default function AppointmentDetails({
                         {tech?.name ?? '—'}
                         {it.tech_requested && <Heart size={11} className="text-pink-500 fill-pink-500" />}
                       </p>
+                      {hoursIssues?.get(it.id) && !done && (
+                        <p className="text-xs font-semibold text-red-700 mt-0.5 flex items-start gap-1">
+                          <AlertTriangle size={11} className="shrink-0 mt-0.5" />
+                          {t.hp_item.replace('{tech}', tech?.name ?? '').replace('{reason}', t[`hp_reason_${hoursIssues.get(it.id).kind}`] ?? '')}
+                        </p>
+                      )}
                       {tech && !tech.is_active && !done && (
                         <p className="text-xs text-amber-700 mt-0.5 flex items-center gap-1">
                           <AlertTriangle size={11} className="shrink-0" /> {t.cal_techInactive}

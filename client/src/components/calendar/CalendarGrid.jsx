@@ -269,6 +269,7 @@ function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPo
   const icons = (
     <>
       {tbd && <AlertCircle size={12} className="shrink-0 text-white fill-red-600" aria-label={priceTbdLabel} />}
+      {!isBlock && ev.hoursProblem && <AlertTriangle size={11} className="shrink-0 text-white fill-red-600" aria-label="No staff on duty for this booking" />}
       {!isBlock && ev.techInactive && <AlertTriangle size={11} className="shrink-0 text-white fill-amber-600" aria-label="Staff inactive — reassign this appointment" />}
       {!isBlock && ev.appt.source === 'online' && <Globe size={10} className="shrink-0" />}
       {!isBlock && ev.item?.tech_requested && <Heart size={10} className="shrink-0 fill-current" />}
@@ -289,7 +290,7 @@ function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPo
       className={`absolute z-10 rounded-md overflow-hidden text-[11px] leading-[13px] px-1.5 py-0.5 shadow-sm transition ${
         ev.draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
       } ${faded ? 'opacity-40' : dim ? 'opacity-60' : ''} ${linked ? 'ring-2 ring-gray-800/60 z-[11]' : ''} ${
-        status === 'pending' ? 'outline-2 outline-dashed outline-amber-500 -outline-offset-2' : ''
+        ev.hoursProblem ? 'outline-2 outline-red-600 -outline-offset-2' : status === 'pending' ? 'outline-2 outline-dashed outline-amber-500 -outline-offset-2' : ''
       } ${status === 'no_show' ? 'line-through' : ''}`}
       style={{
         top, height, left, width,
@@ -300,7 +301,7 @@ function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPo
         color: '#1f2937',
         touchAction: 'manipulation',
       }}
-      title={`${range} ${ev.label}${ev.sublabel ? ' · ' + ev.sublabel : ''}${tbd ? ` · ⚠ ${priceTbdLabel}` : ''}${ev.techInactive ? ' · ⚠ Staff inactive — reassign this appointment' : ''}`}
+      title={`${range} ${ev.label}${ev.sublabel ? ' · ' + ev.sublabel : ''}${tbd ? ` · ⚠ ${priceTbdLabel}` : ''}${ev.techInactive ? ' · ⚠ Staff inactive — reassign this appointment' : ''}${ev.hoursProblem ? ' · ⚠ No staff on duty for this booking — move it' : ''}`}
     >
       {lines === 3 && (
         <>

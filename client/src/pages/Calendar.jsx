@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, Footprints, Utensils, FileUp } from 'lucide-react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, AlertTriangle, Footprints, Utensils, FileUp } from 'lucide-react'
 import { db, hasOpenChangeRequest } from '../lib/db.js'
 import { parseEmailPrefs, STAFF_ACTION_EMAIL } from '../utils/emailPrefs.mjs'
 import { useAuth } from '../context/AuthContext'
@@ -9,7 +9,7 @@ import { useWalkinOn } from '../hooks/useWalkin.js'
 import { torontoToday, fmt } from '../utils/calculations.js'
 import {
   addDays, mondayOf, weekDates, formatDateLabel, shiftsForDate, toMinutes, formatShifts,
-  salonToUtc, utcToSalon, salonNowMinutes, techColor, formatMinutes,
+  salonToUtc, utcToSalon, salonNowMinutes, techColor, formatMinutes, techsWithoutHours,
 } from '../utils/schedule.mjs'
 import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged, assignApptColors, CLEANUP_HATCH, needsPrice, isLunchBlock } from '../utils/calendar.js'
 import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
@@ -78,6 +78,8 @@ export default function Calendar() {
   const [blockModal, setBlockModal] = useState(null)
   const [slotMenu, setSlotMenu] = useState(null)  // { x, y, col, minutes }
   const [alerts, setAlerts] = useState([])
+  const [regPatterns, setRegPatterns] = useState(null) // regular-hours patterns (null = not loaded: don't warn)
+  const [hoursProblems, setHoursProblems] = useState([]) // bookings with nobody on duty (utils/hoursProblems.mjs)
   const [alertsOpen, setAlertsOpen] = useState(false)
   const [confirmState, setConfirmState] = useState(null)
 
@@ -128,14 +130,15 @@ export default function Calendar() {
     let cancelled = false
     const fromIso = salonToUtc(fromDate, 0).toISOString()
     const toIso = salonToUtc(addDays(toDate, 1), 0).toISOString()
-    Promise.all([db.getShiftData(fromDate, toDate), db.getCalendarData(fromIso, toIso), db.getBookingAlerts()])
-      .then(([sd, cd, al]) => {
+    Promise.all([db.getShiftData(fromDate, toDate), db.getCalendarData(fromIso, toIso), db.getBookingAlerts(), db.getHoursProblems().catch(() => null), db.getShiftData(today, today).then(d => d.patterns).catch(() => null)])
+      .then(([sd, cd, al, hp, pats]) => {
         if (cancelled) return
-        setShiftData(sd); setCal(cd); setAlerts(al); setLoading(false); setError('')
+        if (pats) setRegPatterns(pats)
+        setShiftData(sd); setCal(cd); setAlerts(al); if (hp) setHoursProblems(hp); setLoading(false); setError('')
       })
       .catch(err => { if (!cancelled) { setError(err.message); setLoading(false) } })
     return () => { cancelled = true }
-  }, [fromDate, toDate, reloadKey])
+  }, [fromDate, toDate, reloadKey, today])
 
   // Refresh every minute and when the tab regains focus (new online bookings)
   useEffect(() => {
@@ -206,6 +209,13 @@ export default function Calendar() {
   // ── Events ──
   const apptColors = useMemo(() => assignApptColors(cal.appointments), [cal])
   const activeTechIds = useMemo(() => new Set(techs.map(x => x.id)), [techs])
+  // service item id -> why nobody is on duty for it (stays until the booking is moved or the hours fixed)
+  const problemByItem = useMemo(() => new Map(hoursProblems.flatMap(p => p.issues.map(i => [i.itemId, i]))), [hoursProblems])
+  // The bell: bookings with no staff on duty (red, until resolved) + the usual new / pending alerts
+  const bellList = useMemo(() => {
+    const ids = new Set(hoursProblems.map(p => p.appt.id))
+    return [...hoursProblems.map(p => p.appt), ...alerts.filter(a => !ids.has(a.id))]
+  }, [hoursProblems, alerts])
 
   const events = useMemo(() => {
     const out = []
@@ -229,6 +239,7 @@ export default function Calendar() {
           color: apptColors.get(appt.id),
           cleanupAfter: continues || appt.status === 'no_show' ? 0 : cleanup,
           techInactive: !activeTechIds.has(it.tech_id) && LIVE_STATUSES.includes(appt.status),
+          hoursProblem: problemByItem.has(it.id),
         })
       }
     }
@@ -245,7 +256,7 @@ export default function Calendar() {
       })
     }
     return out
-  }, [cal, view, weekTech, rangeDates, date, canDragItem, isManager, myTechId, t, apptColors, cleanup, activeTechIds])
+  }, [cal, view, weekTech, rangeDates, date, canDragItem, isManager, myTechId, t, apptColors, cleanup, activeTechIds, problemByItem])
 
   // Services on screen still waiting for a price (earliest first) — reception fills these in spare time
   const tbdEvents = useMemo(
@@ -417,10 +428,22 @@ export default function Calendar() {
     ? `${formatDateLabel(rangeDates[0], { month: 'short', day: 'numeric' })} – ${formatDateLabel(rangeDates[6], { month: 'short', day: 'numeric', year: 'numeric' })}`
     : formatDateLabel(date, { weekday: 'long', month: 'long', day: 'numeric' })
   const step = view === 'week' ? 7 : 1
-  const alertCount = isManager ? alerts.length : 0 // new-booking alerts are for the front desk
+  const alertCount = isManager ? bellList.length : 0 // new-booking alerts are for the front desk
+  const hasHoursProblem = isManager && hoursProblems.length > 0
+
+  const noHours = isManager && regPatterns ? techsWithoutHours(techs, regPatterns, today) : []
 
   return (
     <div>
+      {noHours.length > 0 && (
+        <Link to="/staff-hours" className="flex items-start gap-3 rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3 mb-3 hover:bg-red-100">
+          <AlertTriangle size={20} className="text-red-600 shrink-0 mt-0.5" />
+          <span className="text-sm text-red-900">
+            <span className="block font-semibold">{t.td_noHours.replace('{names}', noHours.map(x => x.name).join(', '))}</span>
+            <span className="block mt-0.5">{t.td_noHoursD}</span>
+          </span>
+        </Link>
+      )}
       {/* ── Toolbar ── */}
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <button onClick={() => setNav({ date: today })}
@@ -435,15 +458,16 @@ export default function Calendar() {
 
         {isManager && <div className="relative">
           <button onClick={() => setAlertsOpen(o => !o)}
-            className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium border ${alertCount ? 'border-pink-300 bg-pink-50 text-pink-700' : 'border-gray-300 bg-white text-gray-600'}`}>
-            <Bell size={15} />
+            className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium border ${hasHoursProblem ? 'border-red-400 bg-red-50 text-red-700' : alertCount ? 'border-pink-300 bg-pink-50 text-pink-700' : 'border-gray-300 bg-white text-gray-600'}`}>
+            {hasHoursProblem ? <AlertTriangle size={15} /> : <Bell size={15} />}
             {alertCount > 0 ? `${alertCount} ${t.cal_new}` : ''}
           </button>
           {alertsOpen && (
-            <AlertsDropdown t={t} alerts={alerts} techs={techs}
+            <AlertsDropdown t={t} alerts={bellList} techs={allTechs} problems={hoursProblems}
               onPick={a => {
                 setAlertsOpen(false)
-                const d = a.items[0] ? utcToSalon(a.items[0].start_at).date : date
+                const prob = hoursProblems.find(p => p.appt.id === a.id)
+                const d = prob ? prob.issues[0].date : a.items[0] ? utcToSalon(a.items[0].start_at).date : date
                 setNav({ date: d })
                 openAppointment(a.id)
               }}
@@ -571,6 +595,7 @@ export default function Calendar() {
                 onSetPrice={async (itemId, price) => { await db.setAppointmentItemPrice(panelAppt.id, itemId, price); reload() }}
                 onChangeRequestHandled={isManager ? async () => { await db.markChangeRequestHandled(panelAppt.id); notifyBookingAlertsChanged(); reload() } : null}
                 quickPricesFor={serviceId => quickPricesOf(services.find(s => s.id === serviceId))}
+                hoursIssues={problemByItem}
               />
             )}
             {panel.mode === 'view' && !panelAppt && (
@@ -693,7 +718,7 @@ function defaultStart(today, date) {
   return Math.min(Math.ceil(now / 15) * 15, 22 * 60)
 }
 
-function AlertsDropdown({ t, alerts, techs, onPick, onClose }) {
+function AlertsDropdown({ t, alerts, techs, problems = [], onPick, onClose }) {
   return (
     <>
       <div className="fixed inset-0 z-30" onClick={onClose} />
@@ -706,9 +731,10 @@ function AlertsDropdown({ t, alerts, techs, onPick, onClose }) {
             const s = first ? utcToSalon(first.start_at) : null
             const style = STATUS_STYLE[a.status] ?? STATUS_STYLE.booked
             const techNames = [...new Set(a.items.map(it => techs.find(x => x.id === it.tech_id)?.name).filter(Boolean))].join(', ')
+            const prob = problems.find(p => p.appt.id === a.id)?.issues[0]
             return (
-              <button key={a.id} onClick={() => onPick(a)} className="w-full text-left px-4 py-3 border-b border-gray-50 hover:bg-gray-50 flex gap-3">
-                <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${style.dot}`} />
+              <button key={a.id} onClick={() => onPick(a)} className={`w-full text-left px-4 py-3 border-b border-gray-50 flex gap-3 ${prob ? 'bg-red-50 hover:bg-red-100' : 'hover:bg-gray-50'}`}>
+                {prob ? <AlertTriangle size={14} className="mt-1 shrink-0 text-red-600" /> : <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${style.dot}`} />}
                 <span className="min-w-0 flex-1">
                   <span className="flex justify-between gap-2">
                     <span className="font-medium text-gray-900 truncate">{a.customer_name}</span>
@@ -716,6 +742,7 @@ function AlertsDropdown({ t, alerts, techs, onPick, onClose }) {
                   </span>
                   {s && <span className="block text-xs text-gray-600">{formatDateLabel(s.date)} · {formatMinutes(s.minutes)}</span>}
                   <span className="block text-xs text-gray-400 truncate">{a.items.map(it => it.service_name).join(', ')}{techNames ? ` · ${techNames}` : ''}</span>
+                  {prob && <span className="block text-xs font-semibold text-red-700 mt-0.5">{t.hp_row.replace('{tech}', techs.find(x => x.id === prob.techId)?.name ?? '').replace('{reason}', t[`hp_reason_${prob.kind}`] ?? prob.kind)}</span>}
                   {hasOpenChangeRequest(a) && <span className="block text-xs font-medium text-amber-700 mt-0.5 truncate">{t.cal_changeRequested}: “{a.change_request}”</span>}
                   {a.status === 'pending' && <span className="block text-xs font-medium text-amber-700 mt-0.5">{t.cal_status_pending}</span>}
                   {a.status === 'cancelled' && <span className="block text-xs font-medium text-red-600 mt-0.5">{t.cal_cancelledByClient}</span>}

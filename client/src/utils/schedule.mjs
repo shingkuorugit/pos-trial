@@ -168,6 +168,32 @@ export function shiftsForDate(data, techId, dateStr) {
   return { shifts: regular, source: regular.length ? 'regular' : 'none' }
 }
 
+/**
+ * Does a tech have regular hours from `dateStr` onwards? (a pattern with at least one shift that
+ * hasn't ended). Without it nobody can book them online, however far ahead.
+ */
+export function techHasHours(patterns, techId, dateStr) {
+  return (patterns ?? []).some(p => p.tech_id === techId && (p.shifts ?? []).length > 0 && (!p.end_date || p.end_date >= dateStr))
+}
+
+/**
+ * Why a tech has no shift on a date, or null when they do work: { kind, reason } with kind
+ * 'closed' (salon closed) | 'time_off' | 'dayOff' (hours set, not that day / empty one-day change)
+ * | 'noHours' (no regular hours at all). `reason` = the owner's own note, when there is one.
+ */
+export function notWorking(shiftData, techId, dateStr) {
+  const r = shiftsForDate(shiftData ?? {}, techId, dateStr)
+  if (r.shifts.length) return null
+  let kind = r.source === 'closed' ? 'closed' : r.source === 'time_off' ? 'time_off' : 'dayOff'
+  if (r.source === 'none' && !techHasHours(shiftData?.patterns, techId, dateStr)) kind = 'noHours'
+  return { kind, reason: r.reason ?? '' }
+}
+
+/** Active techs with no regular hours set (see techHasHours). */
+export function techsWithoutHours(techs, patterns, dateStr) {
+  return (techs ?? []).filter(x => x.is_active !== false && !techHasHours(patterns, x.id, dateStr))
+}
+
 // ── Tech calendar colours (pastel palette) ──────────────────────────────────
 export const TECH_COLORS = [
   '#93c5fd', '#f9a8d4', '#86efac', '#fcd34d', '#c4b5fd',
