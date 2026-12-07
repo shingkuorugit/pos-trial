@@ -139,6 +139,9 @@ async function loadSettings(admin) {
     minNotice: Math.max(0, num(s.booking_min_notice_min, 120)),
     maxAdvance: Math.max(1, num(s.booking_max_advance_days, 60)),
     cutoffHours: Math.max(0, num(s.booking_cancel_cutoff_hours, 24)),
+    // Owner switch (Online booking → rules): clients may cancel online any time before the visit starts,
+    // so the slot reopens instantly instead of waiting for staff. Reschedules still follow the notice window.
+    cancelAnytime: s.booking_cancel_anytime === 'true',
     threshold: Math.max(0, num(s.booking_approval_threshold, 0)),
     maxGroup: Math.min(10, Math.max(1, num(s.booking_max_group_size, 4))),
     cleanup: Math.min(60, Math.max(0, num(s.booking_cleanup_min, 5))),
@@ -703,6 +706,12 @@ function firstStartMs(appt) {
   return Math.min(...(appt.items ?? []).map(it => Date.parse(it.start_at)))
 }
 
+/** May the client cancel this booking online right now? Inside the notice window only when the owner allows cancelling any time. */
+function canCancel(appt, settings) {
+  if (canChange(appt, settings)) return true
+  return !!settings.cancelAnytime && ['pending', 'booked'].includes(appt.status) && firstStartMs(appt) > Date.now()
+}
+
 function canChange(appt, settings) {
   return ['pending', 'booked'].includes(appt.status) && firstStartMs(appt) - Date.now() >= settings.cutoffHours * 3600000
 }
@@ -985,7 +994,7 @@ const actions = {
       .filter(a => ACTIVE_STATUSES.includes(a.status) && Math.max(...a.items.map(it => Date.parse(it.end_at))) > now)
       .sort((a, b) => firstStartMs(a) - firstStartMs(b))
       .map(a => {
-        const s = { token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs, settings.taxRate) }
+        const s = { token: a.manage_token, canChange: canChange(a, settings), canCancel: canCancel(a, settings), ...summarize(a, new Map(), techs, settings.taxRate) }
         // Phone + last name are easy to know; the booking ID is what proves it's
         // the client (it unlocks account creation), so don't reveal it here.
         if (body.code == null) s.code = null
@@ -1145,7 +1154,7 @@ const actions = {
     const upcoming = check(appts, 'appointments')
       .filter(a => (a.items ?? []).length && Math.max(...a.items.map(it => Date.parse(it.end_at))) > now)
       .sort((a, b) => firstStartMs(a) - firstStartMs(b))
-      .map(a => ({ token: a.manage_token, canChange: canChange(a, settings), ...summarize(a, new Map(), techs, settings.taxRate) }))
+      .map(a => ({ token: a.manage_token, canChange: canChange(a, settings), canCancel: canCancel(a, settings), ...summarize(a, new Map(), techs, settings.taxRate) }))
     // With email set up, visit history waits until the client has proved the address is theirs
     const emailEnabled = accountEmailsOn(settings)
     const historyLocked = emailEnabled && !acct.email_verified_at
@@ -1402,9 +1411,10 @@ const actions = {
     const settings = await loadSettings(admin)
     const appt = await loadForChange(admin, body)
     if (appt.status === 'cancelled') return { ok: true }
-    if (!canChange(appt, settings)) {
+    if (!canCancel(appt, settings)) {
       throw new PublicError(403, `Bookings can only be cancelled online up to ${settings.cutoffHours} hours before. Please call the salon.`)
     }
+    const lateCancel = !canChange(appt, settings) // inside the notice window (owner allows cancelling any time)
     const { error } = await admin.from('appointments').update({
       status: 'cancelled', cancelled_at: new Date().toISOString(), cancelled_by_customer: true,
       cancel_reason: 'Cancelled by client online', seen_by_staff: false,
@@ -1418,7 +1428,7 @@ const actions = {
         `Email: ${appt.customer_email || 'N/A'}`,
         `Booking ID: ${appt.booking_code ?? 'N/A'}`,
         '',
-        'Cancelled by client online.',
+        lateCancel ? `Cancelled by client online, inside the ${settings.cutoffHours}-hour notice window. The time is open again.` : 'Cancelled by client online.',
       ].join('\n'),
       replyTo: appt.customer_email || undefined,
     })
@@ -1472,7 +1482,7 @@ const actions = {
       kind: 'rescheduled', summary, appt, salon: salonFor(settings), baseUrl: siteBaseUrl(req),
     }))
     // The caller already proved the booking ID (loadForChange), so it's fine to return it
-    return { token: appt.manage_token, canChange: true, ...summary }
+    return { token: appt.manage_token, canChange: true, canCancel: true, ...summary }
   },
 }
 

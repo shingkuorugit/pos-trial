@@ -41,6 +41,7 @@ export function legalInfoFromSettings(s = {}) {
     contactEmail: clean(s.legal_contact_email, 200),
     contactPhone: clean(s.legal_contact_phone, 40),
     cutoffHours: Math.max(0, num(s.booking_cancel_cutoff_hours, 24)),
+    cancelAnytime: String(s.booking_cancel_anytime ?? '') === 'true',
     approvalThreshold: Math.max(0, num(s.booking_approval_threshold, 0)),
     analytics: !!normalizeGtmId(s.gtm_id),
     privacyExtra: richOrEmpty(s.legal_privacy_extra),
@@ -183,7 +184,9 @@ export function termsOfService(info) {
       ] },
     ] },
     { heading: 'Changing or cancelling', blocks: [
-      h > 0
+      h > 0 && info.cancelAnytime
+        ? `You can cancel online, using your booking ID, any time before your appointment starts, and the time is released straight away. You can reschedule online up to ${h} hour${h === 1 ? '' : 's'} before your appointment; after that, please call the salon or send a change request from the Manage booking page.`
+        : h > 0
         ? `You can cancel or reschedule online, using your booking ID, up to ${h} hour${h === 1 ? '' : 's'} before your appointment. After that, please call the salon or send a change request from the Manage booking page, and we will do our best to help.`
         : 'You can cancel or reschedule online, using your booking ID, any time before your appointment.',
       'Please let us know as early as you can if you can\'t come, so someone else can have the time.',

@@ -42,12 +42,13 @@ const DEFAULTS = {
   booking_min_notice_min: 120,
   booking_max_advance_days: 60,
   booking_cancel_cutoff_hours: 24,
+  booking_cancel_anytime: false,
   booking_approval_threshold: 0,
   booking_max_group_size: 4,
   booking_email_confirmations: false,
 }
 
-const BOOL_KEYS = ['booking_enabled', 'booking_email_confirmations']
+const BOOL_KEYS = ['booking_enabled', 'booking_email_confirmations', 'booking_cancel_anytime']
 
 function asBool(v) { return v === true || v === 'true' }
 
@@ -241,6 +242,9 @@ export default function AppointmentSettings() {
                 />
                 <span className="text-sm text-gray-500">{t.as_hoursUnit}</span>
               </div>
+            </Row>
+            <Row label={t.as_cancelAny} hint={rules.booking_cancel_anytime ? t.as_cancelAnyOnH : t.as_cancelAnyOffH}>
+              <Toggle on={rules.booking_cancel_anytime} onClick={() => setRule('booking_cancel_anytime', !rules.booking_cancel_anytime)} />
             </Row>
           </Section>
 

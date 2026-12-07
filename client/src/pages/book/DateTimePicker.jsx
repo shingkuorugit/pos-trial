@@ -44,11 +44,6 @@ export default function DateTimePicker({ today, lastDate, fetchSlots, selected, 
   // every option is equally good and highlighting one would be meaningless.
   const spreadValues = [...new Set(times.map(t => t.spread))]
   const bestSpread = spreadValues.length > 1 ? Math.min(...spreadValues) : null
-  const groups = [
-    ['Morning', times.filter(t => t.start < 12 * 60)],
-    ['Afternoon', times.filter(t => t.start >= 12 * 60 && t.start < 17 * 60)],
-    ['Evening', times.filter(t => t.start >= 17 * 60)],
-  ].filter(([, list]) => list.length)
 
   const monthLabel = formatDateLabel(days[0] ?? from, { month: 'long', year: 'numeric' })
   const canBack = from > today
@@ -93,9 +88,9 @@ export default function DateTimePicker({ today, lastDate, fetchSlots, selected, 
         })}
       </div>
 
-      {afterDates && <div className="mt-3">{afterDates}</div>}
+      {afterDates && <div className="mt-6">{afterDates}</div>}
 
-      <div className="mt-4 min-h-[160px]">
+      <div className="mt-6 min-h-[160px]">
         {loading && (
           <div className="flex items-center justify-center gap-2 py-10 text-sm text-gray-400">
             <Loader2 size={16} className="animate-spin" /> Finding available times…
@@ -117,11 +112,10 @@ export default function DateTimePicker({ today, lastDate, fetchSlots, selected, 
         {data && date && (
           <div className="flex flex-col gap-4">
             <p className="text-sm font-medium text-gray-700">{formatDateLabel(date, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-            {groups.map(([label, list]) => (
-              <div key={label}>
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{label}</p>
+            {times.length > 0 && (
+              <div>
                 <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                  {list.map(({ start: m, spread }) => {
+                  {times.map(({ start: m, spread }) => {
                     const active = selected?.date === date && selected?.start === m
                     const isBest = bestSpread !== null && spread === bestSpread
                     return (
@@ -139,7 +133,7 @@ export default function DateTimePicker({ today, lastDate, fetchSlots, selected, 
                   })}
                 </div>
               </div>
-            ))}
+            )}
           </div>
         )}
       </div>

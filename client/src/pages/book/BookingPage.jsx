@@ -394,6 +394,9 @@ export default function BookingPage() {
           )}
 
           {config.maxGroup > 1 && (
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Who is this for?</p>
+          )}
+          {config.maxGroup > 1 && (
             <div className="flex gap-2 overflow-x-auto pb-3 -mx-4 px-4">
               {guests.map((g, i) => (
                 <div key={i} className={`flex items-center shrink-0 rounded-full border text-sm font-medium ${i === activeGuest ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-200 text-gray-700'}`}>
@@ -419,7 +422,8 @@ export default function BookingPage() {
           {(() => {
             const g = guests[activeGuest]
             return (
-              <div>
+              <div className={config.maxGroup > 1 ? 'mt-6' : ''}>
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{config.maxGroup > 1 ? (activeGuest === 0 ? 'Services for yourself' : `Services for guest ${activeGuest + 1}`) : 'Services'}</p>
                 {g.items.length > 0 && (
                   <div className="bg-white rounded-2xl border border-gray-200 p-3 mb-4 flex flex-col gap-2">
                     {g.items.map(it => {

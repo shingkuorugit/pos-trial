@@ -275,9 +275,9 @@ export function UpcomingCard({ booking, cutoffHours, salon, rescheduling, onStar
         <ChangeRequest booking={booking} cutoffHours={cutoffHours} needsCode={booking.canChange && !booking.code} />
       )}
 
-      {booking.canChange && booking.code && !rescheduling && !confirmCancel && (
+      {(booking.canChange || booking.canCancel) && booking.code && !rescheduling && !confirmCancel && (
         <div className="flex gap-2 mt-4">
-          <button onClick={onStartReschedule} className="flex-1 border border-gray-300 rounded-xl py-2.5 text-sm font-semibold text-gray-800 hover:bg-gray-50">Reschedule</button>
+          {booking.canChange && <button onClick={onStartReschedule} className="flex-1 border border-gray-300 rounded-xl py-2.5 text-sm font-semibold text-gray-800 hover:bg-gray-50">Reschedule</button>}
           <button onClick={() => setConfirmCancel(true)} className="flex-1 border border-red-200 rounded-xl py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50">Cancel</button>
         </div>
       )}
