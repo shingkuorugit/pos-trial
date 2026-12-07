@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase.js'
 import { staffInviteApi } from '../lib/staffInviteApi.js'
 import { fill } from '../utils/adminTranslations.js'
 import { useLanguage } from '../context/LanguageContext'
-import { Plus, Edit2, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck, Scissors, Camera, Loader2 } from 'lucide-react'
+import { Plus, Edit2, UserPlus, Eye, EyeOff, Trash2, KeyRound, ShieldCheck, Scissors, Camera, Loader2, ChevronDown } from 'lucide-react'
 import { SetupReviewBanner } from '../components/SetupReview.jsx'
 import { ROLES } from '../utils/roles.js'
 import SearchableSelect from '../components/SearchableSelect.jsx'
@@ -352,6 +352,17 @@ export default function StaffSettings({ section = 'techs' }) {
     toast(t.toast_loginCreated)
   }
 
+  const [statusBusy, setStatusBusy] = useState(false)
+  async function setLoginActive(u, active) {
+    if (!active && !confirm(fill(t.st_deactivateQ, { name: u.name }))) return
+    setStatusBusy(true); setAccessError('')
+    const { ok, data } = await apiRequest('PATCH', { userId: u.id, active })
+    setStatusBusy(false)
+    if (!ok) { setAccessError(data.error ?? 'Could not save'); return }
+    await fetchUsers()
+    toast(active ? t.st_reactivated : t.st_deactivated)
+  }
+
   async function handleDeleteLogin(userId, name) {
     if (!confirm(`Remove login for ${name}? They will no longer be able to sign in.`)) return
     await apiRequest('DELETE', { userId })
@@ -617,11 +628,11 @@ export default function StaffSettings({ section = 'techs' }) {
               <div key={u.id} className="bg-white rounded-xl border border-gray-200 overflow-hidden">
                 <div className="px-5 py-4 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center shrink-0">
+                    <div className={`w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center shrink-0 ${u.is_active === false ? 'opacity-50' : ''}`}>
                       <span className="text-sm font-bold text-gray-600">{(u.name || u.email).charAt(0).toUpperCase()}</span>
                     </div>
                     <div className="min-w-0">
-                      <p className="font-medium text-gray-900 truncate">{u.name}</p>
+                      <p className={`font-medium truncate ${u.is_active === false ? 'text-gray-400' : 'text-gray-900'}`}>{u.name}{u.is_active === false && <span className="ml-2 text-[11px] font-semibold text-red-700 bg-red-50 rounded-full px-2 py-0.5">{t.st_inactive}</span>}</p>
                       <p className="text-xs text-gray-400 truncate">{u.email}</p>
                       {u.tech_id && (
                         <p className="text-[11px] text-pink-700 truncate">{t.st_techProfile}{' '}
@@ -633,9 +644,12 @@ export default function StaffSettings({ section = 'techs' }) {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${ROLE_COLORS[u.role] ?? 'bg-gray-100 text-gray-600'}`}>
+                    {/* The role badge opens the same editor as the Access button, so changing a role is where people look */}
+                    <button type="button" onClick={() => accessFor === u.id ? setAccessFor(null) : openAccess(u)} title={t.st_accessT}
+                      className={`inline-flex items-center gap-1 text-xs font-semibold pl-2 pr-1.5 py-0.5 rounded-full hover:ring-2 hover:ring-pink-200 ${ROLE_COLORS[u.role] ?? 'bg-gray-100 text-gray-600'}`}>
                       {t['role_' + u.role] ?? ROLES.find(r => r.value === u.role)?.label ?? u.role}
-                    </span>
+                      <ChevronDown size={12} />
+                    </button>
                     <button
                       onClick={() => accessFor === u.id ? setAccessFor(null) : openAccess(u)}
                       className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-lg border transition-colors ${accessFor === u.id ? 'border-pink-300 text-pink-700 bg-pink-50' : 'border-gray-200 text-gray-600 hover:border-pink-300 hover:text-pink-700'}`}
@@ -677,6 +691,16 @@ export default function StaffSettings({ section = 'techs' }) {
                             </div>
                           </label>
                         ))}
+                      </div>
+                    )}
+                    {u.id !== currentUser?.id && (
+                      <div className="mb-4 rounded-lg border border-gray-200 bg-white p-3">
+                        <p className="text-sm font-medium text-gray-800">{t.st_statusTitle}: <span className={u.is_active === false ? 'text-red-700' : 'text-green-700'}>{u.is_active === false ? t.st_inactive : t.st_active}</span></p>
+                        <p className="text-xs text-gray-500 mt-0.5 mb-2">{u.is_active === false ? t.st_reactivateD : t.st_deactivateD}</p>
+                        <button type="button" disabled={statusBusy} onClick={() => setLoginActive(u, u.is_active === false)}
+                          className={`rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-50 ${u.is_active === false ? 'bg-green-600 text-white hover:bg-green-700' : 'border border-red-300 text-red-700 hover:bg-red-50'}`}>
+                          {u.is_active === false ? t.st_reactivate : t.st_deactivate}
+                        </button>
                       </div>
                     )}
                     <label className="block text-xs font-medium text-gray-600 mb-1">{t.staff_linkTech}</label>

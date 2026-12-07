@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Loader2, History, LogOut, CalendarPlus, Star, Mail, KeyRound, Check } from 'lucide-react'
+import { Loader2, History, LogOut, CalendarPlus, Star, Mail, KeyRound, Check, MessageSquare, Settings, ChevronDown, Gift } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
 import { formatDateLabel } from '../../utils/schedule.mjs'
 import { bookingApi, getSession, clearSession, saveContact, saveFavouriteTechs } from './bookingApi.js'
@@ -16,12 +16,14 @@ function ProfileSection({ data, onProfile, onSignedOut }) {
   // Edits stay on screen until "Save changes"
   const [favs, setFavs] = useState(profile.preferredTechIds ?? [])
   const [optIn, setOptIn] = useState(!!profile.marketingOptIn)
+  const [note, setNote] = useState(profile.clientNotes ?? '')
+  const [showSettings, setShowSettings] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
 
   const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x))
-  const dirty = !sameSet(favs, profile.preferredTechIds ?? []) || optIn !== !!profile.marketingOptIn
+  const dirty = !sameSet(favs, profile.preferredTechIds ?? []) || optIn !== !!profile.marketingOptIn || note.trim() !== (profile.clientNotes ?? '').trim()
 
   // Warn before leaving the page with unsaved changes
   useEffect(() => {
@@ -34,9 +36,9 @@ function ProfileSection({ data, onProfile, onSignedOut }) {
   async function save() {
     setSaving(true); setSaved(false); setError('')
     try {
-      const res = await bookingApi('account-update', { session: getSession(), preferredTechIds: favs, marketingOptIn: optIn })
+      const res = await bookingApi('account-update', { session: getSession(), preferredTechIds: favs, marketingOptIn: optIn, clientNotes: note })
       onProfile(res.profile)
-      setFavs(res.profile.preferredTechIds ?? []); setOptIn(!!res.profile.marketingOptIn)
+      setFavs(res.profile.preferredTechIds ?? []); setOptIn(!!res.profile.marketingOptIn); setNote(res.profile.clientNotes ?? '')
       setSaved(true)
     } catch (err) {
       setError(err.message)
@@ -46,7 +48,7 @@ function ProfileSection({ data, onProfile, onSignedOut }) {
   }
 
   function discard() {
-    setFavs(profile.preferredTechIds ?? []); setOptIn(!!profile.marketingOptIn); setError('')
+    setFavs(profile.preferredTechIds ?? []); setOptIn(!!profile.marketingOptIn); setNote(profile.clientNotes ?? ''); setError('')
   }
 
   function toggleTech(id) {
@@ -85,6 +87,16 @@ function ProfileSection({ data, onProfile, onSignedOut }) {
           )}
         </div>
 
+        {/* Notes for staff: special requests that stay on the client's profile */}
+        <div className="p-4">
+          <label htmlFor="client-note" className="font-medium text-gray-900 flex items-center gap-1.5"><MessageSquare size={16} className="text-pink-600" /> Notes for staff</label>
+          <p className="text-xs text-gray-500 mt-0.5 mb-2">Anything we should know — allergies, preferences, special requests. It stays on your profile.</p>
+          <textarea id="client-note" rows={3} maxLength={500} value={note} disabled={saving}
+            onChange={e => { setNote(e.target.value); setSaved(false) }}
+            placeholder="e.g. Sensitive to strong smells; prefer a quiet seat"
+            className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500" />
+        </div>
+
         {/* Marketing consent (CASL: unticked by default, client's own choice) */}
         <div className="p-4">
           <label className="flex items-start gap-3 cursor-pointer">
@@ -119,10 +131,21 @@ function ProfileSection({ data, onProfile, onSignedOut }) {
           )}
         </div>
 
-        {data.emailEnabled && data.profile.hasPassword !== false && <ChangeEmail onChanged={onProfile} />}
-        {data.profile.hasPassword !== false && <ChangePassword />}
-        <AccountPrivacy data={data} onSignedOut={onSignedOut} />
       </div>
+
+      {/* Rarely needed: kept out of the way, one tap to open */}
+      <button type="button" onClick={() => setShowSettings(o => !o)} aria-expanded={showSettings}
+        className="mt-3 w-full flex items-center justify-between rounded-2xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+        <span className="flex items-center gap-1.5"><Settings size={16} className="text-gray-500" /> Account settings</span>
+        <ChevronDown size={16} className={`text-gray-400 transition-transform ${showSettings ? 'rotate-180' : ''}`} />
+      </button>
+      {showSettings && (
+        <div className="mt-2 bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100">
+          {data.emailEnabled && data.profile.hasPassword !== false && <ChangeEmail onChanged={onProfile} />}
+          {data.profile.hasPassword !== false && <ChangePassword />}
+          <AccountPrivacy data={data} onSignedOut={onSignedOut} />
+        </div>
+      )}
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mt-2">{error}</p>}
     </section>
   )
@@ -273,6 +296,16 @@ export default function MyAppointments() {
             </button>
           </div>
 
+          {data.loyalty && (
+            <div className="bg-white rounded-2xl border border-gray-200 px-4 py-3 flex items-center justify-between gap-3">
+              <span className="flex items-center gap-2 text-sm font-medium text-gray-900"><Gift size={16} className="text-pink-600" /> Loyalty credits</span>
+              <span className="text-right">
+                <span className="text-lg font-bold text-gray-900">{data.loyalty.credits}</span>
+                {data.loyalty.value > 0 && data.loyalty.credits > 0 && <span className="block text-xs text-green-700">worth {fmt(data.loyalty.credits * data.loyalty.value)} off</span>}
+              </span>
+            </div>
+          )}
+
           {notice && <p className="text-sm text-green-800 bg-green-50 rounded-xl px-3 py-2">{notice}</p>}
 
           {data.emailEnabled && !data.profile.emailVerified && (
@@ -306,8 +339,6 @@ export default function MyAppointments() {
             </Link>
           </section>
 
-          <ProfileSection data={data} onSignedOut={() => { clearSession(); setSession(null); setData(null) }} onProfile={profile => { setData(d => ({ ...d, profile })); saveFavouriteTechs(profile.preferredTechIds) }} />
-
           <section>
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5"><History size={14} /> Visit history</h2>
             {data.historyLocked ? (
@@ -334,6 +365,8 @@ export default function MyAppointments() {
               </div>
             )}
           </section>
+
+          <ProfileSection data={data} onSignedOut={() => { clearSession(); setSession(null); setData(null) }} onProfile={profile => { setData(d => ({ ...d, profile })); saveFavouriteTechs(profile.preferredTechIds) }} />
         </div>
       )}
     </BookShell>

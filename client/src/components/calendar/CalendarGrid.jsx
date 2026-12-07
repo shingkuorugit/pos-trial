@@ -13,7 +13,7 @@ const LONG_PRESS_MS = 350
  * events:  [{ key, colKey, start, end, kind: 'appt'|'block', appt?, item?, block?, draggable, label, sublabel }]
  */
 export default function CalendarGrid({
-  columns, events, startMin, endMin, today, scrollToMin, priceTbdLabel = 'Price TBD',
+  columns, events, startMin, endMin, today, scrollToMin, priceTbdLabel = 'Price TBD', newLabel = 'NEW', newTitle = 'New client: first visit',
   onSlotClick, onEventClick, onEventDrop, onHeaderClick,
 }) {
   const scrollRef = useRef(null)
@@ -235,6 +235,8 @@ export default function CalendarGrid({
                     onHover={on => ev.kind === 'appt' && setHoverAppt(on ? ev.appt.id : null)}
                     onPointerDown={e => onEventPointerDown(e, ev)}
                     priceTbdLabel={priceTbdLabel}
+                    newLabel={newLabel}
+                    newTitle={newTitle}
                   />
                 )
               })}
@@ -255,7 +257,7 @@ export default function CalendarGrid({
   )
 }
 
-function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPointerDown, priceTbdLabel }) {
+function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPointerDown, priceTbdLabel, newLabel, newTitle }) {
   const isBlock = ev.kind === 'block'
   const status = isBlock ? null : ev.appt.status
   const strip = isBlock ? BLOCK_STYLE.border : (STATUS_STYLE[status] ?? STATUS_STYLE.booked).border
@@ -269,6 +271,7 @@ function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPo
   const icons = (
     <>
       {tbd && <AlertCircle size={12} className="shrink-0 text-white fill-red-600" aria-label={priceTbdLabel} />}
+      {!isBlock && ev.newClient && <span className="shrink-0 text-[9px] font-bold leading-none px-1 py-0.5 rounded bg-white/90 text-pink-700" title={newTitle}>{newLabel}</span>}
       {!isBlock && ev.hoursProblem && <AlertTriangle size={11} className="shrink-0 text-white fill-red-600" aria-label="No staff on duty for this booking" />}
       {!isBlock && ev.techInactive && <AlertTriangle size={11} className="shrink-0 text-white fill-amber-600" aria-label="Staff inactive — reassign this appointment" />}
       {!isBlock && ev.appt.source === 'online' && <Globe size={10} className="shrink-0" />}
@@ -301,7 +304,7 @@ function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPo
         color: '#1f2937',
         touchAction: 'manipulation',
       }}
-      title={`${range} ${ev.label}${ev.sublabel ? ' · ' + ev.sublabel : ''}${tbd ? ` · ⚠ ${priceTbdLabel}` : ''}${ev.techInactive ? ' · ⚠ Staff inactive — reassign this appointment' : ''}${ev.hoursProblem ? ' · ⚠ No staff on duty for this booking — move it' : ''}`}
+      title={`${range} ${ev.label}${ev.sublabel ? ' · ' + ev.sublabel : ''}${tbd ? ` · ⚠ ${priceTbdLabel}` : ''}${ev.techInactive ? ' · ⚠ Staff inactive — reassign this appointment' : ''}${ev.hoursProblem ? ' · ⚠ No staff on duty for this booking — move it' : ''}${ev.newClient ? ' · ' + newTitle : ''}`}
     >
       {lines === 3 && (
         <>

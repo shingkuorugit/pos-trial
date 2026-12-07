@@ -84,6 +84,8 @@ export default function Activity() {
       case 'role': return { what: t.act_role, change: `${roleName(r.from_value)} → ${roleName(r.to_value)}` }
       case 'tech_link': return { what: t.act_techLink }
       case 'login_created': return { what: t.act_loginCreated, change: roleName(r.to_value), note: r.detail }
+      case 'login_deactivated': return { what: t.act_loginDeactivated }
+      case 'login_reactivated': return { what: t.act_loginReactivated }
       case 'login_removed': return { what: t.act_loginRemoved }
       case 'exported': return { what: t.act_exported, note: r.detail }
       case 'login': return { what: t.act_login, note: r.detail }

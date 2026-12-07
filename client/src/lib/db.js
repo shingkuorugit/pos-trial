@@ -669,6 +669,15 @@ export const db = {
     await supabase.from('clients').update({ referral_credits: Math.max(0, (data.referral_credits || 0) - count) }).eq('id', clientId)
   },
 
+  /** Which of these clients are on their first visit (no completed appointment or slip yet)? Set of ids (migration 055; empty if it isn't run). */
+  async getNewClientIds(clientIds) {
+    const ids = [...new Set((clientIds ?? []).filter(Boolean))]
+    if (!ids.length) return new Set()
+    const { data, error } = await supabase.rpc('clients_first_visit', { p_ids: ids })
+    if (error) return new Set()
+    return new Set(data ?? [])
+  },
+
   /** Owner only (enforced in the database, migration 052): add loyalty credits to a client. Returns the new balance. */
   async addClientCredits(clientId, count, note = '') {
     const { data, error } = await supabase.rpc('adjust_client_credits', { p_client_id: clientId, p_delta: count, p_note: note || null })

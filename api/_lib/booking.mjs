@@ -155,6 +155,9 @@ async function loadSettings(admin) {
     accountEmails: s.account_email_security === 'true',
     // "Continue with Google" for client accounts: owner switch (default OFF) AND the salon's Google keys
     googleSignin: s.google_signin === 'true',
+    // Loyalty balance on My Appointments (only while the salon's loyalty program is on)
+    loyaltyOn: String(s.loyalty_enabled ?? '').toLowerCase() === 'true',
+    loyaltyValue: Math.max(0, Number.parseFloat(s.loyalty_credit_value) || 0),
     // Per-email switches (default all OFF) — utils/emailPrefs.mjs
     emailPrefs: parseEmailPrefs(s.email_prefs),
     // Shown in client emails (Admin → Settings → Client Confirmation Emails → Set up)
@@ -607,7 +610,7 @@ async function loadSession(admin, token) {
     .eq('token_hash', hashToken(token)).maybeSingle()
   if (!s || Date.parse(s.expires_at) < Date.now()) throw signedOut
   const { data: acct } = await admin.from('client_accounts')
-    .select('*, client:clients(id, name, phone, email, preferred_tech_ids, marketing_opt_in, marketing_consent_at)').eq('id', s.account_id).maybeSingle()
+    .select('*, client:clients(*)').eq('id', s.account_id).maybeSingle()
   if (!acct?.client) throw signedOut
   return acct
 }
@@ -626,6 +629,7 @@ function profileOf(acct) {
     google: !!acct.google_sub,
     preferredTechIds: acct.client.preferred_tech_ids ?? [],
     marketingOptIn: !!acct.client.marketing_opt_in,
+    clientNotes: acct.client.client_notes ?? '', // "Notes for staff" the client wrote themselves (053)
     marketingConsentAt: acct.client.marketing_consent_at ?? null,
   }
 }
@@ -1154,6 +1158,7 @@ const actions = {
     const catalog = await loadCatalog(admin)
     return {
       profile: profileOf(acct), upcoming, history, historyLocked, emailEnabled, cutoffHours: settings.cutoffHours,
+      loyalty: settings.loyaltyOn ? { credits: Math.max(0, Number(acct.client.referral_credits) || 0), value: settings.loyaltyValue } : null,
       // Techs a client can pick as "preferred" (the ones bookable online)
       techs: catalog.techs.map(t => ({ id: t.id, name: t.name, color: techColor(t), photoUrl: techPhoto(t) })),
     }
@@ -1178,6 +1183,11 @@ const actions = {
         patch.marketing_consent_at = new Date().toISOString()
         patch.marketing_consent_source = 'online'
       }
+    }
+    if (body.clientNotes !== undefined) {
+      const note = String(body.clientNotes ?? '').trim()
+      if (note.length > 500) throw new PublicError(400, 'Please keep your note under 500 characters.')
+      patch.client_notes = note || null
     }
     if (Object.keys(patch).length) {
       const { error } = await admin.from('clients').update(patch).eq('id', acct.client.id)

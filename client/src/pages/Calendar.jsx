@@ -78,6 +78,7 @@ export default function Calendar() {
   const [blockModal, setBlockModal] = useState(null)
   const [slotMenu, setSlotMenu] = useState(null)  // { x, y, col, minutes }
   const [alerts, setAlerts] = useState([])
+  const [newClientIds, setNewClientIds] = useState(() => new Set()) // clients on their first visit (migration 055)
   const [regPatterns, setRegPatterns] = useState(null) // regular-hours patterns (null = not loaded: don't warn)
   const [hoursProblems, setHoursProblems] = useState([]) // bookings with nobody on duty (utils/hoursProblems.mjs)
   const [alertsOpen, setAlertsOpen] = useState(false)
@@ -134,6 +135,7 @@ export default function Calendar() {
       .then(([sd, cd, al, hp, pats]) => {
         if (cancelled) return
         if (pats) setRegPatterns(pats)
+        db.getNewClientIds((cd.appointments ?? []).map(a => a.client_id)).then(ids => { if (!cancelled) setNewClientIds(ids) })
         setShiftData(sd); setCal(cd); setAlerts(al); if (hp) setHoursProblems(hp); setLoading(false); setError('')
       })
       .catch(err => { if (!cancelled) { setError(err.message); setLoading(false) } })
@@ -240,6 +242,7 @@ export default function Calendar() {
           cleanupAfter: continues || appt.status === 'no_show' ? 0 : cleanup,
           techInactive: !activeTechIds.has(it.tech_id) && LIVE_STATUSES.includes(appt.status),
           hoursProblem: problemByItem.has(it.id),
+          newClient: !!appt.client_id && newClientIds.has(appt.client_id),
         })
       }
     }
@@ -256,7 +259,7 @@ export default function Calendar() {
       })
     }
     return out
-  }, [cal, view, weekTech, rangeDates, date, canDragItem, isManager, myTechId, t, apptColors, cleanup, activeTechIds, problemByItem])
+  }, [cal, view, weekTech, rangeDates, date, canDragItem, isManager, myTechId, t, apptColors, cleanup, activeTechIds, problemByItem, newClientIds])
 
   // Services on screen still waiting for a price (earliest first) — reception fills these in spare time
   const tbdEvents = useMemo(
@@ -536,6 +539,8 @@ export default function Calendar() {
           columns={columns}
           events={events}
           priceTbdLabel={t.cal_priceTbd}
+          newLabel={t.cal_newClient}
+          newTitle={t.cal_newClientT}
           startMin={startMin}
           endMin={endMin}
           today={today}
@@ -582,6 +587,7 @@ export default function Calendar() {
               <AppointmentDetails
                 t={t}
                 appt={panelAppt}
+                isNewClient={!!panelAppt.client_id && newClientIds.has(panelAppt.client_id)}
                 techs={allTechs}
                 isManager={isManager}
                 canEdit={canEditAppt(panelAppt)}

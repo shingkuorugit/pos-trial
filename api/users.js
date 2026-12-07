@@ -105,7 +105,7 @@ module.exports = async function handler(req, res) {
 
   // ── PATCH — reset password, or change role / linked tech ───────────────────
   if (req.method === 'PATCH') {
-    const { userId, password, role, techId } = req.body ?? {}
+    const { userId, password, role, techId, active } = req.body ?? {}
     if (!userId) return res.status(400).json({ error: 'userId required' })
 
     if (password !== undefined) {
@@ -131,6 +131,27 @@ module.exports = async function handler(req, res) {
         entity_id: userId, action: 'role', from_value: target.role, to_value: role, customer_name: target.name,
         flagged: role === 'owner', flag_reason: role === 'owner' ? 'New owner — full access to everything' : null,
       })
+    }
+
+    // Deactivate / reactivate: reversible, unlike removing the login
+    if (active !== undefined && (active !== false) !== (target.is_active !== false)) {
+      if (!('is_active' in target)) return res.status(400).json({ error: 'Run migration 054 in Supabase first (deactivating logins).' })
+      if (active === false) {
+        if (userId === owner.id) return res.status(400).json({ error: "You can't deactivate your own login." })
+        if (target.role === 'owner') {
+          const { count } = await admin.from('user_profiles').select('id', { count: 'exact', head: true }).eq('role', 'owner').eq('is_active', true)
+          if ((count ?? 0) <= 1) return res.status(400).json({ error: 'There must always be at least one active owner.' })
+        }
+      }
+      const { error: pe } = await admin.from('user_profiles').update({ is_active: active !== false }).eq('id', userId)
+      if (pe) return res.status(400).json({ error: pe.message })
+      // Block (or allow) signing in at Supabase Auth too; ~100 years = until reactivated
+      const { error: be } = await admin.auth.admin.updateUserById(userId, { ban_duration: active === false ? '876000h' : 'none' })
+      if (be) {
+        await admin.from('user_profiles').update({ is_active: target.is_active !== false }).eq('id', userId) // undo
+        return res.status(400).json({ error: be.message })
+      }
+      await logActivity(admin, owner, { entity_id: userId, action: active === false ? 'login_deactivated' : 'login_reactivated', customer_name: target.name, from_value: target.role })
     }
 
     if (techId !== undefined && (techId || null) !== (target.tech_id || null)) {

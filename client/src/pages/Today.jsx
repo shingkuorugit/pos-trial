@@ -23,6 +23,7 @@ export default function Today() {
   const canSeeSales = atLeast(role, 'manager')
   const isOwner = role === 'owner'
   const [state, setState] = useState({ loading: true })
+  const [newClientIds, setNewClientIds] = useState(() => new Set()) // clients on their first visit (migration 055)
 
   useEffect(() => {
     let alive = true
@@ -36,6 +37,7 @@ export default function Today() {
       db.getHoursProblems().catch(() => []),
     ]).then(([cal, techs, alerts, close, slips, patterns, hoursProblems]) => {
       if (alive) setState({ loading: false, appts: cal.appointments ?? [], techs, alerts, close, slips, patterns, hoursProblems, nowMs: Date.now() })
+      db.getNewClientIds((cal.appointments ?? []).map(a => a.client_id)).then(ids => { if (alive) setNewClientIds(ids) })
     })
     load()
     const id = setInterval(load, 60000)
@@ -145,7 +147,7 @@ export default function Today() {
                     <Link to={`/calendar?appt=${a.id}`} className="flex items-center gap-3 px-5 py-2.5 hover:bg-gray-50">
                       <span className="text-sm font-semibold text-gray-900 w-16 shrink-0">{start ? formatMinutes(utcToSalon(start).minutes) : ''}</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm text-gray-900 truncate">{a.customer_name || t.td_walkIn}</span>
+                        <span className="block text-sm text-gray-900 truncate">{a.customer_name || t.td_walkIn}{a.client_id && newClientIds.has(a.client_id) && <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-pink-600 text-white align-middle">{t.cal_newClient}</span>}</span>
                         <span className="block text-xs text-gray-500 truncate">{[...new Set((a.items ?? []).map(i => techName(i.tech_id)).filter(Boolean))].join(', ')}</span>
                       </span>
                       {a.status === 'pending' && <span className="text-[10px] font-semibold uppercase text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">{t.td_pending}</span>}

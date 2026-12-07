@@ -380,7 +380,13 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
                   <span className="text-gray-700 italic">{client.notes}</span>
                 </div>
               )}
-              {!client.phone && !client.email && !client.notes && (
+              {client.client_notes && (
+                <div className="flex gap-3">
+                  <span className="text-gray-400 w-14 shrink-0">{t.clients_clientNote}</span>
+                  <span className="text-gray-700 italic whitespace-pre-line">{client.client_notes}</span>
+                </div>
+              )}
+              {!client.phone && !client.email && !client.notes && !client.client_notes && (
                 <p className="text-xs text-gray-400">No phone, email or notes on file.</p>
               )}
               {client.created_at && (

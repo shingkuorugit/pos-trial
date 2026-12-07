@@ -13,7 +13,7 @@ import { STATUS_STYLE, priceLabel, totalLabel, needsPrice } from '../../utils/ca
 const MANUAL_STATUSES = ['booked', 'arrived', 'started', 'no_show']
 
 export default function AppointmentDetails({
-  t, appt, techs, canEdit, isManager, onClose, onEdit, onStatus, onApprove, onDecline, onCancelAppt, onCheckout, onSetPrice,
+  t, appt, techs, canEdit, isManager, isNewClient = false, onClose, onEdit, onStatus, onApprove, onDecline, onCancelAppt, onCheckout, onSetPrice,
   quickPricesFor = () => [], onChangeRequestHandled = null, hoursIssues = null,
 }) {
   const [confirmCancel, setConfirmCancel] = useState(false)
@@ -51,7 +51,8 @@ export default function AppointmentDetails({
               {start && formatDateLabel(start.date, { weekday: 'long', month: 'long', day: 'numeric' })}
               {start && ` · ${formatMinutes(start.minutes)}`}
             </p>
-            <h2 className="text-xl font-bold text-gray-900 truncate mt-0.5">{appt.customer_name}</h2>
+            <h2 className="text-xl font-bold text-gray-900 truncate mt-0.5">{appt.customer_name}{isNewClient && <span className="ml-2 align-middle text-[11px] font-bold px-1.5 py-0.5 rounded bg-pink-600 text-white">{t.cal_newClient}</span>}</h2>
+            {isNewClient && <p className="text-xs font-semibold text-pink-700 mt-0.5">{t.cal_newClientD}</p>}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-sm text-gray-700">
               {appt.customer_phone && (hide ? <span className="flex items-center gap-1"><Phone size={13} /> {maskPhone(appt.customer_phone)}</span> : <a href={`tel:${appt.customer_phone.replace(/[^\d+]/g, '')}`} className="flex items-center gap-1 hover:underline"><Phone size={13} /> {appt.customer_phone}</a>)}
               {appt.customer_email && (hide ? <span className="flex items-center gap-1 truncate"><Mail size={13} /> {maskEmailAddress(appt.customer_email)}</span> : <a href={`mailto:${appt.customer_email}`} className="flex items-center gap-1 hover:underline truncate"><Mail size={13} /> {appt.customer_email}</a>)}

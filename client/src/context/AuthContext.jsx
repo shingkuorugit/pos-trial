@@ -16,6 +16,8 @@ export function AuthProvider({ children }) {
         .eq('id', userId)
         .maybeSingle()
       if (error) console.error('Failed to load profile:', error)
+      // A deactivated login (054) is signed straight out
+      if (data && data.is_active === false) { setProfile(null); setUser(null); await supabase.auth.signOut(); return }
       setProfile(data ?? null)
     } catch (err) {
       console.error('Failed to load profile:', err)
