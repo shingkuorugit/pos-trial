@@ -172,6 +172,17 @@ export default function AdminSettings({ section = 'salon' }) {
   const acctSecOn = settings?.account_email_security === 'true'
   const [acctBusy, setAcctBusy] = useState(false)
   const [acctError, setAcctError] = useState('')
+  // "Continue with Google" for client accounts — off by default, needs the Google keys on the server.
+  const googleOn = settings?.google_signin === 'true'
+  const [googleBusy, setGoogleBusy] = useState(false)
+  const [googleError, setGoogleError] = useState('')
+  async function toggleGoogle(on) {
+    const next = on ? 'true' : 'false'
+    setGoogleBusy(true); setGoogleError('')
+    try { await db.updateSettings({ google_signin: next }); commit('google_signin', next) }
+    catch (err) { setGoogleError(err.message || t.ad_switchFail) }
+    finally { setGoogleBusy(false) }
+  }
   async function toggleAcctSec(on) {
     const next = on ? 'true' : 'false'
     setAcctBusy(true); setAcctError('')
@@ -555,6 +566,16 @@ export default function AdminSettings({ section = 'salon' }) {
         </div>
         <p className="text-xs text-gray-500">{acctSecOn ? t.ad_acctSecOnD : t.ad_acctSecOffD}</p>
         {acctError && <p className="text-xs text-red-600 mt-2">{acctError}</p>}
+      </div>
+
+      {/* ── Continue with Google ── */}
+      <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <h2 className="font-semibold text-gray-800">{t.ad_google}</h2>
+          <Switch on={googleOn} disabled={googleBusy} title={t.ad_google} onChange={toggleGoogle} />
+        </div>
+        <p className="text-xs text-gray-500">{googleOn ? t.ad_googleOnD : t.ad_googleOffD}</p>
+        {googleError && <p className="text-xs text-red-600 mt-2">{googleError}</p>}
       </div>
 
       {/* ── Client Confirmation Emails ── */}

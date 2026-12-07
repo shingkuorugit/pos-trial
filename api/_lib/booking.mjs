@@ -30,6 +30,9 @@ import { randomUUID } from 'node:crypto'
 import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, alertEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
 import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import {
+  googleConfigured, newState, buildAuthUrl, redirectUri, stateCookie, clearStateCookie, readStateCookie, readIdToken, landingUrl, failUrl, GOOGLE_TOKEN_URL,
+} from './googleSignin.mjs'
+import {
   hashPassword, verifyPassword, burnPasswordCheck, newSessionToken, hashToken, validSessionToken, normEmail, weakPasswordReason, isBreachedPassword,
   PASSWORD_MIN, SESSION_DAYS_REMEMBER, SESSION_HOURS_SHORT,
 } from './clientAuth.mjs'
@@ -149,6 +152,8 @@ async function loadSettings(admin) {
     clientEmailsBlocked: s.client_emails_disabled !== 'false',
     // Online-account security emails (verify, change email, forgot password, alerts): OFF unless the owner ticks it
     accountEmails: s.account_email_security === 'true',
+    // "Continue with Google" for client accounts: owner switch (default OFF) AND the salon's Google keys
+    googleSignin: s.google_signin === 'true',
     // Per-email switches (default all OFF) — utils/emailPrefs.mjs
     emailPrefs: parseEmailPrefs(s.email_prefs),
     // Shown in client emails (Admin → Settings → Client Confirmation Emails → Set up)
@@ -453,6 +458,10 @@ async function findOrCreateClient(admin, { name, phone, email }) {
     if (!match.email && email) await admin.from('clients').update({ email }).eq('id', match.id)
     return match.id
   }
+  return insertClient(admin, { name, phone, email })
+}
+
+async function insertClient(admin, { name, phone, email }) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const { data: top } = await admin.from('clients').select('client_id_number')
       .lt('client_id_number', 100000000).order('client_id_number', { ascending: false }).limit(1).maybeSingle()
@@ -513,6 +522,10 @@ async function hasAccount(admin, clientId) {
 }
 
 /** Online-account emails need BOTH the owner's switch (Settings → Emails) and a working Resend setup. */
+function googleOn(settings) {
+  return !!settings.googleSignin && googleConfigured()
+}
+
 function accountEmailsOn(settings) {
   return !!settings.accountEmails && emailConfigured()
 }
@@ -608,6 +621,8 @@ function profileOf(acct) {
     phone: acct.client.phone ?? '',
     email: acct.email,
     emailVerified: !!acct.email_verified_at,
+    hasPassword: !!acct.password_hash, // false = signs in with Google only
+    google: !!acct.google_sub,
     preferredTechIds: acct.client.preferred_tech_ids ?? [],
     marketingOptIn: !!acct.client.marketing_opt_in,
     marketingConsentAt: acct.client.marketing_consent_at ?? null,
@@ -793,11 +808,13 @@ const actions = {
     // `brand` is sent even when booking is off, so the "unavailable" page is styled too.
     const brand = publicBrand(settings.brand)
     const tracking = { gtmId: settings.gtmId, currency: settings.currency }
-    if (!settings.enabled) return { enabled: false, salonName: settings.salonName, brand, tracking }
+    const googleEnabled = googleOn(settings)
+    if (!settings.enabled) return { enabled: false, salonName: settings.salonName, brand, tracking, googleEnabled }
     const catalog = await loadCatalog(admin)
     const w = bookingWindow(settings)
     return {
       enabled: true,
+      googleEnabled,
       salonName: settings.salonName,
       brand,
       tracking,
@@ -1175,6 +1192,7 @@ const actions = {
     const key = `password:${acct.id}`
     if (await overLimit(admin, key, LOGIN_LIMIT)) throw new PublicError(429, 'Too many attempts. Please wait 15 minutes.')
     const { data: row } = await admin.from('client_accounts').select('password_hash').eq('id', acct.id).single()
+    if (!row?.password_hash) throw new PublicError(400, 'Your account signs in with Google, so there is no password to change.')
     if (!(await verifyPassword(String(body.currentPassword ?? ''), row?.password_hash))) {
       await recordHit(admin, key)
       throw new PublicError(400, 'Your current password is not right.')
@@ -1204,7 +1222,8 @@ const actions = {
     const key = `password:${acct.id}`
     if (await overLimit(admin, key, LOGIN_LIMIT)) throw new PublicError(429, 'Too many attempts. Please wait 15 minutes.')
     const { data: row } = await admin.from('client_accounts').select('password_hash').eq('id', acct.id).single()
-    if (!(await verifyPassword(String(body.password ?? ''), row?.password_hash))) {
+    // Google-only accounts have no password: being signed in is the proof
+    if (row?.password_hash && !(await verifyPassword(String(body.password ?? ''), row.password_hash))) {
       await recordHit(admin, key)
       throw new PublicError(400, 'Your password is not right.')
     }
@@ -1243,6 +1262,7 @@ const actions = {
     const pwKey = `password:${acct.id}`
     if (await overLimit(admin, pwKey, LOGIN_LIMIT)) throw new PublicError(429, 'Too many attempts. Please wait 15 minutes.')
     const { data: row } = await admin.from('client_accounts').select('password_hash').eq('id', acct.id).single()
+    if (!row?.password_hash) throw new PublicError(400, 'Your login is your Google account, so the email cannot be changed here. Please call the salon.')
     if (!(await verifyPassword(String(body.password ?? ''), row?.password_hash))) {
       await recordHit(admin, pwKey)
       throw new PublicError(400, 'Your password is not right.')
@@ -1459,9 +1479,99 @@ async function slotsResponse(admin, catalog, settings, guests, body, excludeAppt
 }
 
 // ── Entry point ─────────────────────────────────────────────────────────────
+// ── Continue with Google (browser redirects, so GET): ?google=start → Google → /api/booking?code&state ──
+async function googleAccountFor(admin, g) {
+  const now = new Date().toISOString()
+  const verifiedPatch = { google_sub: g.sub, email_verified_at: now }
+  const link = async (id, patch) => {
+    let { error } = await admin.from('client_accounts').update(patch).eq('id', id)
+    if (error && /email_verified_at/.test(error.message)) { // 046 not run yet
+      const { email_verified_at: _drop, ...rest } = patch
+      ;({ error } = await admin.from('client_accounts').update(rest).eq('id', id))
+    }
+    if (error) throw new Error(`google link: ${error.message}`)
+  }
+  let { data: acct } = await admin.from('client_accounts').select('id').eq('google_sub', g.sub).maybeSingle()
+  if (acct) return acct.id
+  ;({ data: acct } = await admin.from('client_accounts').select('id, google_sub, email_verified_at').eq('email', g.email).maybeSingle())
+  if (acct) {
+    if (acct.google_sub) return null // that login already belongs to a different Google account
+    // Google has just proved they own this inbox. If nobody had verified it before, whoever set the
+    // old password may not be the owner: drop it (they use Google, or "forgot password") and sign out other devices.
+    if (!acct.email_verified_at) {
+      await link(acct.id, { ...verifiedPatch, password_hash: null })
+      await admin.from('client_sessions').delete().eq('account_id', acct.id)
+    } else {
+      await link(acct.id, verifiedPatch)
+    }
+    return acct.id
+  }
+  // No account yet: use the client record with this email (no account of its own), else make a new one
+  const like = g.email.replace(/[\\%_]/g, '\\$&')
+  const { data: found } = await admin.from('clients').select('id, name').ilike('email', like)
+  const free = []
+  for (const c of check({ data: found }, 'clients')) if (!(await hasAccount(admin, c.id))) free.push(c)
+  const clientId = (free.length === 1 ? free[0].id : free.find(c => sameName(c.name, g.name))?.id)
+    ?? await insertClient(admin, { name: g.name || g.email.split('@')[0], phone: '', email: g.email })
+  let { data: created, error } = await admin.from('client_accounts')
+    .insert({ client_id: clientId, email: g.email, password_hash: null, google_sub: g.sub, email_verified_at: now }).select('id').single()
+  if (error && /email_verified_at/.test(error.message)) {
+    ;({ data: created, error } = await admin.from('client_accounts')
+      .insert({ client_id: clientId, email: g.email, password_hash: null, google_sub: g.sub }).select('id').single())
+  }
+  if (error) throw new Error(`google account insert: ${error.message}`)
+  return created.id
+}
+
+async function googleRedirect(admin, req, res) {
+  const url = new URL(req.url ?? '/', 'http://x')
+  const q = url.searchParams
+  const base = siteBaseUrl(req)
+  const go = to => { res.statusCode = 302; res.setHeader('Location', to); res.end() }
+  if (!base) return res.status(400).json({ error: 'Bad request' })
+  const secure = base.startsWith('https:')
+  try {
+    if (q.get('google') === 'start') {
+      if (!googleOn(await loadSettings(admin))) return go(failUrl(base, 'off'))
+      const ipKey = `google:${clientIp(req)}`
+      if (await overLimit(admin, ipKey, ACCOUNT_LIMIT)) return go(failUrl(base, 'busy'))
+      await recordHit(admin, ipKey)
+      const state = newState()
+      res.setHeader('Set-Cookie', stateCookie(state, q.get('remember') !== '0', { secure }))
+      return go(buildAuthUrl({ clientId: process.env.GOOGLE_CLIENT_ID.trim(), baseUrl: base, state }))
+    }
+    if (q.get('code') || q.get('error')) {
+      const saved = readStateCookie(req.headers?.cookie)
+      res.setHeader('Set-Cookie', clearStateCookie({ secure }))
+      if (!saved || saved.state !== q.get('state')) return go(failUrl(base, 'expired'))
+      if (q.get('error') || !googleOn(await loadSettings(admin))) return go(failUrl(base, q.get('error') ? 'cancelled' : 'off'))
+      const clientId = process.env.GOOGLE_CLIENT_ID.trim()
+      const r = await fetch(GOOGLE_TOKEN_URL, {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code: q.get('code'), client_id: clientId, client_secret: process.env.GOOGLE_CLIENT_SECRET.trim(),
+          redirect_uri: redirectUri(base), grant_type: 'authorization_code',
+        }),
+      })
+      const tok = await r.json().catch(() => ({}))
+      const g = r.ok ? readIdToken(tok.id_token, clientId) : null
+      if (!g) return go(failUrl(base, 'failed'))
+      const accountId = await googleAccountFor(admin, g)
+      if (!accountId) return go(failUrl(base, 'taken'))
+      await admin.from('client_accounts').update({ last_login_at: new Date().toISOString() }).eq('id', accountId)
+      return go(landingUrl(base, await startSession(admin, accountId, saved.remember)))
+    }
+    return res.status(405).json({ error: 'Method not allowed' })
+  } catch (err) {
+    console.error('[booking] google', err)
+    return go(failUrl(base, 'failed'))
+  }
+}
+
 export function createBookingHandler(getAdmin) {
   return async function bookingHandler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
+    if (req.method === 'GET') return googleRedirect(getAdmin(), req, res)
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
     // RFC 8058 one-click unsubscribe: the mail app POSTs to ?unsubscribe=<token>
     const oneClick = req.query?.unsubscribe ?? new URL(req.url ?? '/', 'http://x').searchParams.get('unsubscribe')

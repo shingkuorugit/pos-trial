@@ -31,6 +31,7 @@ import Calendar from './pages/Calendar'
 import BookingPage from './pages/book/BookingPage'
 import ManageBooking from './pages/book/ManageBooking'
 import MyAppointments from './pages/book/MyAppointments'
+import GoogleLanding from './pages/book/GoogleLanding'
 import LegalPage from './pages/book/LegalPage'
 import Unsubscribe from './pages/book/Unsubscribe'
 import JoinAccount from './pages/book/JoinAccount'
@@ -61,6 +62,7 @@ function AppRoutes() {
       <Route path="/book" element={<BookingPage />} />
       <Route path="/book/manage" element={<ManageBooking />} />
       <Route path="/book/account" element={<MyAppointments />} />
+      <Route path="/book/google" element={<GoogleLanding />} />
       <Route path="/book/privacy" element={<LegalPage doc="privacy" />} />
       <Route path="/book/terms" element={<LegalPage doc="terms" />} />
       <Route path="/book/unsubscribe" element={<Unsubscribe />} />

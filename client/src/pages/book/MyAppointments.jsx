@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Loader2, History, LogOut, CalendarPlus, Star, Mail, KeyRound, Check } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
 import { formatDateLabel } from '../../utils/schedule.mjs'
@@ -119,8 +119,8 @@ function ProfileSection({ data, onProfile, onSignedOut }) {
           )}
         </div>
 
-        {data.emailEnabled && <ChangeEmail onChanged={onProfile} />}
-        <ChangePassword />
+        {data.emailEnabled && data.profile.hasPassword !== false && <ChangeEmail onChanged={onProfile} />}
+        {data.profile.hasPassword !== false && <ChangePassword />}
         <AccountPrivacy data={data} onSignedOut={onSignedOut} />
       </div>
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mt-2">{error}</p>}
@@ -181,6 +181,15 @@ function ChangePassword() {
 import { UpcomingCard } from './ManageBooking.jsx'
 import { VerifyEmailCard, ChangeEmail, AccountPrivacy } from './AccountSecurity.jsx'
 
+const GOOGLE_PROBLEMS = {
+  off: 'Google sign-in is not available right now. Please log in with your email and password.',
+  busy: 'Too many attempts. Please try again in a little while.',
+  expired: 'That sign-in took too long or was opened in another browser. Please try again.',
+  cancelled: 'Google sign-in was cancelled.',
+  taken: 'That email is already linked to a different Google account. Please call the salon.',
+  failed: 'Google sign-in did not work. Please try again, or log in with your email and password.',
+}
+
 /** /book/account — signed-in clients: upcoming bookings + full visit history. */
 export default function MyAppointments() {
   const [salon, setSalon] = useState(null)
@@ -190,6 +199,8 @@ export default function MyAppointments() {
   const [error, setError] = useState('')
   const [rescheduling, setRescheduling] = useState(null)
   const [notice, setNotice] = useState('')
+  const [params] = useSearchParams()
+  const googleProblem = GOOGLE_PROBLEMS[params.get('google')] ?? ''
 
   useEffect(() => { bookingApi('config').then(setSalon).catch(() => setSalon({})) }, [])
 
@@ -234,7 +245,8 @@ export default function MyAppointments() {
           <div className="bg-white rounded-2xl border border-gray-200 p-5">
             <p className="font-semibold text-gray-900 mb-1">Log in</p>
             <p className="text-sm text-gray-600 mb-4">See your upcoming appointments and your visit history.</p>
-            <LoginForm onSignedIn={load} />
+            {googleProblem && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mb-3">{googleProblem}</p>}
+            <LoginForm onSignedIn={load} googleEnabled={!!salon?.googleEnabled} />
           </div>
           <div className="bg-pink-50 rounded-2xl p-4 text-sm text-pink-900">
             <b>No account yet?</b> You can create one right after you <Link to="/book" className="font-semibold underline">book</Link>,

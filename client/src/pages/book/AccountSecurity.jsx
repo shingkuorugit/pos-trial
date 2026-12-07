@@ -161,7 +161,7 @@ export function AccountPrivacy({ data, onSignedOut }) {
       ) : (
         <form onSubmit={del} className="flex flex-col gap-2.5 bg-red-50 rounded-xl p-3">
           <p className="text-sm text-red-800">This deletes your login. Your appointments and visits stay with the salon. You can create a new account after a future booking.</p>
-          <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" placeholder="Your password" />
+          {data.profile?.hasPassword !== false && <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" placeholder="Your password" />}
           {error && <p className="text-sm text-red-600">{error}</p>}
           <div className="flex gap-2">
             <button type="button" onClick={() => { setStep('closed'); setPassword(''); setError('') }} className="flex-1 bg-white border border-gray-300 rounded-xl py-2.5 text-sm font-medium text-gray-700">Keep</button>
