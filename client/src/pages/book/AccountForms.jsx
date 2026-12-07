@@ -49,9 +49,10 @@ export function MarketingCheckbox({ checked, onChange, salonName }) {
  * "Continue with Google" — a plain link: the browser goes to the salon's own /api/booking, then to
  * Google, then back to /book/google. Only rendered when the salon has turned Google sign-in on.
  */
-export function GoogleButton({ remember = true, label = 'Continue with Google' }) {
+export function GoogleButton({ remember = true, label = 'Continue with Google', extra = {}, onClick }) {
+  const q = new URLSearchParams({ google: 'start', remember: remember ? '1' : '0', ...extra })
   return (
-    <a href={`/api/booking?google=start&remember=${remember ? 1 : 0}`}
+    <a href={`/api/booking?${q}`} onClick={onClick}
       className="w-full border border-gray-300 bg-white rounded-xl py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 flex items-center justify-center gap-2.5">
       <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
         <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.9 2.4 30.4 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z" />

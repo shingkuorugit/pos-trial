@@ -31,6 +31,7 @@ import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, aler
 import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import {
   googleConfigured, newState, buildAuthUrl, redirectUri, stateCookie, clearStateCookie, readStateCookie, readIdToken, landingUrl, failUrl, GOOGLE_TOKEN_URL,
+  cleanCtx, ctxCookie, clearCtxCookie, readCtxCookie,
 } from './googleSignin.mjs'
 import {
   hashPassword, verifyPassword, burnPasswordCheck, newSessionToken, hashToken, validSessionToken, normEmail, weakPasswordReason, isBreachedPassword,
@@ -1480,7 +1481,7 @@ async function slotsResponse(admin, catalog, settings, guests, body, excludeAppt
 
 // ── Entry point ─────────────────────────────────────────────────────────────
 // ── Continue with Google (browser redirects, so GET): ?google=start → Google → /api/booking?code&state ──
-async function googleAccountFor(admin, g) {
+async function googleAccountFor(admin, g, hintClientId = null) {
   const now = new Date().toISOString()
   const verifiedPatch = { google_sub: g.sub, email_verified_at: now }
   const link = async (id, patch) => {
@@ -1511,7 +1512,8 @@ async function googleAccountFor(admin, g) {
   const { data: found } = await admin.from('clients').select('id, name').ilike('email', like)
   const free = []
   for (const c of check({ data: found }, 'clients')) if (!(await hasAccount(admin, c.id))) free.push(c)
-  const clientId = (free.length === 1 ? free[0].id : free.find(c => sameName(c.name, g.name))?.id)
+  const clientId = hintClientId
+    ?? (free.length === 1 ? free[0].id : free.find(c => sameName(c.name, g.name))?.id)
     ?? await insertClient(admin, { name: g.name || g.email.split('@')[0], phone: '', email: g.email })
   let { data: created, error } = await admin.from('client_accounts')
     .insert({ client_id: clientId, email: g.email, password_hash: null, google_sub: g.sub, email_verified_at: now }).select('id').single()
@@ -1537,12 +1539,16 @@ async function googleRedirect(admin, req, res) {
       if (await overLimit(admin, ipKey, ACCOUNT_LIMIT)) return go(failUrl(base, 'busy'))
       await recordHit(admin, ipKey)
       const state = newState()
-      res.setHeader('Set-Cookie', stateCookie(state, q.get('remember') !== '0', { secure }))
+      res.setHeader('Set-Cookie', [
+        stateCookie(state, q.get('remember') !== '0', { secure }),
+        ctxCookie(cleanCtx({ token: q.get('token'), code: q.get('code'), back: q.get('back') }), { secure }),
+      ])
       return go(buildAuthUrl({ clientId: process.env.GOOGLE_CLIENT_ID.trim(), baseUrl: base, state }))
     }
     if (q.get('code') || q.get('error')) {
       const saved = readStateCookie(req.headers?.cookie)
-      res.setHeader('Set-Cookie', clearStateCookie({ secure }))
+      res.setHeader('Set-Cookie', [clearStateCookie({ secure }), clearCtxCookie({ secure })])
+      const ctx = readCtxCookie(req.headers?.cookie)
       if (!saved || saved.state !== q.get('state')) return go(failUrl(base, 'expired'))
       if (q.get('error') || !googleOn(await loadSettings(admin))) return go(failUrl(base, q.get('error') ? 'cancelled' : 'off'))
       const clientId = process.env.GOOGLE_CLIENT_ID.trim()
@@ -1556,10 +1562,18 @@ async function googleRedirect(admin, req, res) {
       const tok = await r.json().catch(() => ({}))
       const g = r.ok ? readIdToken(tok.id_token, clientId) : null
       if (!g) return go(failUrl(base, 'failed'))
-      const accountId = await googleAccountFor(admin, g)
+      // Signing up right after a booking: the booking's token + ID prove the visit is theirs, so the new
+      // account is attached to that booking's client even if their Google email differs from the booking's.
+      let hint = null
+      if (ctx.link) {
+        const appt = await loadByToken(admin, ctx.link.token).catch(() => null)
+        const code = String(appt?.booking_code ?? '').toUpperCase()
+        if (appt?.client_id && code === ctx.link.code && !(await hasAccount(admin, appt.client_id))) hint = appt.client_id
+      }
+      const accountId = await googleAccountFor(admin, g, hint)
       if (!accountId) return go(failUrl(base, 'taken'))
       await admin.from('client_accounts').update({ last_login_at: new Date().toISOString() }).eq('id', accountId)
-      return go(landingUrl(base, await startSession(admin, accountId, saved.remember)))
+      return go(landingUrl(base, { ...(await startSession(admin, accountId, saved.remember)), back: ctx.back }))
     }
     return res.status(405).json({ error: 'Method not allowed' })
   } catch (err) {

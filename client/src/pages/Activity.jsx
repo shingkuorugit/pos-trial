@@ -87,6 +87,7 @@ export default function Activity() {
       case 'login_removed': return { what: t.act_loginRemoved }
       case 'exported': return { what: t.act_exported, note: r.detail }
       case 'login': return { what: t.act_login, note: r.detail }
+      case 'credits_adjusted': return { what: t.act_creditsAdjusted, change: `${r.from_value} → ${r.to_value}`, note: r.detail }
       case 'email_changed': return { what: t.act_emailChanged, change: `${r.from_value || '—'} → ${r.to_value || '—'}` }
       case 'shift_changed': return { what: t.act_shift, change: `${r.detail}: ${r.from_value} → ${r.to_value}` }
       case 'shift_reset': return { what: t.act_shiftReset, change: `${r.detail}: ${r.from_value} → ${r.to_value}` }

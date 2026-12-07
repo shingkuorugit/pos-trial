@@ -39,6 +39,34 @@ export function clearStateCookie({ secure = true } = {}) {
   return `${STATE_COOKIE}=; Max-Age=0; Path=/api/booking; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
 }
 
+// Extra context that must survive the trip to Google: which booking to attach the new account to
+// (token + booking ID, same proof as creating a password account) and whether to resume a booking.
+export const CTX_COOKIE = 'g_ctx'
+const TOKEN_RE = /^[\w-]{10,100}$/
+const CODE_RE = /^[A-Z0-9]{6,10}$/
+
+/** Cleans what the browser asked for: { link: { token, code } | null, back: 'book' | null }. */
+export function cleanCtx({ token, code, back } = {}) {
+  const t = String(token ?? ''), c = String(code ?? '').toUpperCase()
+  return { link: TOKEN_RE.test(t) && CODE_RE.test(c) ? { token: t, code: c } : null, back: back === 'book' ? 'book' : null }
+}
+export function ctxCookie(ctx, { secure = true } = {}) {
+  const v = Buffer.from(JSON.stringify(ctx)).toString('base64url')
+  return `${CTX_COOKIE}=${v}; Max-Age=${STATE_TTL_SEC}; Path=/api/booking; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
+}
+export function clearCtxCookie({ secure = true } = {}) {
+  return `${CTX_COOKIE}=; Max-Age=0; Path=/api/booking; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
+}
+export function readCtxCookie(header) {
+  const m = String(header ?? '').split(/;\s*/).map(p => p.split('=')).find(([k]) => k === CTX_COOKIE)
+  try {
+    const o = JSON.parse(Buffer.from(m?.slice(1).join('=') ?? '', 'base64url').toString('utf8'))
+    return cleanCtx({ token: o?.link?.token, code: o?.link?.code, back: o?.back })
+  } catch {
+    return cleanCtx({})
+  }
+}
+
 /** { state, remember } from the Cookie header, or null. */
 export function readStateCookie(header) {
   const m = String(header ?? '').split(/;\s*/).map(p => p.split('=')).find(([k]) => k === STATE_COOKIE)
@@ -69,8 +97,8 @@ export function readIdToken(idToken, clientId) {
 }
 
 /** The page the browser lands on: the session rides in the #fragment, which never reaches a server or log. */
-export function landingUrl(baseUrl, { session, remember }) {
-  return `${String(baseUrl).replace(/\/+$/, '')}/book/google#s=${session}&r=${remember ? 1 : 0}`
+export function landingUrl(baseUrl, { session, remember, back = null }) {
+  return `${String(baseUrl).replace(/\/+$/, '')}/book/google#s=${session}&r=${remember ? 1 : 0}${back === 'book' ? '&b=book' : ''}`
 }
 export function failUrl(baseUrl, reason) {
   return `${String(baseUrl).replace(/\/+$/, '')}/book/account?google=${encodeURIComponent(reason)}`

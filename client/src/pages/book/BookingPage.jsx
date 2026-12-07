@@ -4,7 +4,7 @@ import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, Clock, Sparkles, User
 import { fmt, formatPhone } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
 import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession, loadFavouriteTechs } from './bookingApi.js'
-import { CreateAccountForm, MarketingCheckbox } from './AccountForms.jsx'
+import { CreateAccountForm, MarketingCheckbox, GoogleButton, OrDivider } from './AccountForms.jsx'
 import TechAvatar from './TechAvatar.jsx'
 import BookShell from './BookShell.jsx'
 import { AccentText } from './BookTheme.jsx'
@@ -42,11 +42,24 @@ function groupByCategory(list) {
   return order.map(cat => [cat, byCat.get(cat)])
 }
 
+// Part-way through a booking when someone leaves for "Continue with Google": kept in this tab only for
+// the round trip (30 minutes), then restored on /book?resume=1.
+const DRAFT_KEY = 'book_draft_v1'
+function readDraft() {
+  try {
+    if (!new URLSearchParams(window.location.search).has('resume')) return null
+    const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null')
+    return d && Date.now() - d.at < 30 * 60000 && Array.isArray(d.guests) && d.guests.length ? d : null
+  } catch { return null }
+}
+
 export default function BookingPage() {
+  const [draft] = useState(readDraft)
+  useEffect(() => { try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* ignore */ } }, [])
   const [config, setConfig] = useState(null)
   const [loadError, setLoadError] = useState('')
-  const [step, setStep] = useState('services')
-  const [guests, setGuests] = useState([newGuest()])
+  const [step, setStep] = useState(() => (draft?.slot ? 'details' : draft ? 'time' : 'services'))
+  const [guests, setGuests] = useState(() => draft?.guests ?? [newGuest()])
   const [activeGuest, setActiveGuest] = useState(0)
   const [category, setCategory] = useState(null)
   // The service preview window: picture, description and add-ons for one main,
@@ -54,12 +67,12 @@ export default function BookingPage() {
   const [preview, setPreview] = useState(null) // { mainId, draftAddonIds, isNew } | null
   // Solo booking only: one requested tech (or null = Any) for the whole visit,
   // chosen on the merged time step instead of a separate Professionals step.
-  const [soloTechId, setSoloTechId] = useState(null)
+  const [soloTechId, setSoloTechId] = useState(() => draft?.soloTechId ?? null)
   const [stickyRef, stuck] = useStuck() // category bar: see-through until it sticks under the header
-  const [slot, setSlot] = useState(null)
+  const [slot, setSlot] = useState(() => draft?.slot ?? null)
   const [slotRefresh, setSlotRefresh] = useState(0)
   const [timeError, setTimeError] = useState('')
-  const [maxStay, setMaxStay] = useState(0) // 0 = group starts together
+  const [maxStay, setMaxStay] = useState(() => draft?.maxStay ?? 0) // 0 = group starts together
   const [plan, setPlan] = useState(null) // { date, start, data } exact schedule for the chosen slot
   const [planError, setPlanError] = useState('')
   const planReq = useRef(0)
@@ -140,6 +153,13 @@ export default function BookingPage() {
   const planData = planReady ? plan.data : null
   const staggered = Boolean(planData && planData.guests.some(g => g.services[0]?.start !== planData.start))
 
+  // Back from Google: ask the server for the exact schedule of the time they had chosen
+  useEffect(() => { if (draft?.slot) queueMicrotask(() => selectSlot(draft.slot)) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function saveDraft() {
+    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), guests, soloTechId: effectiveSoloTechId, maxStay, slot })) } catch { /* ignore */ }
+  }
+
   async function selectSlot(s) {
     setSlot(s)
     setTimeError('')
@@ -153,6 +173,7 @@ export default function BookingPage() {
       if (err.code === 'TAKEN') {
         setTimeError(err.message)
         setSlot(null)
+        setStep(st => (st === 'details' ? 'time' : st))
         setSlotRefresh(k => k + 1)
       } else {
         setPlanError(err.message)
@@ -598,6 +619,11 @@ export default function BookingPage() {
       )}
 
       {/* ── 4. Details ── */}
+      {step === 'details' && slot && !planData && (
+        planError
+          ? <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{planError}</p>
+          : <div className="py-16 flex justify-center text-gray-400"><Loader2 className="animate-spin" /></div>
+      )}
       {step === 'details' && slot && planData && (
         <form onSubmit={submit} className="flex flex-col gap-4">
           <BookingSummary summary={{
@@ -608,6 +634,16 @@ export default function BookingPage() {
               Pay at the salon.{priceVaries && ' TBD prices are set at the salon.'}
             </p>
           </BookingSummary>
+
+          {config.googleEnabled && !getSession() && (
+            <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3">
+              <div>
+                <p className="font-semibold text-gray-900">Sign in with Google</p>
+                <p className="text-sm text-gray-600 mt-0.5">Fills in your details, and keeps your appointments in one place so you can change or cancel them easily and see your past visits any time.</p>
+              </div>
+              <GoogleButton extra={{ back: 'book' }} onClick={saveDraft} />
+            </div>
+          )}
 
           <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
@@ -689,11 +725,22 @@ export default function BookingPage() {
             )}
           </div>
           <BookingSummary summary={result} />
+          {accountOffer && config.googleEnabled && (
+            <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3">
+              <div>
+                <p className="font-semibold text-gray-900">Save your booking history</p>
+                <p className="text-sm text-gray-600 mt-0.5">Create an account to change or cancel your appointments easily, see your past visits, and book faster next time.</p>
+              </div>
+              <GoogleButton label="Sign up with Google" extra={{ token: accountOffer.token, code: accountOffer.code }} />
+              <OrDivider />
+              <p className="text-xs text-gray-500 text-center -mt-1">or use a password below</p>
+            </div>
+          )}
           {accountOffer && (
             <CreateAccountForm token={accountOffer.token} code={accountOffer.code} email={accountOffer.email}
               salonName={config.salonName} hideMarketing={marketingOptIn}
               title="Save your booking history"
-              intro="Create an account to see all your appointments and past visits any time, and book faster next time." />
+              intro="Create an account to change or cancel your appointments easily, see your past visits any time, and book faster next time." />
           )}
           {!accountOffer && getSession() && (
             <Link to="/book/account" className="w-full text-center bg-white border border-pink-200 text-pink-700 rounded-xl py-3 text-sm font-semibold hover:bg-pink-50">

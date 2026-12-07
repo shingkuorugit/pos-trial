@@ -669,6 +669,13 @@ export const db = {
     await supabase.from('clients').update({ referral_credits: Math.max(0, (data.referral_credits || 0) - count) }).eq('id', clientId)
   },
 
+  /** Owner only (enforced in the database, migration 052): add loyalty credits to a client. Returns the new balance. */
+  async addClientCredits(clientId, count, note = '') {
+    const { data, error } = await supabase.rpc('adjust_client_credits', { p_client_id: clientId, p_delta: count, p_note: note || null })
+    if (error) throw new Error(error.message)
+    return data
+  },
+
   /** Set every client's loyalty credits back to 0. Returns { clients } = how many had credits. */
   async resetAllLoyaltyCredits() {
     const { data, error } = await supabase

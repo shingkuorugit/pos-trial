@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom'
 import { isLoyaltyOn } from '../hooks/useLoyalty.js'
 import { useAuth } from '../context/AuthContext'
 import { ClientTabs } from '../components/SectionTabs.jsx'
+import AddCredits from '../components/AddCredits.jsx'
 
 export default function Loyalty() {
   const [data,     setData]     = useState(null)
@@ -49,6 +50,8 @@ export default function Loyalty() {
         <h1 className="text-2xl font-bold text-gray-900">{t.loyalty_title}</h1>
         <p className="text-sm text-gray-500 mt-0.5">{t.loyalty_subtitle}</p>
       </div>
+
+      {role === 'owner' && <AddCredits onAdded={() => db.getReferralData().then(setData)} />}
 
       {/* Stats strip */}
       <div className="grid grid-cols-3 gap-3 mb-6">

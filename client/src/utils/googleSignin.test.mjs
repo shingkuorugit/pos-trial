@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { googleConfigured, buildAuthUrl, redirectUri, stateCookie, readStateCookie, readIdToken, landingUrl, newState } from '../../../api/_lib/googleSignin.mjs'
+import { googleConfigured, buildAuthUrl, redirectUri, stateCookie, readStateCookie, readIdToken, landingUrl, newState, cleanCtx, ctxCookie, readCtxCookie } from '../../../api/_lib/googleSignin.mjs'
 
 const tok = claims => `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.y`
 const good = { aud: 'cid', iss: 'https://accounts.google.com', sub: '123', email: 'Jane@Gmail.com', email_verified: true, name: 'Jane Doe', exp: Date.now() / 1000 + 600 }
@@ -40,4 +40,13 @@ test('session goes in the fragment, not the query', () => {
   const u = landingUrl('https://x.com', { session: 'abc', remember: true })
   assert.equal(u, 'https://x.com/book/google#s=abc&r=1')
   assert.equal(new URL(u).search, '')
+})
+
+test('context cookie carries the booking to attach and the resume flag, and rejects junk', () => {
+  const ctx = cleanCtx({ token: 'abcDEF123_-xyz', code: 'ab3d5fgh', back: 'book' })
+  assert.deepEqual(ctx, { link: { token: 'abcDEF123_-xyz', code: 'AB3D5FGH' }, back: 'book' })
+  assert.deepEqual(readCtxCookie(ctxCookie(ctx).split(';')[0]), ctx)
+  assert.deepEqual(cleanCtx({ token: 'x', code: '!!', back: 'evil' }), { link: null, back: null })
+  assert.deepEqual(readCtxCookie('g_ctx=@@@'), { link: null, back: null })
+  assert.equal(landingUrl('https://x.com', { session: 'abc', remember: false, back: 'book' }), 'https://x.com/book/google#s=abc&r=0&b=book')
 })

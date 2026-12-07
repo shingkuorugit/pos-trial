@@ -329,6 +329,15 @@ export const en = {
 
   // ── Loyalty (Referrals) ──────────────────────────────────────────────────
   loyalty_title:          'Loyalty Program',
+  loyalty_addTitle:       'Add credits to a client',
+  loyalty_addHint:        'Give a client loyalty credits (a gift, a make-good). It is recorded in the Staff Activity log.',
+  loyalty_addSearch:      'Search a client by name or phone',
+  loyalty_addAmount:      'Credits to add',
+  loyalty_addNote:        'Reason (optional)',
+  loyalty_addBtn:         'Add credits',
+  loyalty_addDone:        'Added {n} to {name}. They now have {total}.',
+  loyalty_addNone:        'No clients found',
+  loyalty_addHas:         'has {n} now',
   loyalty_subtitle:       'Credit balances and activity',
   loyalty_outstanding:    'Credits Outstanding',
   loyalty_client:         'client',
@@ -1138,6 +1147,15 @@ export const vi = {
 
   // ── Loyalty (Referrals) ──────────────────────────────────────────────────
   loyalty_title:          'Chương Trình Tích Điểm',
+  loyalty_addTitle:       'Tặng điểm cho khách',
+  loyalty_addHint:        'Tặng điểm tích lũy cho khách (quà tặng, bù đắp). Được ghi vào nhật ký hoạt động nhân viên.',
+  loyalty_addSearch:      'Tìm khách theo tên hoặc số điện thoại',
+  loyalty_addAmount:      'Số điểm tặng',
+  loyalty_addNote:        'Lý do (không bắt buộc)',
+  loyalty_addBtn:         'Tặng điểm',
+  loyalty_addDone:        'Đã tặng {n} cho {name}. Hiện có {total}.',
+  loyalty_addNone:        'Không tìm thấy khách',
+  loyalty_addHas:         'hiện có {n}',
   loyalty_subtitle:       'Số dư điểm và hoạt động',
   loyalty_outstanding:    'Điểm Chưa Dùng',
   loyalty_client:         'khách',
