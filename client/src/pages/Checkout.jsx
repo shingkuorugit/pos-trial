@@ -80,7 +80,7 @@ export default function Checkout() {
   })
   // home = the service groups (first screen) | pickTech | pin | addons | price | pay | code | pickLine | linePrice | discount | name | phone | inProgress | slots | undo | void
   const [step, setStep] = useState(() => (searchParams.get('inprogress') === '1' ? 'inProgress' : 'home'))
-  const [techId, setTechId] = useState(null)
+  const [, setTechId] = useState(null)
   const [view, setViewState] = useState(() => { try { return cleanView(localStorage.getItem(VIEW_KEY)) } catch { return cleanView() } })
   const setView = v => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } }
   const [profileClient, setProfileClient] = useState(null) // { id, name } — "View client profile" on an In progress card
@@ -90,7 +90,6 @@ export default function Checkout() {
   const [slotsKey, setSlotsKey] = useState(0)        // bump to reload the free times
   const [cat, setCat] = useState(null)      // category open on the services step (null = category buttons)
   const [collector, setCollector] = useState(null) // { id, name }: the tech who entered their PIN to take this payment (staff PINs on)
-  const [verified, setVerified] = useState(() => new Set()) // techs whose PIN was entered for this customer
   const [draft, setDraft] = useState(null)   // { main, addons: [service], prices: { [id]: number } }
   const [priceFor, setPriceFor] = useState(null)
   const [payCart, setPayCart] = useState(null) // the cart being paid (kept after the cart is cleared)
@@ -103,7 +102,6 @@ export default function Checkout() {
   // Staff recommendation → wait time: today's turns, the "Did the client ask for …?" question, its answer
   const [turnLoad, setTurnLoad] = useState(null)
   const [askReq, setAskReq] = useState(null)       // tech tapped who isn't next
-  const [reqFlag, setReqFlag] = useState(false)    // carried through the PIN step
   const [startPrompt, setStartPrompt] = useState(null) // { plan, conflicts, today } — tech not free for the whole service
   const [notice, setNotice] = useState('')
   const [voidCtx, setVoidCtx] = useState(null) // { kind: 'cancel', appt } | { kind: 'undo' }
@@ -115,7 +113,7 @@ export default function Checkout() {
     setSeenFresh(freshKey)
     try { sessionStorage.setItem(FRESH_KEY, String(freshKey)) } catch { /* ignore */ }
     setCart(emptyCart()); setStep('home'); setCat(null); setDraft(null); setTechId(null); setPayCart(null)
-    setVerified(new Set()); setUnlocked(false); setNotice(''); setInfoOpen(false); setReturnStep(null)
+    setUnlocked(false); setNotice(''); setInfoOpen(false); setReturnStep(null)
     setEditLine(null); setVoidCtx(null); setStartPrompt(null); setBookPrompt(null); setPriceFor(null)
   }
 
@@ -139,7 +137,7 @@ export default function Checkout() {
     const r = cartFromAppointment(appt, { services: data.services, isAddon: data.resolver.isAddon })
     if (r.error) { setNotice(r.error === 'gone' ? t.wk_apptGone : t.wk_apptMissingSvc); return }
     baselineRef.current = JSON.stringify(r.cart.lines)
-    setCart(inProgress ? { ...r.cart, inProgress: true } : r.cart); setPayCart(null); setUnlocked(false); setVerified(new Set()); setTechId(null); setDraft(null)
+    setCart(inProgress ? { ...r.cart, inProgress: true } : r.cart); setPayCart(null); setUnlocked(false); setTechId(null); setDraft(null)
     if (!stay) setStep('home')
   }
 
@@ -208,7 +206,6 @@ export default function Checkout() {
     return () => clearInterval(id)
   }, [lastSale])
 
-  const tech = data?.techs.find(x => x.id === techId) ?? null
   const usePins = String(data?.settings.kiosk_use_pins) === 'true'
   // Staff PINs on (and at least one tech has a PIN): the tech taking payment enters their PIN before the total shows
   const payPins = usePins && !!data?.techs.some(x => x.has_pin)
@@ -250,7 +247,7 @@ export default function Checkout() {
   const cartMains = useMemo(() => (data ? groupsOf(cart).map(g => data.services.find(s => s.id === g.main.serviceId)).filter(Boolean) : []), [cart, data])
   const svcOf = id => data?.services.find(s => s.id === id)
 
-  function newCustomer() { setCart(emptyCart()); setVerified(new Set()); setUnlocked(false); setPayCart(null); setCollector(null); backToTech() }
+  function newCustomer() { setCart(emptyCart()); setUnlocked(false); setPayCart(null); setCollector(null); backToTech() }
   // Back to the first screen (the service groups), dropping anything half-chosen.
   function backToTech() { setTechId(null); setDraft(null); setPriceFor(null); setEditLine(null); setAfter(null); setCat(null); setReturnStep(null); setStep('home') }
   // Add name / Add phone: back to where it was opened (the free-times screen) or the first screen.
@@ -266,15 +263,13 @@ export default function Checkout() {
 
   function choose(x, requested) {
     setAskReq(null)
-    setTechId(x.id); setReqFlag(requested)
-    if (usePins && x.has_pin && !verified.has(x.id)) setStep('pin')
-    else addToCart(x.id, draft, requested)
+    setTechId(x.id)
+    addToCart(x.id, draft, requested)
   }
 
   function addToCart(tid, d = draft, requested = false) {
     const priced = s => ({ service: s, price: s.price > 0 ? s.price : d.prices[s.id] })
     setCart(c => addGroup(c, tid, priced(d.main), d.addons.map(priced), requested))
-    setReqFlag(false)
     backToTech()
   }
 
@@ -491,7 +486,6 @@ export default function Checkout() {
             <PinStep view={view} onCancel={() => { setPayCart(null); setCollector(null); backToTech() }} onOk={x => { setCollector({ id: x.id, name: x.name }); setStep('pay') }} />
           )}
 
-          {step === 'pin' && tech && draft && <PinStep view={view} tech={tech} onCancel={backToTech} onOk={() => { setVerified(v => new Set(v).add(tech.id)); addToCart(tech.id, draft, reqFlag) }} />}
 
           {step === 'home' && (mains.length === 0
             ? <p className="text-xl text-gray-500">{t.wk_noServices}</p>
@@ -682,7 +676,7 @@ export default function Checkout() {
               onSaved={(slip, total) => {
                 setLastSale({ slipId: slip?.id, at: Date.now(), total, cart: payCart ?? cart })
                 setNow(Date.now())
-                setCart(emptyCart()); setVerified(new Set()); setUnlocked(false); setCollector(null)
+                setCart(emptyCart()); setUnlocked(false); setCollector(null)
               }}
               onNewCustomer={newCustomer} />
           )}

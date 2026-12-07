@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.16.1'
+export const WALKIN_VERSION = '0.16.2'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.16.2', notes: [
+    { en: 'Adding a service to a customer no longer asks for a PIN. The PIN is only asked when taking payment (with staff PINs on)', vi: 'Thêm dịch vụ cho khách không còn hỏi PIN. PIN chỉ được hỏi khi thu tiền (khi bật PIN nhân viên)' },
+  ] },
   { version: '0.16.1', notes: [
     { en: 'Taking payment with staff PINs on is now one step: just type your PIN. The PIN says who you are, so there is no list of names to tap first. Each tech needs a different PIN. Needs migration 057', vi: 'Thu tiền khi bật PIN nay chỉ một bước: chỉ cần nhập PIN. PIN cho biết bạn là ai nên không cần bấm chọn tên. Mỗi thợ cần một PIN khác nhau. Cần chạy migration 057' },
   ] },
