@@ -8,6 +8,7 @@ import { formatMinutes, utcToSalon } from '../utils/schedule.mjs'
 import { formatDate, formatClientId } from '../utils/clientFormat.js'
 import { useLoyaltyOn } from '../hooks/useLoyalty.js'
 import { useAuth } from '../context/AuthContext'
+import { isFrontDesk } from '../utils/roles.js'
 import { useContactHidden } from '../hooks/useSecurity.js'
 import { maskPhone, maskEmailAddress } from '../utils/security.mjs'
 
@@ -273,7 +274,7 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
     }
     if (client.marketing_opt_in !== undefined && patch.email !== undefined && patch.email !== (client.email ?? null) && client.email) patch.marketing_opt_in = false
     try {
-      await db.updateClient(client.id, patch)
+      await db.updateClient(client.id, patch, client.email)
       applyLocal(patch)
       setEditing(false)
     } catch (err) {
@@ -330,9 +331,9 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
                   <p className="text-xs text-gray-500 mt-1">
                     {hasAccount
                       ? 'This client has an online account, so their email is their login and cannot be changed here. Use Reset login below first.'
-                      : isOwner
-                        ? <>Locked once saved. <button type="button" onClick={() => setUnlocked(u => ({ ...u, email: true }))} className="font-semibold text-pink-600 hover:underline">Change</button> (switches off their offers & news consent)</>
-                        : 'Locked once saved. Ask the owner to change it.'}
+                      : isFrontDesk(role)
+                        ? <>Wrong or temporary address? <button type="button" onClick={() => setUnlocked(u => ({ ...u, email: true }))} className="font-semibold text-pink-600 hover:underline">Change email</button> (switches off their offers & news consent)</>
+                        : 'Locked once saved. Ask the front desk to change it.'}
                   </p>
                 )}
               </div>

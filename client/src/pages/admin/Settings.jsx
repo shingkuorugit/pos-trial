@@ -18,6 +18,7 @@ import { useDragSort, moveItem, DragHandle, OrderArrows } from '../../components
 import SetupChecklist from '../../components/SetupChecklist.jsx'
 import WalkinSwitch from '../../components/WalkinSwitch.jsx'
 import { CORE_VERSION, BUILD_SHA, BUILD_TIME } from '../../version.js'
+import UpdateCheck from '../../components/UpdateCheck.jsx'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -763,6 +764,7 @@ export default function AdminSettings({ section = 'salon' }) {
           {BUILD_SHA && <> · <span className="font-mono">{BUILD_SHA}</span></>}
         </p>
       )}
+      {section === 'salon' && <UpdateCheck />}
 
       <SaveBar dirty={dirty} {...saveState} onSave={() => saveAll()} onDiscard={discardAll} />
     </div>

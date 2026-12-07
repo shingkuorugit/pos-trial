@@ -70,10 +70,19 @@ export function saveSession(token, remember = true) {
     clearSession()
     ;(remember ? localStorage : sessionStorage).setItem(SESSION_KEY, token)
   } catch { /* private mode etc. */ }
+  announceSessionChange()
+}
+
+// The header ("Log in" / "My Appointments") listens for this, so it updates the moment someone
+// signs in, creates an account or signs out, without a page reload.
+export const SESSION_EVENT = 'book-session-change'
+function announceSessionChange() {
+  try { window.dispatchEvent(new Event(SESSION_EVENT)) } catch { /* ignore */ }
 }
 
 export function clearSession() {
   try { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem('book_fav_techs_v1') } catch { /* ignore */ }
+  announceSessionChange()
 }
 
 // Favourite techs of the signed-in client, cached on this device so the

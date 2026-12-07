@@ -87,6 +87,7 @@ export default function Activity() {
       case 'login_removed': return { what: t.act_loginRemoved }
       case 'exported': return { what: t.act_exported, note: r.detail }
       case 'login': return { what: t.act_login, note: r.detail }
+      case 'email_changed': return { what: t.act_emailChanged, change: `${r.from_value || '—'} → ${r.to_value || '—'}` }
       case 'shift_changed': return { what: t.act_shift, change: `${r.detail}: ${r.from_value} → ${r.to_value}` }
       case 'shift_reset': return { what: t.act_shiftReset, change: `${r.detail}: ${r.from_value} → ${r.to_value}` }
       default: return { what: r.action }
@@ -94,7 +95,7 @@ export default function Activity() {
   }
 
   function refLabel(r) {
-    if (!r.ref_time || r.entity === 'shift' || r.entity === 'user' || r.entity === 'export' || r.entity === 'login') return null
+    if (!r.ref_time || r.entity === 'shift' || r.entity === 'user' || r.entity === 'export' || r.entity === 'login' || r.entity === 'client') return null
     const s = utcToSalon(r.ref_time)
     return r.entity === 'slip'
       ? t.act_slipOf.replace('{d}', formatDateLabel(s.date, { month: 'short', day: 'numeric' }))
@@ -104,7 +105,7 @@ export default function Activity() {
   function openLink(r) {
     if (r.entity === 'shift') return '/staff-hours'
     if (r.entity === 'user') return '/admin/logins'
-    if (r.entity === 'export' || r.entity === 'login') return null
+    if (r.entity === 'export' || r.entity === 'login' || r.entity === 'client') return null
     if (r.entity === 'slip') return r.action === 'deleted' ? null : `/slips/${r.entity_id}`
     if (r.action === 'deleted') return null
     const d = r.ref_time ? utcToSalon(r.ref_time).date : utcToSalon(r.at).date

@@ -522,9 +522,15 @@ export const db = {
     return client
   },
 
-  async updateClient(id, data) {
+  async updateClient(id, data, oldEmail = null) {
     const { error } = await supabase.from('clients').update(data).eq('id', id)
     if (error) throw new Error(error.message)
+    // A corrected email also goes on this client's upcoming bookings, which keep their own copy
+    // (reminders and cancellation notices use it). Best effort: the client record is already saved.
+    if (data.email && oldEmail && data.email.toLowerCase() !== oldEmail.toLowerCase()) {
+      await supabase.from('appointments').update({ customer_email: data.email })
+        .eq('client_id', id).in('status', ['pending', 'booked']).then(() => {}, () => {})
+    }
   },
 
   /** Staff set a client's favourite techs on their behalf (migration 032) —

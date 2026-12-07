@@ -11,11 +11,24 @@ function buildSha() {
   try { return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() } catch { return '' }
 }
 
+const BUILD = { version: buildSha(), builtAt: new Date().toISOString() }
+
+/** Also publish the stamp as /version.json, so an open tab can tell a newer deploy is live
+ *  (Vercel deploys don't update tabs that are already open). See components/UpdateCheck.jsx. */
+function versionFile() {
+  return {
+    name: 'version-file',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify(BUILD) })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), versionFile()],
   define: {
-    'import.meta.env.VITE_BUILD_SHA': JSON.stringify(buildSha()),
-    'import.meta.env.VITE_BUILD_TIME': JSON.stringify(new Date().toISOString()),
+    'import.meta.env.VITE_BUILD_SHA': JSON.stringify(BUILD.version),
+    'import.meta.env.VITE_BUILD_TIME': JSON.stringify(BUILD.builtAt),
   },
   server: {
     proxy: {

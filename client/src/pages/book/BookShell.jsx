@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, UserRound } from 'lucide-react'
-import { getSession } from './bookingApi.js'
+import { getSession, SESSION_EVENT } from './bookingApi.js'
 import { applyBranding, cachedBrand } from '../../utils/applyBranding.js'
 import { bookThemeProps } from '../../utils/branding.mjs'
 import { BookGlow, BookTopBar } from './BookTheme.jsx'
@@ -15,6 +15,13 @@ import { loadGtm } from './gtm.js'
  */
 export default function BookShell({ salonName, title, onBack, children, footer, brand: liveBrand, gtmId }) {
   const [saved] = useState(() => cachedBrand('book'))
+  const [signedIn, setSignedIn] = useState(() => !!getSession())
+  useEffect(() => {
+    const sync = () => setSignedIn(!!getSession())
+    window.addEventListener(SESSION_EVENT, sync)
+    window.addEventListener('storage', sync)
+    return () => { window.removeEventListener(SESSION_EVENT, sync); window.removeEventListener('storage', sync) }
+  }, [])
   const brand = liveBrand ?? saved
 
   // Browser tab: "Book online · Glamour Nails"
@@ -58,7 +65,7 @@ export default function BookShell({ salonName, title, onBack, children, footer, 
           <nav className="flex items-center gap-3 shrink-0">
             <Link to="/book/manage" className="text-xs font-medium text-gray-500 hover:text-pink-600 whitespace-nowrap">Manage booking</Link>
             <Link to="/book/account" className="flex items-center gap-1 text-xs font-semibold text-pink-600 hover:text-pink-700 whitespace-nowrap">
-              <UserRound size={15} /> {getSession() ? 'My Appointments' : 'Log in'}
+              <UserRound size={15} /> {signedIn ? 'My Appointments' : 'Log in'}
             </Link>
           </nav>
         </div>
