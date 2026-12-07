@@ -188,6 +188,16 @@ export const db = {
     return { ok: data === true, locked: false }
   },
 
+  /** Whose PIN is this? { tech: {id, name} | null, locked } (needs migration 057). */
+  async identifyPin(pin) {
+    const { data, error } = await supabase.rpc('kiosk_identify_pin', { p_pin: String(pin ?? '') })
+    if (error) {
+      if (String(error.message).includes('KIOSK_LOCKED')) return { tech: null, locked: true }
+      throw new Error(error.message)
+    }
+    return { tech: data ?? null, locked: false }
+  },
+
   /** Owner sets (4 digits) or clears ('' / null) a tech's checkout PIN. */
   async setTechPin(techId, pin) {
     const { error } = await supabase.rpc('kiosk_set_tech_pin', { p_tech: techId, p_pin: pin || null })
@@ -1426,11 +1436,16 @@ export const db = {
   },
 
   async addSlip({ line_items, tips, gift_card_sales, clientId, clientName, ...rest }) {
-    const { data: slip, error } = await supabase
+    let { data: slip, error } = await supabase
       .from('slips')
       .insert({ ...rest, client_id: clientId ?? null, client_name: clientName ?? null })
       .select()
       .single()
+    // "Collected by" needs migration 056: if it hasn't been run, still save the sale without it
+    if (error && /collected_by/.test(error.message ?? '')) {
+      const { collected_by_tech_id: _a, collected_by_name: _b, ...plain } = rest
+      ;({ data: slip, error } = await supabase.from('slips').insert({ ...plain, client_id: clientId ?? null, client_name: clientName ?? null }).select().single())
+    }
     if (error || !slip) throw new Error(error?.message ?? 'Slip insert failed')
 
     // The slip row is useless without its services/tips (payroll and daily close

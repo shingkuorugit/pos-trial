@@ -150,3 +150,15 @@ test('buildSlip: a typed name without a client is saved as the slip name', () =>
   assert.equal(slip.clientName, 'Hoa')
   assert.equal(slip.clientId, null)
 })
+
+test('buildSlip: records who collected the payment only when given', () => {
+  const cart = { lines: [{ id: 'l1', techId: 't1', serviceId: 's1', price: 40 }] }
+  const techs = [{ id: 't1', name: 'Lan', commission_pct: 0.5 }]
+  const services = [{ id: 's1', name: 'Gel', category: 'Mani', price: 40 }]
+  const sale = computeSale({ subtotal: 40, taxRate: 0, settings: S, pays: [{ method: 'cash', base: 40 }] })
+  const base = { cart, techs, services, sale, taxRate: 0, userId: 'u', date: '2026-12-01' }
+  const withC = buildSlip({ ...base, collectedBy: { id: 't1', name: 'Lan' } })
+  assert.equal(withC.collected_by_tech_id, 't1')
+  assert.equal(withC.collected_by_name, 'Lan')
+  assert.equal('collected_by_tech_id' in buildSlip(base), false)
+})

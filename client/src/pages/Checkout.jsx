@@ -89,6 +89,7 @@ export default function Checkout() {
   const [bookPrompt, setBookPrompt] = useState(null) // { date, min } waiting for Yes
   const [slotsKey, setSlotsKey] = useState(0)        // bump to reload the free times
   const [cat, setCat] = useState(null)      // category open on the services step (null = category buttons)
+  const [collector, setCollector] = useState(null) // { id, name }: the tech who entered their PIN to take this payment (staff PINs on)
   const [verified, setVerified] = useState(() => new Set()) // techs whose PIN was entered for this customer
   const [draft, setDraft] = useState(null)   // { main, addons: [service], prices: { [id]: number } }
   const [priceFor, setPriceFor] = useState(null)
@@ -209,6 +210,8 @@ export default function Checkout() {
 
   const tech = data?.techs.find(x => x.id === techId) ?? null
   const usePins = String(data?.settings.kiosk_use_pins) === 'true'
+  // Staff PINs on (and at least one tech has a PIN): the tech taking payment enters their PIN before the total shows
+  const payPins = usePins && !!data?.techs.some(x => x.has_pin)
   const codeSet = String(data?.settings.kiosk_access_code_set) === 'true'
   const voidCodeSet = String(data?.settings.kiosk_void_code_set) === 'true'
   const taxRate = Number(data?.settings.tax_rate) || 0
@@ -247,7 +250,7 @@ export default function Checkout() {
   const cartMains = useMemo(() => (data ? groupsOf(cart).map(g => data.services.find(s => s.id === g.main.serviceId)).filter(Boolean) : []), [cart, data])
   const svcOf = id => data?.services.find(s => s.id === id)
 
-  function newCustomer() { setCart(emptyCart()); setVerified(new Set()); setUnlocked(false); setPayCart(null); backToTech() }
+  function newCustomer() { setCart(emptyCart()); setVerified(new Set()); setUnlocked(false); setPayCart(null); setCollector(null); backToTech() }
   // Back to the first screen (the service groups), dropping anything half-chosen.
   function backToTech() { setTechId(null); setDraft(null); setPriceFor(null); setEditLine(null); setAfter(null); setCat(null); setReturnStep(null); setStep('home') }
   // Add name / Add phone: back to where it was opened (the free-times screen) or the first screen.
@@ -395,7 +398,7 @@ export default function Checkout() {
 
   const title = {
     home: cat ? cat : t.wk_selectService, pickTech: t.wk_selectTech,
-    addons: fill(t.wk_extrasFor, { name: svcName(draft?.main) }), pay: t.wk_pay, pickLine: t.wk_pickLine, inProgress: t.wk_inProgressTitle, slots: t.wk_bookTitle,
+    addons: fill(t.wk_extrasFor, { name: svcName(draft?.main) }), collector: t.wk_collectTitle, pay: t.wk_pay, pickLine: t.wk_pickLine, inProgress: t.wk_inProgressTitle, slots: t.wk_bookTitle,
   }[step] ?? ''
   const z = stepSizes(view)
   const b = bigSizes(view)
@@ -452,7 +455,7 @@ export default function Checkout() {
       )}
       <div className="flex items-center gap-5 flex-wrap">
         {(step !== 'home' || cat) && (
-          <button type="button" onClick={step === 'pay' ? () => { setPayCart(null); backToTech() } : step === 'home' ? () => setCat(null) : step === 'pickTech' ? () => { setDraft(null); setStep('home') } : backToTech} className={`${bigBtn} flex items-center gap-2`}>
+          <button type="button" onClick={step === 'pay' || step === 'collector' ? () => { setPayCart(null); setCollector(null); backToTech() } : step === 'home' ? () => setCat(null) : step === 'pickTech' ? () => { setDraft(null); setStep('home') } : backToTech} className={`${bigBtn} flex items-center gap-2`}>
             <ArrowLeft size={28} /> {t.wk_back}
           </button>
         )}
@@ -482,6 +485,10 @@ export default function Checkout() {
               : <div className={gridClass(view)}>{pickable.map(({ x, until }) => (
                   <TechTile key={x.id} view={view} tech={x} note={until ? fill(t.wk_busyTill, { time: timeOf(until) }) : null} next={x.id === nextTechId ? t.wk_nextTurn : null} onClick={() => pickTech(x)} />
                 ))}</div>
+          )}
+
+          {step === 'collector' && (
+            <PinStep view={view} onCancel={() => { setPayCart(null); setCollector(null); backToTech() }} onOk={x => { setCollector({ id: x.id, name: x.name }); setStep('pay') }} />
           )}
 
           {step === 'pin' && tech && draft && <PinStep view={view} tech={tech} onCancel={backToTech} onOk={() => { setVerified(v => new Set(v).add(tech.id)); addToCart(tech.id, draft, reqFlag) }} />}
@@ -671,18 +678,18 @@ export default function Checkout() {
           )}
 
           {step === 'pay' && (
-            <PayScreen view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} settings={data.settings} taxRate={taxRate}
+            <PayScreen view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} settings={data.settings} taxRate={taxRate} collector={collector}
               onSaved={(slip, total) => {
                 setLastSale({ slipId: slip?.id, at: Date.now(), total, cart: payCart ?? cart })
                 setNow(Date.now())
-                setCart(emptyCart()); setVerified(new Set()); setUnlocked(false)
+                setCart(emptyCart()); setVerified(new Set()); setUnlocked(false); setCollector(null)
               }}
               onNewCustomer={newCustomer} />
           )}
         </section>
 
-        <CartPanel view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} taxRate={taxRate} locked={step === 'pay'}
-          onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setStep('pay') }} onStartOver={newCustomer}
+        <CartPanel view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} taxRate={taxRate} locked={step === 'pay' || step === 'collector'} hideTotals={payPins && !collector}
+          onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setCollector(null); setStep(payPins ? 'collector' : 'pay') }} onStartOver={newCustomer}
           onPrice={() => needsCode('pickLine')} onDiscount={() => needsCode('discount')} onPhone={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
           onRemoveClient={() => setCart(c => setClient(c, null))}
           onStart={String(data.settings.use_appointments) !== 'false' && !startBusy ? startService : null}

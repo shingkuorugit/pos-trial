@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.15.2'
+export const WALKIN_VERSION = '0.16.1'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,12 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.16.1', notes: [
+    { en: 'Taking payment with staff PINs on is now one step: just type your PIN. The PIN says who you are, so there is no list of names to tap first. Each tech needs a different PIN. Needs migration 057', vi: 'Thu tiền khi bật PIN nay chỉ một bước: chỉ cần nhập PIN. PIN cho biết bạn là ai nên không cần bấm chọn tên. Mỗi thợ cần một PIN khác nhau. Cần chạy migration 057' },
+  ] },
+  { version: '0.16.0', notes: [
+    { en: 'When "Ask each tech for their PIN" is on, the tech taking payment taps their name and enters their own PIN before the total is shown. The sale then records who collected the payment (shown on the slip). Needs migration 056. With PINs off, nothing changes', vi: 'Khi bật "Hỏi mã PIN của thợ", thợ thu tiền bấm tên và nhập PIN của mình trước khi hiện tổng tiền. Phiếu sẽ ghi lại ai đã thu tiền (hiện trên phiếu). Cần chạy migration 056. Khi tắt PIN thì không có gì thay đổi' },
+  ] },
   { version: '0.15.2', notes: [
     { en: 'Start service now also checks that the tech is working today. If they have time off, the salon is closed, today is not one of their days or their hours are not set, it says why (for example "hours not set") and asks "Would you like to start the service anyway?", so the service can start now and the hours be set later', vi: 'Bắt đầu dịch vụ nay cũng kiểm tra thợ có làm hôm nay không. Nếu thợ nghỉ phép, tiệm đóng cửa, hôm nay không phải ngày làm của thợ hoặc chưa đặt giờ làm, hệ thống nói rõ lý do (ví dụ "chưa đặt giờ làm") và hỏi "Bạn có muốn bắt đầu dịch vụ dù vậy không?", để bắt đầu ngay và đặt giờ sau' },
   ] },

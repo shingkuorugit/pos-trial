@@ -5,7 +5,7 @@ import { pressKey } from '../../utils/keypad.mjs'
 import { stepSizes } from '../../utils/viewSize.mjs'
 import NumberPad from './NumberPad.jsx'
 
-/** 4-digit PIN for one tech. Calls onOk() when correct, onCancel() to go back. */
+/** 4-digit PIN. With a tech: checks that tech's PIN. Without one: finds whose PIN it is. onOk(tech?) when correct, onCancel() to go back. */
 export default function PinStep({ tech, onOk, onCancel, view = 'medium' }) {
   const { t } = useLanguage()
   const z = stepSizes(view)
@@ -21,9 +21,15 @@ export default function PinStep({ tech, onOk, onCancel, view = 'medium' }) {
     if (next.length < 4 || k === 'back') return
     setBusy(true)
     try {
-      const r = await db.verifyTechPin(tech.id, next)
-      if (r.ok) { onOk(); return }
-      setMsg(r.locked ? t.wk_pinLocked : t.wk_wrongPin)
+      if (tech) {
+        const r = await db.verifyTechPin(tech.id, next)
+        if (r.ok) { onOk(); return }
+        setMsg(r.locked ? t.wk_pinLocked : t.wk_wrongPin)
+      } else {
+        const r = await db.identifyPin(next)
+        if (r.tech) { onOk(r.tech); return }
+        setMsg(r.locked ? t.wk_pinLocked : t.wk_wrongPin)
+      }
     } catch (e) {
       setMsg(e.message)
     }
@@ -34,7 +40,7 @@ export default function PinStep({ tech, onOk, onCancel, view = 'medium' }) {
   return (
     <div className={`mx-auto ${z.wrap} flex flex-col items-center ${z.gap} lg:h-full lg:min-h-0`}>
       <h2 className={`${z.title} font-bold text-gray-900 text-center`}>{t.wk_enterPin}</h2>
-      <p className="text-lg text-gray-500">{tech.name}</p>
+      <p className="text-lg text-gray-500">{tech ? tech.name : t.wk_collectHint}</p>
       <div className="flex gap-4 h-6 items-center" aria-live="polite">
         {[0, 1, 2, 3].map(i => (
           <span key={i} className={`w-6 h-6 rounded-full border-2 ${i < pin.length ? 'bg-pink-600 border-pink-600' : 'border-gray-300'}`} />

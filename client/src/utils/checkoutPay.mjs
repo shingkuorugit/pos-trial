@@ -107,7 +107,7 @@ export function cashQuickAmounts(due) {
  * price when it has one (discounts/price changes don't cut a tech's commission),
  * otherwise on the price charged.
  */
-export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTipByTech = {}, taxRate, userId, date, giftCardNumber = null, discountReason = null }) {
+export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTipByTech = {}, taxRate, userId, date, giftCardNumber = null, discountReason = null, collectedBy = null }) {
   const techOf = id => techs.find(t => t.id === id)
   const svcOf = id => services.find(s => s.id === id)
   const subtotal = cart.lines.reduce((s, l) => s + (Number(l.price) || 0), 0)
@@ -137,6 +137,8 @@ export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTip
     tax_rate: Number(taxRate) || 0,
     subtotal: r2(subtotal),
     tax_amount: sale.tax, surcharge_amount: sale.surcharge, total: sale.total,
+    // Who took the payment (staff PINs on): only sent when set, so saving works before migration 056
+    ...(collectedBy ? { collected_by_tech_id: collectedBy.id, collected_by_name: collectedBy.name } : {}),
     notes: null, referral_credits_used: 0, loyalty_credits_earned: 0, referral_discount_amount: 0,
     gift_card_sales_total: 0, line_items, tips, gift_card_sales: [],
   }

@@ -179,7 +179,7 @@ export default function Layout({ children }) {
       ...(isFrontDesk(role) ? [{ to: '/staff-hours', label: t.nav_staffHours, icon: Clock3, warn: !!setupReview.shifts?.length }] : []),
       // Owner: Loyalty is a tab on Clients. Others (no Clients page) keep their Loyalty item.
       ...(isOwner ? [{ to: '/clients', label: t.nav_clients, icon: Users, also: ['/referrals', '/clients/email'] }] : []),
-      ...(loyaltyOn && !isOwner ? [{ to: '/referrals', label: t.nav_loyalty, icon: Gift }] : []),
+      ...(loyaltyOn && !isOwner && isFrontDesk(role) ? [{ to: '/referrals', label: t.nav_loyalty, icon: Gift }] : []),
     ] },
     { key: 'business', title: t.nav_secBusiness, items: [
       // Reports, Close history and Slip report share one item (tabs on the page).

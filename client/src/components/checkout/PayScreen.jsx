@@ -18,7 +18,7 @@ import NumberPad from './NumberPad.jsx'
  * Saving creates a normal slip (db.addSlip), so payroll, daily close and reports
  * are unchanged. onSaved(slip) runs once the slip exists.
  */
-export default function PayScreen({ cart, techs, services, settings, taxRate, onSaved, onNewCustomer, view = 'medium' }) {
+export default function PayScreen({ cart, techs, services, settings, taxRate, collector = null, onSaved, onNewCustomer, view = 'medium' }) {
   const { user } = useAuth()
   const { t } = useLanguage()
   const z = stepSizes(view)
@@ -86,7 +86,7 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, on
     try {
       const cardTipTotal = sale.cardTips
       const slipData = buildSlip({
-        cart, techs, services, sale, taxRate, userId: user.id, date: torontoToday(),
+        cart, techs, services, sale, taxRate, userId: user.id, date: torontoToday(), collectedBy: collector,
         tipByTech: splitTip(cardTipTotal, cart.lines), cashTipByTech: splitTip(sale.cashTips, cart.lines), giftCardNumber: giftNumber, discountReason: 'Discount',
       })
       const d = steps.current

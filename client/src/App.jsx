@@ -96,7 +96,7 @@ function AppRoutes() {
                 />
                 <Route
                   path="/referrals"
-                  element={<ProtectedRoute><Referrals /></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="receptionist"><Referrals /></ProtectedRoute>}
                 />
                 <Route path="/my-schedule" element={<MySchedule />} />
                 <Route

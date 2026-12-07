@@ -17,7 +17,7 @@ const SIZES = {
   large: { head: 'text-3xl', tech: 'text-xl', item: 'text-2xl', sum: 'text-2xl', total: 'text-4xl', extra: 'min-h-16 text-lg', start: 'min-h-16 text-2xl', pay: 'min-h-20 text-4xl' },
 }
 
-export default function CartPanel({ view = 'medium', cart, techs, services, taxRate, locked = false, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, onRemoveClient, onName, onRemoveName, onStart, onBookTime }) {
+export default function CartPanel({ view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, onRemoveClient, onName, onRemoveName, onStart, onBookTime }) {
   const { t, svcName } = useLanguage()
   const techOf = id => techs.find(x => x.id === id)
   const svcOf = id => services.find(x => x.id === id)
@@ -77,6 +77,9 @@ export default function CartPanel({ view = 'medium', cart, techs, services, taxR
         ))}
       </div>
 
+      {hideTotals ? (
+        <div className={`border-t-2 border-gray-200 px-5 py-3 ${z.sum} text-gray-500 text-center`}>{t.wk_totalAfterPin}</div>
+      ) : (
       <div className={`border-t-2 border-gray-200 px-5 py-3 ${z.sum} flex flex-col gap-1 short:py-1.5 short:gap-0`}>
         {(taxRate > 0 || discount > 0) && groups.length > 0 && (
           <p className="flex justify-between text-gray-500"><span>{t.wk_subtotal}</span><span>{fmt(subtotal)}</span></p>
@@ -85,6 +88,7 @@ export default function CartPanel({ view = 'medium', cart, techs, services, taxR
         {taxRate > 0 && groups.length > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_tax}</span><span>{fmt(tax)}</span></p>}
         <p className={`flex justify-between ${z.total} font-bold text-gray-900 pt-1`}><span>{t.wk_total}</span><span>{fmt(total)}</span></p>
       </div>
+      )}
 
       {!locked && groups.length > 0 && (
         <div className="px-5 pb-2 grid grid-cols-2 gap-2 short:grid-cols-4 short:px-3 short:gap-1.5 short:pb-1.5">

@@ -82,6 +82,7 @@ export default function SlipDetail() {
             )}
           </h1>
           <p className="text-sm text-gray-500">{slip.date}</p>
+          {slip.collected_by_name && <p className="text-xs text-gray-500">{t.wk_collectedBy}: <span className="font-medium text-gray-700">{slip.collected_by_name}</span></p>}
         </div>
         {!slip.is_voided && isManager && (
           <div className="flex gap-2 shrink-0">
