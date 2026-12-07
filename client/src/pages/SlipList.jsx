@@ -608,6 +608,9 @@ export default function SlipList() {
                       </p>
                     ))}
                   </div>
+                  {slip.collected_by_name && (
+                    <p className="text-[11px] text-gray-400 truncate">{t.wk_collectedBy}: {slip.collected_by_name}</p>
+                  )}
                 </div>
                 <div className="text-right shrink-0">
                   <p className="font-semibold text-gray-900">{fmt(slip.total)}</p>
