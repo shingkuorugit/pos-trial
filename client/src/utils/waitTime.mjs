@@ -61,6 +61,18 @@ export function rotationOptionsOf(s = {}) {
 /** The saved setting → a mode (anything unknown = the default fair share). */
 export const suggestModeOf = v => (v === SUGGEST_WAIT ? SUGGEST_WAIT : SUGGEST_FAIR)
 
+/**
+ * The owner's on/off switch for the turn system (Admin → Turn rotation, app_settings.turn_system).
+ * Off: no "next in line" recommendation at the checkout, no check-in line, no rotation options; the
+ * calendar / online "any professional" pick simply uses fair share. A salon that never touched the switch
+ * keeps what it had: on if it was already using wait time, otherwise off.
+ */
+export const turnSystemOn = (s = {}) =>
+  s.turn_system === 'true' ? true : s.turn_system === 'false' ? false : suggestModeOf(s.tech_suggest_mode) === SUGGEST_WAIT
+
+/** The mode actually in force: the saved mode while the turn system is on, otherwise fair share. */
+export const effectiveSuggestMode = (s = {}) => (turnSystemOn(s) ? suggestModeOf(s.tech_suggest_mode) : SUGGEST_FAIR)
+
 /** Minutes one service costs: its booked length, or `requestPct`% of it when the client asked for that tech. */
 export function turnMinutes(minutes, requested = false, requestPct = ROTATION_DEFAULTS.requestPct) {
   const m = Math.max(0, Number(minutes) || 0)

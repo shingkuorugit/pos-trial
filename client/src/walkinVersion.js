@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.17.1'
+export const WALKIN_VERSION = '0.18.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,12 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.18.0', notes: [
+    { en: 'On "Who is doing the service?" every tech now shows their next booking today (for example "Next booking 2:00pm–2:30pm"). It is red when the service being added would run into that booking and green when it finishes in time (or there is nothing else today). New "Use a turn system" switch in Settings → Turn rotation: when on, the tech who should take the client is recommended (always only a recommendation); when off there is no recommendation and the rotation options are hidden', vi: 'Trên "Ai làm dịch vụ?" mỗi thợ nay hiện lịch hẹn kế tiếp hôm nay (ví dụ "Lịch hẹn kế tiếp 2:00pm–2:30pm"). Màu đỏ khi dịch vụ đang thêm sẽ chạm vào lịch hẹn đó, màu xanh khi làm xong kịp (hoặc hôm nay không còn lịch). Công tắc mới "Dùng hệ thống xoay vòng" trong Cài đặt → Xoay vòng: khi bật, hệ thống gợi ý thợ nên nhận khách (luôn chỉ là gợi ý); khi tắt thì không gợi ý và các tùy chọn xoay vòng được ẩn' },
+  ] },
+  { version: '0.17.2', notes: [
+    { en: 'The "Who is doing the service?" list now also marks techs who have a booking right now that has not been started yet, as "Booked until …". Before, only techs already in the chair showed "Busy until …", so a tech with a booked customer looked free', vi: 'Danh sách "Ai làm dịch vụ?" nay cũng đánh dấu thợ đang có lịch hẹn ngay lúc này mà chưa bắt đầu là "Có hẹn đến …". Trước đây chỉ thợ đang làm mới hiện "Bận đến …", nên thợ có khách đặt lịch trông như đang rảnh' },
+  ] },
   { version: '0.17.1', notes: [
     { en: 'Pressing Start service with no customer name now asks for one. "Add name" opens the name screen and then starts the service; "Skip (walk-in)" starts it right away as a walk-in. A name or phone number can still be added or changed later', vi: 'Nhấn Bắt đầu dịch vụ khi chưa có tên khách nay sẽ hỏi tên. "Thêm tên" mở màn hình nhập tên rồi bắt đầu dịch vụ; "Bỏ qua (khách vãng lai)" bắt đầu ngay như khách vãng lai. Vẫn có thể thêm hoặc đổi tên, số điện thoại sau' },
   ] },

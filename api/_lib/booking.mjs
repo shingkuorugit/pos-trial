@@ -18,7 +18,7 @@
 import { addDays, salonToUtc, utcToSalon, techColor, formatTime, fromMinutes } from '../../client/src/utils/schedule.mjs'
 import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
 import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
-import { checkinMap, rotationOptionsOf } from '../../client/src/utils/waitTime.mjs'
+import { checkinMap, rotationOptionsOf, effectiveSuggestMode } from '../../client/src/utils/waitTime.mjs'
 import { parseCategoryOrder, sortServices, isAddonCategory } from '../../client/src/utils/serviceOrder.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 import { parseEmailPrefs } from '../../client/src/utils/emailPrefs.mjs'
@@ -146,7 +146,7 @@ async function loadSettings(admin) {
     maxGroup: Math.min(10, Math.max(1, num(s.booking_max_group_size, 4))),
     cleanup: Math.min(60, Math.max(0, num(s.booking_cleanup_min, 5))),
     // Admin → Nail techs → Staff recommendation: 'fair_share' (default) or 'wait_time'
-    suggestMode: s.tech_suggest_mode || null,
+    suggestMode: effectiveSuggestMode(s),
     rotation: rotationOptionsOf(s), // Admin → Settings → Turn rotation
     categoryOrder: parseCategoryOrder(s.booking_category_order),
     taxRate: Math.max(0, Math.min(1, num(s.tax_rate, 0))),

@@ -5,7 +5,7 @@ import { findHoursProblems, newlyAffected } from '../utils/hoursProblems.mjs'
 import { isAddonCategory } from '../utils/serviceOrder.mjs'
 import { DUE_STATUSES, inProgressList } from '../utils/inProgress.mjs'
 import { resizeImageForUpload } from '../utils/imageResize.mjs'
-import { ROTATION_KEYS } from '../utils/waitTime.mjs'
+import { ROTATION_KEYS, effectiveSuggestMode } from '../utils/waitTime.mjs'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
 // Supabase returns snake_case. Pages use camelCase for nested objects.
@@ -783,14 +783,14 @@ export const db = {
       // line items as * so this still works before migration 205 adds tech_requested
       supabase.from('slips').select('id, date, created_at, is_voided, line_items:slip_line_items(*)').eq('date', date),
       // Staff recommendation mode + Turn rotation settings
-      supabase.from('app_settings').select('key, value').in('key', ['tech_suggest_mode', ...Object.values(ROTATION_KEYS)]),
+      supabase.from('app_settings').select('key, value').in('key', ['tech_suggest_mode', 'turn_system', ...Object.values(ROTATION_KEYS)]),
       supabase.from('service_catalog').select('id, duration_min'),
       db.getCheckins(date),
     ])
     for (const r of [items, blocks, slips, services]) if (r.error) throw new Error(r.error.message)
     return {
       shiftData, items: items.data ?? [], blocks: blocks.data ?? [], slips: slips.data ?? [],
-      mode: (settings.data ?? []).find(r => r.key === 'tech_suggest_mode')?.value ?? null,
+      mode: effectiveSuggestMode(Object.fromEntries((settings.data ?? []).map(r => [r.key, r.value]))),
       rotationSettings: Object.fromEntries((settings.data ?? []).map(r => [r.key, r.value])),
       durations: new Map((services.data ?? []).map(x => [x.id, Number(x.duration_min) || 30])),
       checkins,

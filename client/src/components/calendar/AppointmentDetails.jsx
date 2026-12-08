@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, AlertTriangle, MessageSquare, UserRound } from 'lucide-react'
 import ClientProfile from '../ClientProfile.jsx'
 import { useContactHidden } from '../../hooks/useSecurity.js'
 import { maskPhone, maskEmailAddress } from '../../utils/security.mjs'
-import { hasOpenChangeRequest } from '../../lib/db.js'
+import { db, hasOpenChangeRequest } from '../../lib/db.js'
 import { fmt } from '../../utils/calculations.js'
 import { formatMinutes, formatDateLabel, formatDuration, utcToSalon, techColor } from '../../utils/schedule.mjs'
 import { STATUS_STYLE, priceLabel, totalLabel, needsPrice } from '../../utils/calendar.js'
@@ -20,6 +20,15 @@ export default function AppointmentDetails({
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
+  const [clientRec, setClientRec] = useState(null) // the client's profile row (its Staff notes + the notes they sent in)
+  useEffect(() => {
+    let alive = true
+    if (!appt.client_id) return
+    db.getClientById(appt.client_id).then(c => { if (alive) setClientRec(c) }).catch(() => {})
+    return () => { alive = false }
+  }, [appt.client_id])
+  const noteCount = [appt.internal_notes, appt.customer_notes, clientRec?.client_notes, clientRec?.notes].filter(n => n && String(n).trim()).length
   const hide = useContactHidden()
 
   const style = STATUS_STYLE[appt.status] ?? STATUS_STYLE.booked
@@ -57,12 +66,19 @@ export default function AppointmentDetails({
               {appt.customer_phone && (hide ? <span className="flex items-center gap-1"><Phone size={13} /> {maskPhone(appt.customer_phone)}</span> : <a href={`tel:${appt.customer_phone.replace(/[^\d+]/g, '')}`} className="flex items-center gap-1 hover:underline"><Phone size={13} /> {appt.customer_phone}</a>)}
               {appt.customer_email && (hide ? <span className="flex items-center gap-1 truncate"><Mail size={13} /> {maskEmailAddress(appt.customer_email)}</span> : <a href={`mailto:${appt.customer_email}`} className="flex items-center gap-1 hover:underline truncate"><Mail size={13} /> {appt.customer_email}</a>)}
             </div>
-            {appt.client_id && (
-              <button type="button" onClick={() => setProfileOpen(true)}
-                className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white/80 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-white">
-                <UserRound size={14} /> {t.cal_viewProfile}
+            <div className="mt-2 flex flex-wrap gap-2">
+              {appt.client_id && (
+                <button type="button" onClick={() => setProfileOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white/80 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-white">
+                  <UserRound size={14} /> {t.cal_viewProfile}
+                </button>
+              )}
+              <button type="button" onClick={() => setNotesOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white/80 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-white">
+                <FileText size={14} /> {t.cal_notes}
+                {noteCount > 0 && <span className="min-w-5 h-5 px-1 rounded-full bg-pink-600 text-white text-[11px] font-bold flex items-center justify-center">{noteCount}</span>}
               </button>
-            )}
+            </div>
           </div>
           <button onClick={onClose} className="text-gray-500 hover:text-gray-800 shrink-0"><X size={20} /></button>
         </div>
@@ -198,19 +214,6 @@ export default function AppointmentDetails({
           <span className="text-lg font-bold text-gray-900">{totalLabel(appt.items, fmt)}</span>
         </div>
 
-        {appt.customer_notes && (
-          <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{t.cal_clientNotes}</p>
-            <p className="text-sm text-gray-800 whitespace-pre-wrap bg-gray-50 rounded-lg p-3">{appt.customer_notes}</p>
-          </div>
-        )}
-        {appt.internal_notes && (
-          <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{t.cal_staffNotes}</p>
-            <p className="text-sm text-gray-800 whitespace-pre-wrap bg-gray-50 rounded-lg p-3">{appt.internal_notes}</p>
-          </div>
-        )}
-
         <p className="text-xs text-gray-400">
           {t.cal_bookedBy} {new Date(appt.created_at).toLocaleString('en-CA', { timeZone: 'America/Toronto', dateStyle: 'medium', timeStyle: 'short' })}
         </p>
@@ -230,6 +233,21 @@ export default function AppointmentDetails({
           </div>
         )}
       </div>
+
+      {notesOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4" onClick={() => setNotesOpen(false)}>
+          <div className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl flex flex-col gap-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-2">
+              <h3 className="flex-1 text-lg font-bold text-gray-900">{t.cal_notes} · {appt.customer_name}</h3>
+              <button type="button" onClick={() => setNotesOpen(false)} aria-label={t.cal_close ?? 'Close'} className="text-gray-500 hover:text-gray-800"><X size={20} /></button>
+            </div>
+            <NoteBlock title={t.cal_staffNotes} hint={t.cal_hintAppt} text={appt.internal_notes} empty={t.cal_noNote} />
+            <NoteBlock title={t.cal_clientNotes} hint={t.cal_hintClient} empty={t.cal_noNote}
+              parts={[[t.cal_withBooking, appt.customer_notes], [t.cal_onProfile, clientRec?.client_notes]]} />
+            <NoteBlock title={t.cal_profileStaffNotes} hint={t.cal_hintProfile} text={clientRec?.notes} empty={appt.client_id ? t.cal_noNote : t.cal_noClientRecord} />
+          </div>
+        </div>
+      )}
 
       {profileOpen && appt.client_id && <ClientProfile clientId={appt.client_id} onClose={() => setProfileOpen(false)} />}
 
@@ -303,5 +321,24 @@ function PriceInput({ t, quick = [], onSave }) {
       )}
       {err && <span className="text-[11px] text-red-600">{err}</span>}
     </form>
+  )
+}
+
+// One kind of note in the Notes window: a title, who writes it, and the text (or "None").
+function NoteBlock({ title, hint, text = null, parts = null, empty }) {
+  const rows = parts ? parts.filter(([, v]) => v && String(v).trim()) : (text && String(text).trim() ? [[null, text]] : [])
+  return (
+    <div>
+      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{title}</p>
+      <p className="text-xs text-gray-400 mb-1.5">{hint}</p>
+      {rows.length === 0
+        ? <p className="text-sm text-gray-400 italic">{empty}</p>
+        : rows.map(([label, v], i) => (
+          <div key={i} className="mb-1.5 last:mb-0">
+            {label && <p className="text-[11px] font-medium text-gray-500 mb-0.5">{label}</p>}
+            <p className="text-sm text-gray-800 whitespace-pre-wrap bg-gray-50 rounded-lg p-3">{v}</p>
+          </div>
+        ))}
+    </div>
   )
 }

@@ -23,6 +23,10 @@ export const rotEn = {
   rot_saveFailed: 'Could not save',
 
   // Staff recommendation
+  rot_switchTitle: 'Use a turn system',
+  rot_switchDesc: 'Turn this on to have the checkout recommend which tech should take the next client. It is only a recommendation: staff can always pick someone else. Turned off, there is no recommendation at the checkout and no check-in line, and the options below are hidden.',
+  rot_offNote: 'The turn system is off. Turn it on above to choose how techs are recommended and to set the rotation rules.',
+  rot_switchSaved: 'Saved',
   rot_recTitle: 'Staff recommendation',
   rot_recDesc: 'Who the app suggests when a client has no preference: on the calendar, the walk-in board, the walk-in checkout and online booking.',
   rot_fairLabel: 'Fair share (default)',
@@ -73,6 +77,10 @@ export const rotVi = {
   rot_undoConfirm: 'Hủy vào ca của {name}? Thứ tự của thợ sẽ tính lại từ lần vào ca sau.',
   rot_saveFailed: 'Không lưu được',
 
+  rot_switchTitle: 'Dùng hệ thống xoay vòng',
+  rot_switchDesc: 'Bật để màn hình thanh toán gợi ý thợ nào nên nhận khách kế tiếp. Đây chỉ là gợi ý: nhân viên luôn có thể chọn người khác. Khi tắt, không có gợi ý ở màn hình thanh toán, không có danh sách vào ca, và các tùy chọn bên dưới được ẩn.',
+  rot_offNote: 'Hệ thống xoay vòng đang tắt. Bật ở trên để chọn cách gợi ý thợ và đặt quy tắc xoay vòng.',
+  rot_switchSaved: 'Đã lưu',
   rot_recTitle: 'Gợi ý thợ',
   rot_recDesc: 'Ứng dụng gợi ý thợ nào khi khách không chọn: trên lịch hẹn, bảng khách vãng lai, màn hình tính tiền và đặt lịch online.',
   rot_fairLabel: 'Chia đều (mặc định)',

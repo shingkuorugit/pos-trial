@@ -12,9 +12,11 @@ function Badge({ label, color, className = 'w-24 h-24 text-5xl' }) {
 
 const breakable = s => String(s ?? '').replace(/\//g, '/\u200b')
 
-export function TechTile({ tech, onClick, view = 'medium', note = null, next = null }) {
+export function TechTile({ tech, onClick, view = 'medium', note = null, next = null, slot = null }) {
   // next: label shown on the tech who is next in line (Staff recommendation → wait time)
   const tag = next && <span className="rounded-full bg-green-600 px-3 py-0.5 text-base font-bold text-white">{next}</span>
+  // slot: { ok, text } = the tech's next booking today; green when the service fits before it, red when it would run into it
+  const slotCls = slot && (slot.ok ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800')
   const base = `rounded-3xl border-2 ${next ? 'border-green-500 ring-4 ring-green-100' : 'border-gray-200'} bg-white hover:bg-pink-50 active:bg-pink-50 hover:border-pink-400 active:border-pink-400 select-none`
   if (view === 'list') {
     return (
@@ -22,6 +24,7 @@ export function TechTile({ tech, onClick, view = 'medium', note = null, next = n
         <Badge label={tech.name} color={techColor(tech)} className="w-12 h-12 text-2xl" />
         <span className="flex-1 text-2xl font-bold text-gray-900">{tech.name}</span>
         {tag}
+        {slot && <span className={`rounded-xl px-3 py-1 text-lg font-bold text-right ${slotCls}`}>{slot.text}</span>}
         {note && <span className="text-lg font-semibold text-amber-700 text-right">{note}</span>}
       </button>
     )
@@ -34,6 +37,7 @@ export function TechTile({ tech, onClick, view = 'medium', note = null, next = n
       <Badge label={tech.name} color={techColor(tech)} className={small ? 'w-14 h-14 text-3xl' : large ? 'w-24 h-24 text-5xl' : 'w-20 h-20 text-4xl'} />
       <span className={`${small ? 'text-lg' : large ? 'text-3xl' : 'text-2xl'} font-bold text-gray-900 text-center leading-tight`}>{tech.name}</span>
       {tag}
+      {slot && <span className={`rounded-xl px-3 py-1 ${small ? 'text-sm' : 'text-lg'} font-bold text-center leading-tight ${slotCls}`}>{slot.text}</span>}
       {note && <span className={`${small ? 'text-sm' : 'text-lg'} font-semibold text-amber-700 text-center leading-tight`}>{note}</span>}
     </button>
   )

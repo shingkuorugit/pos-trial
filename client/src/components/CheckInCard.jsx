@@ -3,7 +3,7 @@ import { LogIn, Undo2, Loader2 } from 'lucide-react'
 import { db } from '../lib/db.js'
 import { toast } from './Toast.jsx'
 import { shiftsForDate, toMinutes, formatMinutes, utcToSalon, salonNowMinutes } from '../utils/schedule.mjs'
-import { SUGGEST_WAIT, suggestModeOf } from '../utils/waitTime.mjs'
+import { SUGGEST_WAIT, effectiveSuggestMode } from '../utils/waitTime.mjs'
 import { buildFairDay } from '../utils/fairDay.js'
 import { lineOrder } from '../utils/availability.mjs'
 import { useLanguage } from '../context/LanguageContext'
@@ -27,7 +27,7 @@ export default function CheckInCard({ today }) {
 
   const load = useCallback(() => Promise.all([db.getSettings(), db.getTechs()])
     .then(async ([s, techs]) => {
-      const on = suggestModeOf(s.tech_suggest_mode) === SUGGEST_WAIT
+      const on = effectiveSuggestMode(s) === SUGGEST_WAIT
       if (!on) { setState({ on: false }); return }
       const dayLoad = await db.getDayLoad(today)
       setState({

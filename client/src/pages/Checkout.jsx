@@ -34,7 +34,8 @@ import { dayLabel } from '../utils/bookLater.mjs'
 import { toast } from '../components/Toast.jsx'
 import { buildFairDay } from '../utils/fairDay.js'
 import { techsForWalkIn } from '../utils/availability.mjs'
-import { SUGGEST_WAIT, suggestModeOf } from '../utils/waitTime.mjs'
+import { SUGGEST_WAIT, effectiveSuggestMode, turnSystemOn } from '../utils/waitTime.mjs'
+import { nextSlots, slotVerdict } from '../utils/nextBooking.mjs'
 
 const CART_KEY = 'checkout_cart'
 const LAST_KEY = 'checkout_last_sale'
@@ -219,16 +220,19 @@ export default function Checkout() {
 
   // ── Staff recommendation: "Accumulated wait time Minus service time" ──────
   // Only the tech who is next is shown (no minutes), so the line stays simple for staff.
-  const waitMode = suggestModeOf(data?.settings.tech_suggest_mode) === SUGGEST_WAIT
+  const turnOn = !!data && turnSystemOn(data.settings)   // owner's turn-system switch (Admin → Turn rotation)
+  const waitMode = turnOn && effectiveSuggestMode(data?.settings) === SUGGEST_WAIT
+  // Today's bookings are loaded whenever the tech list opens: each tech's next booking is shown on it,
+  // and (turn system on) the recommended tech is worked out from the same data.
   useEffect(() => {
-    if (!waitMode || step !== 'pickTech') return
+    if (step !== 'pickTech') return
     let alive = true
     const today = torontoToday()
     db.getDayLoad(today).then(d => { if (alive) setTurnLoad({ date: today, ...d }) }).catch(() => { if (alive) setTurnLoad(null) })
     return () => { alive = false }
-  }, [waitMode, step])
+  }, [step])
   const nextTechId = useMemo(() => {
-    if (!waitMode || !turnLoad || !draft || !data) return null
+    if (!turnOn || !turnLoad || !draft || !data) return null
     const ids = data.techs.filter(x => techCanDo(data.techServices, x.id, draft.main.id)).map(x => x.id)
     // Same "no rows = can do everything" rule as the tiles
     const rows = [...data.techServices, ...ids.filter(id => !data.techServices.some(r => r.tech_id === id)).map(id => ({ tech_id: id, service_id: draft.main.id }))]
@@ -237,7 +241,10 @@ export default function Checkout() {
     const len = [draft.main, ...draft.addons].reduce((sum, x) => sum + (Number(x.duration_min) || 30), 0)
     const start = floor5(salonNowMinutes())
     return techsForWalkIn(day, { serviceId: draft.main.id, start, end: start + len }).find(r => r.free && ids.includes(r.techId))?.techId ?? null
-  }, [waitMode, turnLoad, draft, data])
+  }, [turnOn, turnLoad, draft, data])
+
+  // Each tech's next booking today (shown on the tech list)
+  const nextMap = useMemo(() => (turnLoad ? nextSlots({ items: turnLoad.items, blocks: turnLoad.blocks, nowMs: now }) : new Map()), [turnLoad, now])
 
   // Mains at least one active tech can do. A tech with no "who can do it" rows yet may do everything.
   const mains = useMemo(() => {
@@ -436,23 +443,36 @@ export default function Checkout() {
     return fill(t.wk_unavailable, { name, reason: c.reason ? `${why}: ${c.reason}` : why })
   }
   // Until when a tech is in the chair right now (null = free). Only customers actually started count.
-  const busyUntil = id => {
-    let u = 0
+  // Customers booked for right now who have not been started yet ("dueOnly") are held back as "Booked until …":
+  // the chair is theirs on the calendar, but they may not have arrived, so it is a softer note than "Busy".
+  const busyInfo = id => {
+    let u = 0, bu = 0
     for (const a of started) {
-      if (a.dueOnly) continue
       for (const i of a.items ?? []) {
         if (i.active === false || i.tech_id !== id) continue
         const st = Date.parse(i.start_at), en = Date.parse(i.end_at)
-        if (st <= now && now < en && en > u) u = en
+        if (!(st <= now && now < en)) continue
+        if (a.dueOnly) { if (en > bu) bu = en } else if (en > u) u = en
       }
     }
-    return u || null
+    return { until: u || null, bookedUntil: u ? null : (bu || null) }
+  }
+  // Each tech's next booking today, red when this service would run into it, green when it fits before it.
+  const serviceLen = draft ? [draft.main, ...draft.addons].reduce((sum, x) => sum + (Number(x.duration_min) || 30), 0) : 0
+  const slotFor = (id, freeAt) => {
+    if (!turnLoad) return null
+    const sl = nextMap.get(id)
+    const v = slotVerdict(sl, { fromMs: Math.max(now, freeAt || 0), lenMin: serviceLen, cleanupMin: Number(data.settings.booking_cleanup_min ?? 5) || 0 })
+    return sl
+      ? { ok: v === 'ok', text: fill(t.wk_nextBooking, { time: `${timeOf(sl.startMs)}–${timeOf(sl.endMs)}` }) }
+      : { ok: true, text: t.wk_noMoreToday }
   }
   // Techs who can do the chosen service, the free ones first (wait-time mode: the tech who is next first).
   const pickable = step === 'pickTech' && draft
     ? data.techs.filter(x => techCanDo(data.techServices, x.id, draft.main.id))
-        .map(x => ({ x, until: busyUntil(x.id) }))
-        .sort((a, b) => (b.x.id === nextTechId ? 1 : 0) - (a.x.id === nextTechId ? 1 : 0) || (a.until ? 1 : 0) - (b.until ? 1 : 0))
+        .map(x => ({ x, ...busyInfo(x.id) }))
+        .map(r => ({ ...r, slot: slotFor(r.x.id, r.until || r.bookedUntil) }))
+        .sort((a, b) => (b.x.id === nextTechId ? 1 : 0) - (a.x.id === nextTechId ? 1 : 0) || ((a.until || a.bookedUntil) ? 1 : 0) - ((b.until || b.bookedUntil) ? 1 : 0))
     : []
   const showInProgress = step === 'home' && (started.length > 0 || String(data.settings.use_appointments) !== 'false')
   const canUndo = step === 'home' && lastSale && undoLeft > 0
@@ -502,8 +522,8 @@ export default function Checkout() {
           {step === 'pickTech' && draft && (
             pickable.length === 0
               ? <p className="text-xl text-gray-500">{t.wk_noTechs}</p>
-              : <div className={gridClass(view)}>{pickable.map(({ x, until }) => (
-                  <TechTile key={x.id} view={view} tech={x} note={until ? fill(t.wk_busyTill, { time: timeOf(until) }) : null} next={x.id === nextTechId ? t.wk_nextTurn : null} onClick={() => pickTech(x)} />
+              : <div className={gridClass(view)}>{pickable.map(({ x, until, bookedUntil, slot }) => (
+                  <TechTile key={x.id} view={view} tech={x} slot={slot} note={until ? fill(t.wk_busyTill, { time: timeOf(until) }) : bookedUntil ? fill(t.wk_bookedTill, { time: timeOf(bookedUntil) }) : null} next={x.id === nextTechId ? t.wk_nextTurn : null} onClick={() => pickTech(x)} />
                 ))}</div>
           )}
 
