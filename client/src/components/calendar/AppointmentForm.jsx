@@ -54,6 +54,7 @@ function fromAppointment(appt) {
       duration: Math.round((Date.parse(it.end_at) - Date.parse(it.start_at)) / 60000),
       price: String(it.price ?? ''),
       techRequested: it.tech_requested,
+      flexible: !!it.flexible,
     })
   }
   guests.sort((a, b) => a.index - b.index)
@@ -228,7 +229,8 @@ export default function AppointmentForm({
           service_id: l.serviceId,
           service_name: svc?.name ?? l.serviceName ?? 'Service',
           tech_id: l.techId,
-          tech_requested: l.techRequested,
+          tech_requested: l.techRequested && !l.flexible,
+          flexible: !!l.flexible && !l.techRequested,
           start_at: salonToUtc(date, l.startMin).toISOString(),
           end_at: salonToUtc(date, l.startMin + l.duration).toISOString(),
           price: parseFloat(l.price) || 0,
@@ -393,9 +395,15 @@ export default function AppointmentForm({
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-gray-500">{formatMinutes(l.startMin)} – {formatMinutes(l.startMin + l.duration)}</span>
                       <label className="flex items-center gap-1.5 text-gray-600 cursor-pointer">
-                        <input type="checkbox" checked={l.techRequested} onChange={e => updateLine(g.key, l.key, { techRequested: e.target.checked })} className="rounded" />
+                        <input type="checkbox" checked={l.techRequested} onChange={e => updateLine(g.key, l.key, { techRequested: e.target.checked, ...(e.target.checked ? { flexible: false } : {}) })} className="rounded" />
                         {t.cal_requested}
                       </label>
+                      {(dayLoad?.flexAny || l.flexible) && (
+                        <label className="flex items-center gap-1.5 text-indigo-700 cursor-pointer" title={t.cal_anyTagT}>
+                          <input type="checkbox" checked={!!l.flexible} onChange={e => updateLine(g.key, l.key, { flexible: e.target.checked, ...(e.target.checked ? { techRequested: false } : {}) })} className="rounded" />
+                          {t.cal_anyTech}
+                        </label>
+                      )}
                     </div>
                     {warn && <p className="text-xs text-amber-700">{allTechs.find(x => x.id === l.techId)?.name} {t.cal_notTrained}</p>}
                     {fairDay && l.serviceId && <FairPick t={t} pick={fairPickFor(gi, l)} current={l.techId} techs={techs}

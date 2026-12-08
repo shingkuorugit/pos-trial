@@ -333,7 +333,8 @@ export default function Calendar() {
       if (ev.kind === 'block') {
         await db.saveBlockedTime({ id: ev.block.id, techId: targetTech, startAt, endAt, reason: ev.block.reason })
       } else {
-        const items = ev.appt.items.map(it => (it.id === ev.item.id ? { ...it, tech_id: targetTech, start_at: startAt, end_at: endAt } : it))
+        // Staff choosing a different tech by hand makes it a fixed booking (no longer "Any")
+        const items = ev.appt.items.map(it => (it.id === ev.item.id ? { ...it, tech_id: targetTech, start_at: startAt, end_at: endAt, flexible: !!it.flexible && targetTech === it.tech_id } : it))
         // Optimistic: show it in the new spot right away
         setCal(c => ({ ...c, appointments: c.appointments.map(a => (a.id === ev.appt.id ? { ...a, items } : a)) }))
 
@@ -541,6 +542,8 @@ export default function Calendar() {
           priceTbdLabel={t.cal_priceTbd}
           newLabel={t.cal_newClient}
           newTitle={t.cal_newClientT}
+          anyLabel={t.cal_anyTag}
+          anyTitle={t.cal_anyTagT}
           startMin={startMin}
           endMin={endMin}
           today={today}

@@ -181,6 +181,7 @@ export default function AppointmentDetails({
                       <p className="text-xs text-gray-700 mt-0.5 flex items-center gap-1">
                         {tech?.name ?? '—'}
                         {it.tech_requested && <Heart size={11} className="text-pink-500 fill-pink-500" />}
+                        {it.flexible && ['booked', 'pending'].includes(appt.status) && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700" title={t.cal_anyTagT}>{t.cal_anyTag}</span>}
                       </p>
                       {hoursIssues?.get(it.id) && !done && (
                         <p className="text-xs font-semibold text-red-700 mt-0.5 flex items-start gap-1">

@@ -30,6 +30,7 @@
 //    option, tagged with its spread, instead of the day looking fully booked.
 // ─────────────────────────────────────────────────────────────────────────────
 import { shiftsForDate, toMinutes } from './schedule.mjs'
+import { relocate, blockersOf, tightness } from './flexMove.mjs'
 import { SUGGEST_WAIT, suggestModeOf, turnMinutes, waitMinutes, tieRanks, notHereYet, ROTATION_DEFAULTS } from './waitTime.mjs'
 
 /**
@@ -48,18 +49,19 @@ import { SUGGEST_WAIT, suggestModeOf, turnMinutes, waitMinutes, tieRanks, notHer
  *   rotation:   options from rotationOptionsOf() (Admin → Settings → Turn rotation)
  * @returns per-tech context for that date
  */
-export function buildDay({ techs, qualified, shiftData, busy, commission = new Map(), cleanup = 0, date, mode, turns = new Map(), checkins = new Map(), now = null, rotation = ROTATION_DEFAULTS }) {
+export function buildDay({ techs, qualified, shiftData, busy, commission = new Map(), cleanup = 0, date, mode, turns = new Map(), checkins = new Map(), now = null, rotation = ROTATION_DEFAULTS, flex = false }) {
   const byTech = new Map()
   for (const t of techs) {
     const shifts = shiftsForDate(shiftData, t.id, date).shifts
       .map(s => ({ start: toMinutes(s.start), end: toMinutes(s.end) }))
-    const taken = busy.get(t.id) ?? []
+    // Flexible "any" bookings (utils/flexMove.mjs) only count as movable when the owner's switch is on
+    const taken = (busy.get(t.id) ?? []).map(b => (b.flex && !flex ? { start: b.start, end: b.end, kind: b.kind } : b))
     const load = taken.reduce((s, b) => s + (b.end - b.start), 0)
     byTech.set(t.id, { shifts, taken, load, commission: commission.get(t.id) ?? 0, pct: Number(t.commission_pct) || 0, turns: turns.get(t.id) ?? [], checkin: checkins.get(t.id) ?? null })
   }
   const m = suggestModeOf(mode)
   return {
-    date, techs, qualified, byTech, cleanup: Math.max(0, cleanup), mode: m,
+    date, techs, qualified, byTech, cleanup: Math.max(0, cleanup), mode: m, flex: Boolean(flex),
     tieRank: tieRanks(techs, date, checkins),
     // Check-ins only matter in wait-time mode
     checkins: m === SUGGEST_WAIT ? checkins : new Map(), now: m === SUGGEST_WAIT ? now : null,
@@ -78,7 +80,8 @@ function techFree(day, techId, iv, tentative) {
   if (!ctx) return false
   if (!ctx.shifts.some(s => iv.start >= s.start && iv.end <= s.end)) return false
   if (notHereYet(day, techId, iv.start)) return false
-  if (ctx.taken.some(b => clash(b, iv, b.kind === 'appt' ? day.cleanup : 0))) return false
+  // A flexible "any" booking in the way doesn't block: it can be moved to another free tech (flexMove.mjs)
+  if (ctx.taken.some(b => clash(b, iv, b.kind === 'appt' ? day.cleanup : 0)) && !(day.flex && relocate(day, techId, iv, tentative))) return false
   if (tentative.some(x => x.techId === techId && clash(x, iv, x.gi === iv.gi ? 0 : day.cleanup))) return false
   return true
 }
@@ -119,6 +122,20 @@ function candidatesFor(day, line, prev, tentative, at = 0) {
       (b === prev ? 1 : 0) - (a === prev ? 1 : 0) ||
       wait.get(b) - wait.get(a) ||
       (day.tieRank.get(a) ?? 0) - (day.tieRank.get(b) ?? 0))
+  }
+  if (day.flex && line.duration) {
+    // Flexible mode: fill the calendar tightly first (techs nobody has to be moved for, then the snuggest fit);
+    // the least commission only breaks a tie, in 15-minute steps of "snugness".
+    const iv = { start: at, end: at + line.duration }
+    const mine = id => tentative.filter(x => x.techId === id)
+    const snug = id => Math.floor(tightness(day, id, iv.start, iv.end, mine(id)) / 15)
+    const moves = id => blockersOf(day, id, iv).length
+    return ids.sort((a, b) =>
+      (b === prev ? 1 : 0) - (a === prev ? 1 : 0) ||
+      (moves(a) ? 1 : 0) - (moves(b) ? 1 : 0) ||
+      snug(a) - snug(b) ||
+      score(a) - score(b) ||
+      (day.byTech.get(a)?.load ?? 0) - (day.byTech.get(b)?.load ?? 0))
   }
   return ids
     .sort((a, b) =>

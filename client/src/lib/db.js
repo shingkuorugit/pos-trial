@@ -6,6 +6,8 @@ import { isAddonCategory } from '../utils/serviceOrder.mjs'
 import { DUE_STATUSES, inProgressList } from '../utils/inProgress.mjs'
 import { resizeImageForUpload } from '../utils/imageResize.mjs'
 import { ROTATION_KEYS, effectiveSuggestMode } from '../utils/waitTime.mjs'
+import { buildFairDay } from '../utils/fairDay.js'
+import { planMoves } from '../utils/flexMove.mjs'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
 // Supabase returns snake_case. Pages use camelCase for nested objects.
@@ -101,11 +103,48 @@ function itemRows(appointmentId, items, allowOverlap) {
     sort_order:         i,
     active:             true,
     enforce_no_overlap: allowOverlap ? false : (it.enforce_no_overlap ?? true),
+    // "Any professional" (migration 058): the engine may move this booking to another free tech until the visit starts
+    ...(it.flexible ? { flexible: true } : {}),
   }))
 }
 
+/**
+ * A staff booking for a specific tech collides with a flexible "any professional" booking (migration 058, owner
+ * switch flexible_any): move that one to another free tech first (utils/flexMove.mjs). True if anything was moved.
+ */
+async function makeRoomForItems(items) {
+  try {
+    const dates = [...new Set(items.filter(i => i.tech_id).map(i => utcToSalon(i.start_at).date))]
+    const [techs, techServices] = await Promise.all([db.getTechs(), db.getTechServices()])
+    const active = techs.filter(t => t.is_active)
+    let moved = false
+    for (const date of dates) {
+      const dayLoad = { date, ...(await db.getDayLoad(date)) }
+      if (!dayLoad.flexAny) return false
+      const day = buildFairDay({ dayLoad, date, techs: active, techServices, cleanup: dayLoad.cleanup })
+      if (!day) return false
+      const placements = items.filter(i => i.tech_id && utcToSalon(i.start_at).date === date)
+        .map(i => ({ techId: i.tech_id, start: utcToSalon(i.start_at).minutes, end: utcToSalon(i.end_at).minutes, gi: i.guest_index ?? 0 }))
+      const moves = planMoves(day, placements)
+      if (!moves) return false
+      for (const m of moves) {
+        const { error } = await supabase.from('appointment_items').update({ tech_id: m.to }).in('id', m.itemIds)
+        if (error) return false
+        moved = true
+      }
+    }
+    return moved
+  } catch {
+    return false
+  }
+}
+
 async function insertApptItems(appointmentId, items, allowOverlap) {
-  const { error } = await supabase.from('appointment_items').insert(itemRows(appointmentId, items, allowOverlap))
+  const rows = itemRows(appointmentId, items, allowOverlap)
+  let { error } = await supabase.from('appointment_items').insert(rows)
+  if (error?.code === '23P01' && !allowOverlap && await makeRoomForItems(items)) {
+    ({ error } = await supabase.from('appointment_items').insert(rows))
+  }
   if (error) {
     if (error.code === '23P01') throw overlapError()
     throw new Error(error.message)
@@ -777,13 +816,14 @@ export const db = {
     const toIso = salonToUtc(addDays(date, 1), 0).toISOString()
     const [shiftData, items, blocks, slips, settings, services, checkins] = await Promise.all([
       db.getShiftData(date, date),
-      supabase.from('appointment_items').select('appointment_id, tech_id, tech_requested, start_at, end_at, price, appointment:appointments(status, slip_id)')
+      // * so this still works before migration 058 adds `flexible`
+      supabase.from('appointment_items').select('*, appointment:appointments(status, slip_id)')
         .eq('active', true).lt('start_at', toIso).gt('end_at', fromIso),
       supabase.from('blocked_times').select('tech_id, start_at, end_at').lt('start_at', toIso).gt('end_at', fromIso),
       // line items as * so this still works before migration 205 adds tech_requested
       supabase.from('slips').select('id, date, created_at, is_voided, line_items:slip_line_items(*)').eq('date', date),
       // Staff recommendation mode + Turn rotation settings
-      supabase.from('app_settings').select('key, value').in('key', ['tech_suggest_mode', 'turn_system', ...Object.values(ROTATION_KEYS)]),
+      supabase.from('app_settings').select('key, value').in('key', ['tech_suggest_mode', 'turn_system', 'flexible_any', 'booking_cleanup_min', ...Object.values(ROTATION_KEYS)]),
       supabase.from('service_catalog').select('id, duration_min'),
       db.getCheckins(date),
     ])
@@ -792,6 +832,8 @@ export const db = {
       shiftData, items: items.data ?? [], blocks: blocks.data ?? [], slips: slips.data ?? [],
       mode: effectiveSuggestMode(Object.fromEntries((settings.data ?? []).map(r => [r.key, r.value]))),
       rotationSettings: Object.fromEntries((settings.data ?? []).map(r => [r.key, r.value])),
+      flexAny: (settings.data ?? []).find(r => r.key === 'flexible_any')?.value === 'true',
+      cleanup: Number((settings.data ?? []).find(r => r.key === 'booking_cleanup_min')?.value ?? 5) || 0,
       durations: new Map((services.data ?? []).map(x => [x.id, Number(x.duration_min) || 30])),
       checkins,
     }
@@ -1443,7 +1485,9 @@ export const db = {
       .single()
     // "Collected by" needs migration 056: if it hasn't been run, still save the sale without it
     if (error && /collected_by/.test(error.message ?? '')) {
-      const { collected_by_tech_id: _a, collected_by_name: _b, ...plain } = rest
+      const plain = { ...rest }
+      delete plain.collected_by_tech_id
+      delete plain.collected_by_name
       ;({ data: slip, error } = await supabase.from('slips').insert({ ...plain, client_id: clientId ?? null, client_name: clientName ?? null }).select().single())
     }
     if (error || !slip) throw new Error(error?.message ?? 'Slip insert failed')

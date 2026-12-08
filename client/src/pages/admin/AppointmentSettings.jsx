@@ -43,12 +43,13 @@ const DEFAULTS = {
   booking_max_advance_days: 60,
   booking_cancel_cutoff_hours: 24,
   booking_cancel_anytime: false,
+  flexible_any: false,
   booking_approval_threshold: 0,
   booking_max_group_size: 4,
   booking_email_confirmations: false,
 }
 
-const BOOL_KEYS = ['booking_enabled', 'booking_email_confirmations', 'booking_cancel_anytime']
+const BOOL_KEYS = ['booking_enabled', 'booking_email_confirmations', 'booking_cancel_anytime', 'flexible_any']
 
 function asBool(v) { return v === true || v === 'true' }
 
@@ -245,6 +246,9 @@ export default function AppointmentSettings() {
             </Row>
             <Row label={t.as_cancelAny} hint={rules.booking_cancel_anytime ? t.as_cancelAnyOnH : t.as_cancelAnyOffH}>
               <Toggle on={rules.booking_cancel_anytime} onClick={() => setRule('booking_cancel_anytime', !rules.booking_cancel_anytime)} />
+            </Row>
+            <Row label={t.as_flexAny} hint={rules.flexible_any ? t.as_flexAnyOnH : t.as_flexAnyOffH}>
+              <Toggle on={rules.flexible_any} onClick={() => setRule('flexible_any', !rules.flexible_any)} />
             </Row>
           </Section>
 

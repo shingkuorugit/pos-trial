@@ -22,9 +22,9 @@ const NOT_COUNTED = ['completed', 'no_show', 'cancelled'] // completed ones coun
  *   turnsByDate:      Map date → Map techId → [{ start, minutes }] services that cost wait time
  * }
  */
-export function summarizeDays({ items = [], blocks = [], slips = [], pctFor = () => 0, durationFor = () => 30, excludeApptId = null, requestPct = 50 }) {
+export function summarizeDays({ items = [], blocks = [], slips = [], pctFor = () => 0, durationFor = () => 30, excludeApptId = null, requestPct = 50, isAddon = () => false }) {
   const busyByDate = new Map()
-  const add = (techId, startAt, endAt, kind) => {
+  const add = (techId, startAt, endAt, kind, flex = null) => {
     const s = utcToSalon(startAt)
     const e = utcToSalon(endAt)
     // Split anything crossing midnight into per-day pieces
@@ -35,7 +35,7 @@ export function summarizeDays({ items = [], blocks = [], slips = [], pctFor = ()
       if (!busyByDate.has(d)) busyByDate.set(d, new Map())
       const m = busyByDate.get(d)
       if (!m.has(techId)) m.set(techId, [])
-      m.get(techId).push({ start, end, kind })
+      m.get(techId).push({ start, end, kind, ...(flex ? { flex } : {}) })
     }
   }
 
@@ -63,7 +63,10 @@ export function summarizeDays({ items = [], blocks = [], slips = [], pctFor = ()
     if (excludeApptId && i.appointment_id === excludeApptId) continue
     const status = i.appointment?.status
     if (status === 'cancelled') continue
-    add(i.tech_id, i.start_at, i.end_at, 'appt')
+    // A flexible "any" booking that has not started (booked/pending, not checked in) may be moved to another tech
+    const flex = i.flexible && ['booked', 'pending'].includes(status) && !i.appointment?.slip_id
+      ? { group: `${i.appointment_id}:${i.guest_index ?? 0}:${i.tech_id}`, itemId: i.id, serviceId: i.service_id, addon: !!isAddon(i.service_id), apptId: i.appointment_id } : null
+    add(i.tech_id, i.start_at, i.end_at, 'appt', flex)
     if (status !== 'no_show' && !voidedSlips.has(i.appointment?.slip_id)) {
       const s = utcToSalon(i.start_at)
       const len = (Date.parse(i.end_at) - Date.parse(i.start_at)) / 60000

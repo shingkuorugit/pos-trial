@@ -96,8 +96,11 @@ const pct = r => `${+(Number(r || 0) * 100).toFixed(3)}%`
  */
 export function buildClientEmail({ kind, summary, appt, salon, baseUrl = '' }) {
   const heading = HEADINGS[kind] ?? HEADINGS.confirmed
-  const intro = INTROS[kind] ?? ''
   const salonName = salon?.name || 'Nail Salon'
+  // Booking and request emails open with a plain thank-you
+  const intro = kind === 'confirmed' ? `Thanks for booking with ${salonName}! Your appointment is confirmed and we look forward to seeing you.`
+    : kind === 'pending' ? `Thanks for booking with ${salonName}! We received your request and will confirm it shortly.`
+    : (INTROS[kind] ?? '')
   const name = appt?.customer_name || 'there'
   const code = summary?.code ?? appt?.booking_code ?? ''
   const when = [dateLabel(summary?.date), timeRange(summary)].filter(Boolean).join(' · ')
@@ -120,7 +123,7 @@ export function buildClientEmail({ kind, summary, appt, salon, baseUrl = '' }) {
     intro,
     '',
     when && `When: ${when}`,
-    ...(services.length ? ['', 'Services:', ...services.map(s => `  - ${s.guest ? `${s.guest}: ` : ''}${s.name} with ${s.tech} (${money(s.price)})`)] : []),
+    ...(services.length ? ['', 'Services:', ...services.map(s => `  - ${s.guest ? `${s.guest}: ` : ''}${s.name}${s.flexible ? '' : ` with ${s.tech}`} (${money(s.price)})`)] : []),
     showTax && `\nSubtotal: ${money(summary.subtotal)}`,
     showTax && `Tax (${pct(summary.taxRate)}): ${money(summary.taxAmount)}`,
     live && summary && `${showTax ? '' : '\n'}Total: ${money(summary.total)}`,
@@ -152,7 +155,7 @@ ${richToText(extra)}`,
     </tr>` : ''
   const serviceRows = services.map(s => `
     <tr>
-      <td style="${F};font-size:14px;color:#111827;padding:6px 0;border-top:1px solid #f3f4f6">${s.guest ? `<span style="color:#6b7280">${esc(s.guest)}: </span>` : ''}${esc(s.name)}<br><span style="font-size:12px;color:#6b7280">with ${esc(s.tech)}</span></td>
+      <td style="${F};font-size:14px;color:#111827;padding:6px 0;border-top:1px solid #f3f4f6">${s.guest ? `<span style="color:#6b7280">${esc(s.guest)}: </span>` : ''}${esc(s.name)}${s.flexible ? '' : `<br><span style="font-size:12px;color:#6b7280">with ${esc(s.tech)}</span>`}</td>
       <td align="right" style="${F};font-size:14px;color:#111827;padding:6px 0;border-top:1px solid #f3f4f6;white-space:nowrap">${esc(money(s.price))}</td>
     </tr>`).join('')
   const addressHtml = links.address

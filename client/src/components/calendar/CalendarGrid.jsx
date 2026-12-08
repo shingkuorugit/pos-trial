@@ -13,7 +13,7 @@ const LONG_PRESS_MS = 350
  * events:  [{ key, colKey, start, end, kind: 'appt'|'block', appt?, item?, block?, draggable, label, sublabel }]
  */
 export default function CalendarGrid({
-  columns, events, startMin, endMin, today, scrollToMin, priceTbdLabel = 'Price TBD', newLabel = 'NEW', newTitle = 'New client: first visit',
+  columns, events, startMin, endMin, today, scrollToMin, priceTbdLabel = 'Price TBD', newLabel = 'NEW', newTitle = 'New client: first visit', anyLabel = 'ANY', anyTitle = 'Any professional: can be moved to another tech',
   onSlotClick, onEventClick, onEventDrop, onHeaderClick,
 }) {
   const scrollRef = useRef(null)
@@ -237,6 +237,8 @@ export default function CalendarGrid({
                     priceTbdLabel={priceTbdLabel}
                     newLabel={newLabel}
                     newTitle={newTitle}
+                    anyLabel={anyLabel}
+                    anyTitle={anyTitle}
                   />
                 )
               })}
@@ -257,7 +259,7 @@ export default function CalendarGrid({
   )
 }
 
-function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPointerDown, priceTbdLabel, newLabel, newTitle }) {
+function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPointerDown, priceTbdLabel, newLabel, newTitle, anyLabel, anyTitle }) {
   const isBlock = ev.kind === 'block'
   const status = isBlock ? null : ev.appt.status
   const strip = isBlock ? BLOCK_STYLE.border : (STATUS_STYLE[status] ?? STATUS_STYLE.booked).border
@@ -272,6 +274,7 @@ function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPo
     <>
       {tbd && <AlertCircle size={12} className="shrink-0 text-white fill-red-600" aria-label={priceTbdLabel} />}
       {!isBlock && ev.newClient && <span className="shrink-0 text-[9px] font-bold leading-none px-1 py-0.5 rounded bg-white/90 text-pink-700" title={newTitle}>{newLabel}</span>}
+      {!isBlock && ev.item?.flexible && ['booked', 'pending'].includes(status) && <span className="shrink-0 text-[9px] font-bold leading-none px-1 py-0.5 rounded bg-white/90 text-indigo-700" title={anyTitle}>{anyLabel}</span>}
       {!isBlock && ev.hoursProblem && <AlertTriangle size={11} className="shrink-0 text-white fill-red-600" aria-label="No staff on duty for this booking" />}
       {!isBlock && ev.techInactive && <AlertTriangle size={11} className="shrink-0 text-white fill-amber-600" aria-label="Staff inactive — reassign this appointment" />}
       {!isBlock && ev.appt.source === 'online' && <Globe size={10} className="shrink-0" />}

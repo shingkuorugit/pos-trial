@@ -18,6 +18,7 @@
 import { addDays, salonToUtc, utcToSalon, techColor, formatTime, fromMinutes } from '../../client/src/utils/schedule.mjs'
 import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
 import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
+import { planMoves } from '../../client/src/utils/flexMove.mjs'
 import { checkinMap, rotationOptionsOf, effectiveSuggestMode } from '../../client/src/utils/waitTime.mjs'
 import { parseCategoryOrder, sortServices, isAddonCategory } from '../../client/src/utils/serviceOrder.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
@@ -142,6 +143,9 @@ async function loadSettings(admin) {
     // Owner switch (Online booking → rules): clients may cancel online any time before the visit starts,
     // so the slot reopens instantly instead of waiting for staff. Reschedules still follow the notice window.
     cancelAnytime: s.booking_cancel_anytime === 'true',
+    // Owner switch (Online booking -> rules): "Any professional" bookings hold a time slot, not a person, and may be
+    // moved to another free tech until the visit starts (client/src/utils/flexMove.mjs). Default OFF.
+    flexAny: s.flexible_any === 'true',
     threshold: Math.max(0, num(s.booking_approval_threshold, 0)),
     maxGroup: Math.min(10, Math.max(1, num(s.booking_max_group_size, 4))),
     cleanup: Math.min(60, Math.max(0, num(s.booking_cleanup_min, 5))),
@@ -298,7 +302,8 @@ async function loadRange(admin, catalog, from, to, excludeApptId = null, request
     admin.from('tech_shift_patterns').select('*'),
     admin.from('tech_shift_overrides').select('*').gte('date', from).lte('date', to),
     admin.from('time_off').select('*').lte('start_date', to).gte('end_date', from),
-    admin.from('appointment_items').select('appointment_id, tech_id, tech_requested, start_at, end_at, price, appointment:appointments(status, slip_id)')
+    // * so this still works before migration 058 adds `flexible`
+    admin.from('appointment_items').select('*, appointment:appointments(status, slip_id)')
       .eq('active', true).lt('start_at', toIso).gt('end_at', fromIso),
     admin.from('blocked_times').select('tech_id, start_at, end_at').lt('start_at', toIso).gt('end_at', fromIso),
     // line items as * so this still works before migration 032 adds tech_requested
@@ -316,6 +321,7 @@ async function loadRange(admin, catalog, from, to, excludeApptId = null, request
     items: check(items, 'items'), blocks: check(blocks, 'blocks'), slips: check(slips, 'slips'),
     pctFor: id => catalog.techMap.get(id)?.commission_pct,
     durationFor: id => catalog.serviceMap.get(id)?.duration_min ?? 30, excludeApptId, requestPct,
+    isAddon: id => { const sv = catalog.serviceMap.get(id); return !!sv && catalog.isAddon(sv) },
   })
   const checkinRows = checkins.error ? [] : (checkins.data ?? [])
   const checkinsByDate = new Map()
@@ -346,7 +352,7 @@ function dayFor(catalog, range, date, settings) {
     turns: range.turnsByDate.get(date) ?? new Map(),
     checkins: range.checkinsByDate.get(date) ?? new Map(),
     now: date === utcToSalon(new Date()).date ? utcToSalon(new Date()).minutes : null,
-    cleanup: settings.cleanup, date, mode: settings.suggestMode, rotation: settings.rotation,
+    cleanup: settings.cleanup, date, mode: settings.suggestMode, rotation: settings.rotation, flex: settings.flexAny,
   })
 }
 
@@ -654,7 +660,8 @@ export function summarize(appt, techMap, allTechs, taxRate = 0) {
     }
     const s = utcToSalon(it.start_at)
     const e = utcToSalon(it.end_at)
-    g.services.push({ name: it.service_name, tech: techName(it.tech_id), start: s.minutes, end: e.minutes, price: Number(it.price) || 0 })
+    // A flexible ("any professional") booking has no fixed tech: clients are told "Any professional"; staff emails say who it is with for now
+    g.services.push({ name: it.service_name, tech: it.flexible ? 'Any professional' : techName(it.tech_id), start: s.minutes, end: e.minutes, price: Number(it.price) || 0, ...(it.flexible ? { flexible: true, provisional: techName(it.tech_id) } : {}) })
   }
   const first = items[0] ? utcToSalon(items[0].start_at) : null
   const lastEnd = items.reduce((m, it) => (it.end_at > m ? it.end_at : m), items[0]?.end_at ?? '')
@@ -695,7 +702,7 @@ function emailBodyFor(summary, appt) {
     `Time: ${time}`,
     '',
     'Services:',
-    ...summary.guests.flatMap(g => g.services.map(s => `  - ${s.name} with ${s.tech} ($${s.price.toFixed(2)})`)),
+    ...summary.guests.flatMap(g => g.services.map(s => `  - ${s.name} with ${s.flexible ? 'Any professional (no tech assigned; can go to any free tech)' : s.tech} ($${s.price.toFixed(2)})`)),
     '',
     `Total: $${summary.total.toFixed(2)}`,
     `Booking ID: ${summary.code ?? appt.booking_code ?? 'N/A'}`,
@@ -768,7 +775,7 @@ function guestsFromAppointment(appt, catalog) {
   return [...byGuest.entries()].sort((a, b) => a[0] - b[0]).map(([, g]) => g)
 }
 
-function itemRows(appointmentId, guests, assignment, date) {
+function itemRows(appointmentId, guests, assignment, date, flexAny = false) {
   return assignment.map((a, i) => {
     const g = guests[a.gi]
     const l = g.lines[a.li]
@@ -786,8 +793,33 @@ function itemRows(appointmentId, guests, assignment, date) {
       sort_order: i,
       active: true,
       enforce_no_overlap: true,
+      // "Any professional": the tech is only provisional, the engine may move the booking (needs migration 058)
+      ...(flexAny && !a.requested ? { flexible: true } : {}),
     }
   })
+}
+
+/** Insert items; if migration 058 hasn't been run, retry without the `flexible` marker so booking still works. */
+async function insertItems(admin, rows) {
+  let ins = await admin.from('appointment_items').insert(rows)
+  if (ins.error && /flexible/.test(ins.error.message ?? '')) ins = await admin.from('appointment_items').insert(rows.map(({ flexible: _f, ...r }) => r))
+  return ins
+}
+
+/** Move flexible bookings to the techs flexMove.mjs chose (a client wanting a specific tech took their slot). */
+async function applyMoves(admin, moves, techMap = new Map()) {
+  for (const m of moves ?? []) {
+    const { error } = await admin.from('appointment_items').update({ tech_id: m.to }).in('id', m.itemIds)
+    if (error) throw new Error(`move flexible booking: ${error.message}`)
+    // Silent for the client; staff can see it in the activity log (best effort, never blocks the booking)
+    if (m.apptId) {
+      await admin.from('activity_log').insert({
+        actor_kind: 'system', actor_name: 'Any-professional engine', entity: 'appointment', entity_id: m.apptId, action: 'tech_moved',
+        from_value: techMap.get(m.from)?.name ?? null, to_value: techMap.get(m.to)?.name ?? null,
+        detail: 'Flexible "any professional" booking moved to make room', flagged: false,
+      }).then(() => {}, () => {})
+    }
+  }
 }
 
 async function planAt(admin, catalog, settings, guests, date, start, excludeApptId, maxStay = 0) {
@@ -797,8 +829,15 @@ async function planAt(admin, catalog, settings, guests, date, start, excludeAppt
     throw new PublicError(409, 'That time is no longer available. Please pick another time.', 'TAKEN')
   }
   const range = await loadRange(admin, catalog, date, date, excludeApptId, settings.rotation?.requestPct ?? 50)
-  const assignment = assignAt(dayFor(catalog, range, date, settings), guests, start, { maxStay, step: settings.interval })
+  const day = dayFor(catalog, range, date, settings)
+  const assignment = assignAt(day, guests, start, { maxStay, step: settings.interval })
   if (!assignment) throw new PublicError(409, 'Sorry, that time was just taken. Please pick another time.', 'TAKEN')
+  // Flexible mode: which "any" bookings must step aside for this one (null = they can't, so the time is taken)
+  if (settings.flexAny) {
+    const moves = planMoves(day, assignment.map(a => ({ techId: a.techId, start: a.start, end: a.end, gi: a.gi })))
+    if (moves == null) throw new PublicError(409, 'Sorry, that time was just taken. Please pick another time.', 'TAKEN')
+    assignment.moves = moves // read by book / reschedule, which apply them
+  }
   return assignment
 }
 
@@ -882,7 +921,7 @@ const actions = {
     const date = validDate(body.date)
     if (!date) throw new PublicError(400, 'Please pick a date.')
     const assignment = await planAt(admin, catalog, settings, guests, date, body.start, null, validMaxStay(body.maxStay, guests))
-    const rows = itemRows(null, guests, assignment, date)
+    const rows = itemRows(null, guests, assignment, date, settings.flexAny)
     return { plan: summarize({ customer_name: 'Yourself', status: 'booked', items: rows }, catalog.techMap, new Map(), settings.taxRate) }
   },
 
@@ -921,8 +960,9 @@ const actions = {
     }).select('*').single()
     if (error) throw new Error(`appointment insert: ${error.message}`)
 
-    const rows = itemRows(appt.id, guests, assignment, date)
-    const ins = await admin.from('appointment_items').insert(rows)
+    const rows = itemRows(appt.id, guests, assignment, date, settings.flexAny)
+    await applyMoves(admin, assignment.moves, catalog.techMap)
+    const ins = await insertItems(admin, rows)
     if (ins.error) {
       await admin.from('appointments').delete().eq('id', appt.id)
       if (ins.error.code === '23P01') throw new PublicError(409, 'Sorry, that time was just taken. Please pick another time.', 'TAKEN')
@@ -1462,8 +1502,9 @@ const actions = {
     // Swap items safely: switch old ones off → insert new → delete old
     const oldIds = appt.items.map(i => i.id)
     await admin.from('appointment_items').update({ active: false }).in('id', oldIds)
-    const rows = itemRows(appt.id, guests, assignment, date)
-    const ins = await admin.from('appointment_items').insert(rows)
+    const rows = itemRows(appt.id, guests, assignment, date, settings.flexAny)
+    await applyMoves(admin, assignment.moves, catalog.techMap)
+    const ins = await insertItems(admin, rows)
     if (ins.error) {
       await admin.from('appointment_items').update({ active: true }).in('id', oldIds)
       if (ins.error.code === '23P01') throw new PublicError(409, 'Sorry, that time was just taken. Please pick another time.', 'TAKEN')

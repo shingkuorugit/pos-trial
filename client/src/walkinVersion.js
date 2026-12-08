@@ -15,7 +15,7 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
-  { version: '0.18.0', notes: [
+  { version: '0.18.1', notes: [
     { en: 'On "Who is doing the service?" every tech now shows their next booking today (for example "Next booking 2:00pm–2:30pm"). It is red when the service being added would run into that booking and green when it finishes in time (or there is nothing else today). New "Use a turn system" switch in Settings → Turn rotation: when on, the tech who should take the client is recommended (always only a recommendation); when off there is no recommendation and the rotation options are hidden', vi: 'Trên "Ai làm dịch vụ?" mỗi thợ nay hiện lịch hẹn kế tiếp hôm nay (ví dụ "Lịch hẹn kế tiếp 2:00pm–2:30pm"). Màu đỏ khi dịch vụ đang thêm sẽ chạm vào lịch hẹn đó, màu xanh khi làm xong kịp (hoặc hôm nay không còn lịch). Công tắc mới "Dùng hệ thống xoay vòng" trong Cài đặt → Xoay vòng: khi bật, hệ thống gợi ý thợ nên nhận khách (luôn chỉ là gợi ý); khi tắt thì không gợi ý và các tùy chọn xoay vòng được ẩn' },
   ] },
   { version: '0.17.2', notes: [

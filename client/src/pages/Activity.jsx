@@ -77,6 +77,7 @@ export default function Activity() {
       case 'price': return { what: t.act_price, change: `${money(r.from_value)} → ${money(r.to_value)}` }
       case 'edited': return { what: t.act_edited, note: r.detail }
       case 'rescheduled': return { what: t.act_rescheduled, change: r.from_value ? `${r.from_value} → ${r.to_value}` : r.to_value }
+      case 'tech_moved': return { what: t.act_techMoved, change: `${r.from_value || '—'} → ${r.to_value || '—'}` }
       case 'deleted': return { what: r.entity === 'slip' ? t.act_deleted_slip : t.act_deleted_appointment, note: r.detail }
       case 'voided': return { what: t.act_voided, note: r.detail }
       case 'payment': return { what: t.act_payment, change: `${money(r.from_value)} → ${money(r.to_value)}` }

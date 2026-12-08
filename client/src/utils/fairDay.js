@@ -25,7 +25,7 @@ export function buildFairDay({ dayLoad, date, techs, techServices, cleanup = 5, 
     // Today page check-ins: when wait time starts, who goes first on a tie, who is here now
     checkins: checkinMap(dayLoad.checkins ?? [], salonToUtc(date, 0).getTime()),
     now: date === torontoToday() ? salonNowMinutes() : null,
-    rotation,
+    rotation, flex: dayLoad.flexAny === true,
   })
 }
 
