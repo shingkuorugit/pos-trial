@@ -102,6 +102,8 @@ export default function Checkout() {
   // Staff recommendation → wait time: today's turns, the "Did the client ask for …?" question, its answer
   const [turnLoad, setTurnLoad] = useState(null)
   const [askReq, setAskReq] = useState(null)       // tech tapped who isn't next
+  const [nameAsk, setNameAsk] = useState(false)   // Start service pressed with no name: "add a name?" (or skip = walk-in)
+  const [startAfterName, setStartAfterName] = useState(false) // the Add name screen was opened from that prompt: start when it is done
   const [startPrompt, setStartPrompt] = useState(null) // { plan, conflicts, today } — tech not free for the whole service
   const [notice, setNotice] = useState('')
   const [voidCtx, setVoidCtx] = useState(null) // { kind: 'cancel', appt } | { kind: 'undo' }
@@ -287,6 +289,21 @@ export default function Checkout() {
     setDraft(d); setTechId(null); setStep('pickTech')
   }
 
+  // "Switch staff member" on the busy / not-working warning: take that tech's service off the cart and
+  // reopen the tech menu for it, so another tech can be picked (the add-ons come back with it).
+  function switchTech() {
+    const first = startPrompt?.conflicts?.[0]?.techId ?? startPrompt?.unavailable?.[0]?.techId
+    const gs = groupsOf(cart)
+    const g = gs.find(x => x.main.techId === first) ?? gs[0]
+    const main = g && svcOf(g.main.serviceId)
+    if (!main) { setStartPrompt(null); return }
+    const addons = g.addons.map(l => svcOf(l.serviceId)).filter(Boolean)
+    const prices = Object.fromEntries([g.main, ...g.addons].map(l => [l.serviceId, l.price]))
+    setCart(c => removeGroup(c, g.main.id))
+    setStartPrompt(null); setPayCart(null)
+    setDraft({ main, addons, prices }); setTechId(null); setStep('pickTech')
+  }
+
   // Price change / discount: the access code once per customer.
   function needsCode(target) {
     if (unlocked) { setStep(target); return }
@@ -294,7 +311,15 @@ export default function Checkout() {
   }
 
   // Start service: put the cart on the calendar as a started walk-in appointment (now, back to back per tech).
-  async function startService() {
+  const cartNow = cart // startService / commitStart take the cart as an argument (default: this render's), so a name just added counts
+
+  // Start service with nobody named yet asks once for a name; "Skip" starts it as a walk-in (name/phone can still be added later).
+  function pressStart() {
+    if (!cart.client && !nameOf(cart) && !cart.appointmentId) setNameAsk(true)
+    else startService()
+  }
+
+  async function startService(cart = cartNow) {
     if (startBusy || cart.lines.length === 0) return
     setStartBusy(true)
     try {
@@ -303,15 +328,15 @@ export default function Checkout() {
       const day = await db.getDayLoad(today)
       const conflicts = findConflicts({ plan, items: day.items, blocks: day.blocks, today })
       const unavailable = findUnavailable({ plan, shiftData: day.shiftData, today })
-      if (conflicts.length || unavailable.length) setStartPrompt({ plan, conflicts, unavailable, today })
-      else await commitStart(plan, today, false)
+      if (conflicts.length || unavailable.length) setStartPrompt({ plan, conflicts, unavailable, today, cart })
+      else await commitStart(plan, today, false, cart)
     } catch (e) {
       toast(`${t.wk_startFailed} (${e.message || e})`, 'error')
     }
     setStartBusy(false)
   }
 
-  async function commitStart(plan, today, allowOverlap) {
+  async function commitStart(plan, today, allowOverlap, cart = cartNow) {
     setStartBusy(true)
     try {
       const client = cart.client ? await db.getClientById(cart.client.id).catch(() => null) : null
@@ -324,7 +349,7 @@ export default function Checkout() {
       toast(t.wk_started)
       newCustomer()
     } catch (e) {
-      if (e.code === 'OVERLAP') setStartPrompt({ plan, conflicts: [], unavailable: [], today }) // someone booked it a moment ago
+      if (e.code === 'OVERLAP') setStartPrompt({ plan, conflicts: [], unavailable: [], today, cart }) // someone booked it a moment ago
       else { setStartPrompt(null); toast(`${t.wk_startFailed} (${e.message || e})`, 'error') }
     }
     setStartBusy(false)
@@ -575,12 +600,16 @@ export default function Checkout() {
               initial={cart.client?.created
                 ? ((cart.client.name || '').replace(/\D/g, '') === (cart.client.phone || '').replace(/\D/g, '') ? '' : cart.client.name)
                 : cart.customerName}
-              onCancel={finishInfo} onPick={c => { setCart(x => setClient(x, c)); finishInfo() }}
+              onCancel={() => { setStartAfterName(false); finishInfo() }}
+              onPick={c => { const nc = setClient(cart, c); setCart(nc); finishInfo(); if (startAfterName) { setStartAfterName(false); startService(nc) } }}
               onSave={n => {
                 // a client created on this sale: renaming changes that client, not a loose name
-                if (cart.client?.created) { db.updateClient(cart.client.id, { name: n }).catch(() => {}); setCart(c => ({ ...c, client: { ...c.client, name: n } })) }
-                else setCart(c => setCustomerName(c, n))
+                let nc
+                if (cart.client?.created) { db.updateClient(cart.client.id, { name: n }).catch(() => {}); nc = { ...cart, client: { ...cart.client, name: n } } }
+                else nc = setCustomerName(cart, n)
+                setCart(nc)
                 finishInfo()
+                if (startAfterName) { setStartAfterName(false); startService(nc) }
               }} />
           )}
 
@@ -686,7 +715,7 @@ export default function Checkout() {
           onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setCollector(null); setStep(payPins ? 'collector' : 'pay') }} onStartOver={newCustomer}
           onPrice={() => needsCode('pickLine')} onDiscount={() => needsCode('discount')} onPhone={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
           onRemoveClient={() => setCart(c => setClient(c, null))}
-          onStart={String(data.settings.use_appointments) !== 'false' && !startBusy ? startService : null}
+          onStart={String(data.settings.use_appointments) !== 'false' && !startBusy ? pressStart : null}
           onBookTime={String(data.settings.use_appointments) !== 'false' ? () => setStep('slots') : null} />
 
         {askReq && (
@@ -716,6 +745,20 @@ export default function Checkout() {
           </div>
         )}
 
+        {nameAsk && (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">
+            <div className="w-full max-w-xl rounded-3xl bg-white p-8 shadow-2xl flex flex-col gap-5">
+              <p className="text-3xl font-bold text-gray-900">{t.wk_nameAskTitle}</p>
+              <p className="text-2xl text-gray-600">{t.wk_nameAskHint}</p>
+              <div className="grid grid-cols-2 gap-4">
+                <button type="button" onClick={() => { setNameAsk(false); startService() }} className={bigBtn}>{t.wk_nameAskSkip}</button>
+                <button type="button" onClick={() => { setNameAsk(false); setStartAfterName(true); setReturnStep(null); setStep('name') }}
+                  className="min-h-16 rounded-2xl bg-pink-600 text-white text-2xl font-bold hover:bg-pink-700 active:bg-pink-700">{t.wk_addName}</button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {startPrompt && (
           <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">
             <div className="w-full max-w-xl rounded-3xl bg-white p-8 shadow-2xl flex flex-col gap-5">
@@ -725,8 +768,10 @@ export default function Checkout() {
                 : !startPrompt.unavailable?.length && <p className="text-3xl font-bold text-gray-900">{t.cal_overlapMsg}</p>}
               <p className="text-2xl text-gray-600">{startPrompt.unavailable?.length ? t.wk_startAnyway : t.wk_sureContinue}</p>
               <div className="grid grid-cols-2 gap-4">
+                <button type="button" disabled={startBusy} onClick={switchTech}
+                  className="col-span-2 min-h-16 rounded-2xl border-2 border-pink-300 bg-pink-50 text-pink-900 text-2xl font-bold disabled:opacity-40 hover:bg-pink-100 active:bg-pink-100">{t.wk_switchTech}</button>
                 <button type="button" disabled={startBusy} onClick={() => setStartPrompt(null)} className={bigBtn}>{t.wk_cancel}</button>
-                <button type="button" disabled={startBusy} onClick={() => commitStart(startPrompt.plan, startPrompt.today, startPrompt.conflicts.length > 0 || !startPrompt.unavailable?.length)}
+                <button type="button" disabled={startBusy} onClick={() => commitStart(startPrompt.plan, startPrompt.today, startPrompt.conflicts.length > 0 || !startPrompt.unavailable?.length, startPrompt.cart)}
                   className="min-h-16 rounded-2xl bg-pink-600 text-white text-2xl font-bold disabled:opacity-40 hover:bg-pink-700 active:bg-pink-700">{t.wk_yesContinue}</button>
               </div>
             </div>

@@ -361,13 +361,13 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
               </div>
               {client.phone && (
                 <div className="flex gap-3">
-                  <span className="text-gray-400 w-14 shrink-0">{t.clients_phone}</span>
+                  <span className="text-gray-400 w-24 shrink-0">{t.clients_phone}</span>
                   <span className="text-gray-800">{hide ? maskPhone(client.phone) : formatPhone(client.phone)}</span>
                 </div>
               )}
               {client.email && (
                 <div className="flex gap-3">
-                  <span className="text-gray-400 w-14 shrink-0">{t.clients_email}</span>
+                  <span className="text-gray-400 w-24 shrink-0">{t.clients_email}</span>
                   <span className="text-gray-800 min-w-0">
                     <span className="break-all">{hide ? maskEmailAddress(client.email) : client.email}</span>
                     {verified && <span className="block"><VerifiedEmail /></span>}
@@ -376,13 +376,13 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
               )}
               {client.notes && (
                 <div className="flex gap-3">
-                  <span className="text-gray-400 w-14 shrink-0">{t.clients_notes}</span>
+                  <span className="text-gray-400 w-24 shrink-0">{t.clients_notes}</span>
                   <span className="text-gray-700 italic">{client.notes}</span>
                 </div>
               )}
               {client.client_notes && (
                 <div className="flex gap-3">
-                  <span className="text-gray-400 w-14 shrink-0">{t.clients_clientNote}</span>
+                  <span className="text-gray-400 w-24 shrink-0">{t.clients_clientNote}</span>
                   <span className="text-gray-700 italic whitespace-pre-line">{client.client_notes}</span>
                 </div>
               )}
@@ -391,7 +391,7 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
               )}
               {client.created_at && (
                 <div className="flex gap-3">
-                  <span className="text-gray-400 w-14 shrink-0">{t.clients_since}</span>
+                  <span className="text-gray-400 w-24 shrink-0">{t.clients_since}</span>
                   <span className="text-gray-500">{formatDate(client.created_at.slice(0, 10))}</span>
                 </div>
               )}

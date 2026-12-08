@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.16.2'
+export const WALKIN_VERSION = '0.17.1'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,12 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.17.1', notes: [
+    { en: 'Pressing Start service with no customer name now asks for one. "Add name" opens the name screen and then starts the service; "Skip (walk-in)" starts it right away as a walk-in. A name or phone number can still be added or changed later', vi: 'Nhấn Bắt đầu dịch vụ khi chưa có tên khách nay sẽ hỏi tên. "Thêm tên" mở màn hình nhập tên rồi bắt đầu dịch vụ; "Bỏ qua (khách vãng lai)" bắt đầu ngay như khách vãng lai. Vẫn có thể thêm hoặc đổi tên, số điện thoại sau' },
+  ] },
+  { version: '0.17.0', notes: [
+    { en: 'When Start service warns that a tech is busy or not working, there is now a "Switch staff member" button. It takes that service off the customer and opens the tech menu so you can pick someone else', vi: 'Khi Bắt đầu dịch vụ cảnh báo thợ đang bận hoặc không làm việc, nay có thêm nút "Đổi thợ". Nút này gỡ dịch vụ đó khỏi khách và mở danh sách thợ để chọn người khác' },
+  ] },
   { version: '0.16.2', notes: [
     { en: 'Adding a service to a customer no longer asks for a PIN. The PIN is only asked when taking payment (with staff PINs on)', vi: 'Thêm dịch vụ cho khách không còn hỏi PIN. PIN chỉ được hỏi khi thu tiền (khi bật PIN nhân viên)' },
   ] },
