@@ -2,7 +2,7 @@
 // appointment on the calendar (now, back to back per tech), warns when a tech
 // is not free for that long, and rebuilds a cart from an appointment so the
 // big checkout can take payment for it later.
-import { salonToUtc, notWorking } from './schedule.mjs'
+import { salonToUtc, notWorking, shiftsForDate, toMinutes } from './schedule.mjs'
 
 /** Round down to a 5-minute mark, like the walk-in board. */
 export const floor5 = min => Math.floor(min / 5) * 5
@@ -51,9 +51,23 @@ export function findConflicts({ plan, items = [], blocks = [], today }) {
  */
 export function findUnavailable({ plan, shiftData, today }) {
   const out = []
+  // Closing time = the latest shift end of anybody that day (hours are per tech; there is no separate salon-hours setting)
+  const ids = new Set([...(shiftData?.patterns ?? []).map(p => p.tech_id), ...(shiftData?.overrides ?? []).map(o => o.tech_id)].filter(Boolean))
+  let closeMin = null
+  for (const id of ids) for (const s of shiftsForDate(shiftData ?? {}, id, today).shifts) closeMin = Math.max(closeMin ?? 0, toMinutes(s.end))
   for (const techId of [...new Set(plan.map(p => p.techId))]) {
     const w = notWorking(shiftData, techId, today)
-    if (w) out.push({ techId, ...w })
+    if (w) { out.push({ techId, ...w }); continue }
+    // Working today: the whole run of services should sit inside one shift, and before closing
+    const mine = plan.filter(p => p.techId === techId && Number.isFinite(p.startMin) && Number.isFinite(p.endMin))
+    if (!mine.length) continue
+    const startMin = Math.min(...mine.map(p => p.startMin)), endMin = Math.max(...mine.map(p => p.endMin))
+    const shifts = shiftsForDate(shiftData ?? {}, techId, today).shifts.map(s => ({ start: toMinutes(s.start), end: toMinutes(s.end) }))
+    if (closeMin != null && endMin > closeMin) out.push({ techId, kind: 'afterClose', reason: '', startMin, endMin, closeMin })
+    else if (!shifts.some(s => startMin >= s.start && endMin <= s.end)) {
+      const s = shifts.find(x => startMin < x.end) ?? shifts[shifts.length - 1]
+      out.push({ techId, kind: 'outsideShift', reason: '', startMin, endMin, shiftStart: s.start, shiftEnd: s.end })
+    }
   }
   return out
 }

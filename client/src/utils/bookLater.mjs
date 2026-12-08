@@ -51,6 +51,9 @@ export function slotStarts({ day, guests, earliest = 0, interval = 15 }) {
  * Returns a plan like planStart() ([{ lineId, techId, serviceId, serviceName, price, startMin, endMin }]) with the
  * chosen techs and times, or null when it no longer fits. Add-ons keep the tech of the service before them.
  */
+/** Staff booking a future visit may run a service this many minutes past a tech's shift (online booking never can). */
+export const STAFF_OVERRUN_MIN = 90
+
 export function assignAny({ day, cart, services, start, interval = 15 }) {
   const guests = guestsFromCart({ cart, services, any: true })
   const assignment = assignAt(day, guests, start, { step: interval })

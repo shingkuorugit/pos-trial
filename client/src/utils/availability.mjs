@@ -49,7 +49,7 @@ import { SUGGEST_WAIT, suggestModeOf, turnMinutes, waitMinutes, tieRanks, notHer
  *   rotation:   options from rotationOptionsOf() (Admin → Settings → Turn rotation)
  * @returns per-tech context for that date
  */
-export function buildDay({ techs, qualified, shiftData, busy, commission = new Map(), cleanup = 0, date, mode, turns = new Map(), checkins = new Map(), now = null, rotation = ROTATION_DEFAULTS, flex = false }) {
+export function buildDay({ techs, qualified, shiftData, busy, commission = new Map(), cleanup = 0, date, mode, turns = new Map(), checkins = new Map(), now = null, rotation = ROTATION_DEFAULTS, flex = false, overrun = 0 }) {
   const byTech = new Map()
   for (const t of techs) {
     const shifts = shiftsForDate(shiftData, t.id, date).shifts
@@ -62,6 +62,9 @@ export function buildDay({ techs, qualified, shiftData, busy, commission = new M
   const m = suggestModeOf(mode)
   return {
     date, techs, qualified, byTech, cleanup: Math.max(0, cleanup), mode: m, flex: Boolean(flex),
+    // Staff screens only: minutes a service may run past the end of a shift (a tech can take a late client).
+    // Always 0 for the online booking API, so clients can never book past a shift.
+    overrun: Math.max(0, Number(overrun) || 0),
     tieRank: tieRanks(techs, date, checkins),
     // Check-ins only matter in wait-time mode
     checkins: m === SUGGEST_WAIT ? checkins : new Map(), now: m === SUGGEST_WAIT ? now : null,
@@ -78,7 +81,7 @@ function clash(a, b, gap) {
 function techFree(day, techId, iv, tentative) {
   const ctx = day.byTech.get(techId)
   if (!ctx) return false
-  if (!ctx.shifts.some(s => iv.start >= s.start && iv.end <= s.end)) return false
+  if (!ctx.shifts.some(s => iv.start >= s.start && iv.end <= s.end + (day.overrun || 0))) return false
   if (notHereYet(day, techId, iv.start)) return false
   // A flexible "any" booking in the way doesn't block: it can be moved to another free tech (flexMove.mjs)
   if (ctx.taken.some(b => clash(b, iv, b.kind === 'appt' ? day.cleanup : 0)) && !(day.flex && relocate(day, techId, iv, tentative))) return false
@@ -364,8 +367,10 @@ export function findStartTimes(day, guests, { interval = 15, earliest = 0, maxSt
 
   const longest = Math.max(...guests.map(g => (g.offset ?? 0) + guestMinutes(g)))
   const candidates = new Set()
-  for (let t = Math.ceil(Math.max(lo, earliest) / interval) * interval; t + longest <= hi; t += interval) candidates.add(t)
-  for (const t of extra) if (t >= earliest && t >= lo && t + longest <= hi) candidates.add(t)
+  // A start must be inside a shift; with staff overrun the service itself may finish up to `overrun` minutes later
+  const over = day.overrun || 0
+  for (let t = Math.ceil(Math.max(lo, earliest) / interval) * interval; t < hi && t + longest <= hi + over; t += interval) candidates.add(t)
+  for (const t of extra) if (t >= earliest && t >= lo && t < hi && t + longest <= hi + over) candidates.add(t)
 
   const out = []
   for (const start of [...candidates].sort((a, b) => a - b)) {

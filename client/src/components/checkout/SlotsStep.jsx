@@ -5,7 +5,7 @@ import { stepSizes } from '../../utils/viewSize.mjs'
 import { torontoToday } from '../../utils/calculations.js'
 import { salonNowMinutes, formatMinutes } from '../../utils/schedule.mjs'
 import { buildFairDay } from '../../utils/fairDay.js'
-import { dateOptions, dayLabel, guestsFromCart, qualifiedRows, slotStarts } from '../../utils/bookLater.mjs'
+import { dateOptions, dayLabel, guestsFromCart, qualifiedRows, slotStarts, STAFF_OVERRUN_MIN } from '../../utils/bookLater.mjs'
 
 const SLOT_GRID = {
   list: 'grid gap-2 grid-cols-3',
@@ -43,7 +43,7 @@ export default function SlotsStep({ view = 'medium', cart, data, onPick, refresh
   const starts = useMemo(() => {
     if (!dayLoad) return null
     const rows = qualifiedRows(data.techs, data.techServices, data.services)
-    const day = buildFairDay({ dayLoad, date, techs: data.techs, techServices: rows, cleanup })
+    const day = buildFairDay({ dayLoad, date, techs: data.techs, techServices: rows, cleanup, overrun: STAFF_OVERRUN_MIN })
     const earliest = date === today ? Math.ceil(salonNowMinutes() / 5) * 5 : 0
     return slotStarts({ day, guests, earliest, interval })
   }, [dayLoad, date, today, data.techs, data.techServices, data.services, guests, cleanup, interval])

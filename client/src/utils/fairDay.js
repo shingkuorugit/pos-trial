@@ -6,7 +6,7 @@ import { checkinMap, rotationOptionsOf } from './waitTime.mjs'
 import { salonNowMinutes, salonToUtc } from './schedule.mjs'
 import { torontoToday } from './calculations.js'
 
-export function buildFairDay({ dayLoad, date, techs, techServices, cleanup = 5, excludeApptId = null }) {
+export function buildFairDay({ dayLoad, date, techs, techServices, cleanup = 5, excludeApptId = null, overrun = 0 }) {
   if (!dayLoad || dayLoad.date !== date) return null
   const pct = new Map(techs.map(x => [x.id, x.commission_pct]))
   const qualified = new Set(techServices.map(r => `${r.tech_id}:${r.service_id}`))
@@ -25,7 +25,7 @@ export function buildFairDay({ dayLoad, date, techs, techServices, cleanup = 5, 
     // Today page check-ins: when wait time starts, who goes first on a tie, who is here now
     checkins: checkinMap(dayLoad.checkins ?? [], salonToUtc(date, 0).getTime()),
     now: date === torontoToday() ? salonNowMinutes() : null,
-    rotation, flex: dayLoad.flexAny === true,
+    rotation, flex: dayLoad.flexAny === true, overrun,
   })
 }
 

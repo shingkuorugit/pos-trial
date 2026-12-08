@@ -334,7 +334,16 @@ export default function Calendar() {
         await db.saveBlockedTime({ id: ev.block.id, techId: targetTech, startAt, endAt, reason: ev.block.reason })
       } else {
         // Staff choosing a different tech by hand makes it a fixed booking (no longer "Any")
-        const items = ev.appt.items.map(it => (it.id === ev.item.id ? { ...it, tech_id: targetTech, start_at: startAt, end_at: endAt, flexible: !!it.flexible && targetTech === it.tech_id } : it))
+        // The whole visit moves together: every service of this guest shifts by the same amount of time, and
+        // the ones with the dragged tech go to the new tech (a guest's services with other techs keep their tech)
+        const delta = Date.parse(startAt) - Date.parse(ev.item.start_at)
+        const mine = it => it.active !== false && (it.guest_index ?? 0) === (ev.item.guest_index ?? 0)
+        const items = ev.appt.items.map(it => {
+          if (it.id === ev.item.id) return { ...it, tech_id: targetTech, start_at: startAt, end_at: endAt, flexible: !!it.flexible && targetTech === it.tech_id }
+          if (!mine(it)) return it
+          const tech = it.tech_id === ev.item.tech_id ? targetTech : it.tech_id
+          return { ...it, tech_id: tech, start_at: new Date(Date.parse(it.start_at) + delta).toISOString(), end_at: new Date(Date.parse(it.end_at) + delta).toISOString(), flexible: !!it.flexible && tech === it.tech_id }
+        })
         // Optimistic: show it in the new spot right away
         setCal(c => ({ ...c, appointments: c.appointments.map(a => (a.id === ev.appt.id ? { ...a, items } : a)) }))
 

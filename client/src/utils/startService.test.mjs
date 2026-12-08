@@ -82,6 +82,18 @@ test('findUnavailable: working techs and a closed salon', () => {
   assert.equal(findUnavailable({ plan: [{ techId: 'A' }], shiftData: off, today: day })[0].kind, 'dayOff')
 })
 
+test('findUnavailable: service running past the shift or past closing', () => {
+  const day = '2026-12-07'
+  const mk = (id, start, end) => ({ tech_id: id, start_date: '2026-01-05', repeat_weeks: 1, shifts: [{ day: 1, week: 1, start, end }] })
+  const shiftData = { patterns: [mk('A', '09:00', '17:00'), mk('B', '09:00', '19:00')], overrides: [], timeOff: [] }
+  const run = (techId, startMin, endMin) => findUnavailable({ plan: [{ techId, startMin, endMin }], shiftData, today: day })
+  assert.deepEqual(run('A', 15 * 60, 16 * 60), []) // fits
+  const r = run('A', 16 * 60 + 30, 17 * 60 + 30) // A's shift ends 17:00, B works later, so not "closing"
+  assert.equal(r[0].kind, 'outsideShift'); assert.equal(r[0].shiftEnd, 17 * 60)
+  assert.equal(run('B', 18 * 60 + 30, 19 * 60 + 30)[0].kind, 'afterClose') // past the latest shift end (19:00)
+  assert.equal(run('A', 8 * 60, 9 * 60)[0].kind, 'outsideShift') // before the shift starts
+})
+
 test('techsWithoutHours: nobody can be booked without regular hours that are still running', () => {
   const day = '2026-12-07'
   const sh = [{ day: 1, week: 1, start: '09:00', end: '17:00' }]

@@ -46,6 +46,14 @@ test('a booking removes the times that clash (with cleanup) and offers the first
   assert.ok(!starts.includes(540) && !starts.includes(570))
   assert.ok(starts.includes(605))
 })
+test('staff overrun: a service may finish past the shift end, but never start after it', () => {
+  const d = { ...day(), overrun: 60 } // shift ends 11:00, 30-min service
+  const starts = slotStarts({ day: d, guests, interval: 30 })
+  assert.deepEqual(starts, [540, 570, 600, 630]) // 10:30 still fits inside; nothing starts at or after 11:00
+  const long = [{ lines: [{ serviceId: 's1', techId: 't1', duration: 60, price: 0 }] }]
+  assert.deepEqual(slotStarts({ day: day(), guests: long, interval: 30 }), [540, 570, 600]) // strict (online): must end by 11:00
+  assert.deepEqual(slotStarts({ day: d, guests: long, interval: 30 }), [540, 570, 600, 630]) // 10:30–11:30 allowed for staff
+})
 test('earliest cuts the morning off (today)', () => {
   assert.deepEqual(slotStarts({ day: day(), guests, interval: 30, earliest: 585 }), [600, 630])
 })

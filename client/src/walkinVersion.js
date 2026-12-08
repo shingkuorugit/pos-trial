@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.19.0'
+export const WALKIN_VERSION = '0.19.1'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,12 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.19.1', notes: [
+    { en: 'Start service now also warns when the service would run past a tech\'s shift or past closing time (the latest shift end of the day). The pop-up says why, for example "Lyn\'s shift today is 9:00am to 5:00pm, but this service would run until 5:30pm", and you can still start anyway or switch staff member. Book a time now also offers times where the service runs up to 90 minutes past the end of a shift (online booking still never does)', vi: 'Bắt đầu làm nay cũng cảnh báo khi dịch vụ sẽ kéo dài quá ca làm của thợ hoặc quá giờ đóng cửa (giờ kết thúc ca muộn nhất trong ngày). Hộp thoại nêu lý do, ví dụ "Ca làm của Lyn hôm nay là 9:00am đến 5:00pm, nhưng dịch vụ này sẽ kéo dài đến 5:30pm", và bạn vẫn có thể bắt đầu hoặc đổi thợ. Đặt giờ nay cũng hiện các giờ mà dịch vụ kéo dài quá ca làm tối đa 90 phút (đặt lịch online vẫn không bao giờ cho phép)' },
+  ] },
+  { version: '0.19.0', notes: [
+    { en: 'Book a time has an "Any professional" button (when "Any professional = any free tech" is on in Online booking): it shows the times when any free tech can do the services and the system picks the techs; the booking shows ANY on the calendar and can move between techs until the customer checks in', vi: 'Đặt giờ có nút "Bất kỳ thợ nào" (khi bật "Bất kỳ thợ nào = thợ rảnh" trong Đặt lịch online): hiện các giờ mà thợ nào rảnh cũng làm được và hệ thống tự chọn thợ; lịch hẹn hiện ANY trên lịch và có thể đổi thợ cho đến khi khách check-in' },
+  ] },
   { version: '0.18.1', notes: [
     { en: 'On "Who is doing the service?" every tech now shows their next booking today (for example "Next booking 2:00pm–2:30pm"). It is red when the service being added would run into that booking and green when it finishes in time (or there is nothing else today). New "Use a turn system" switch in Settings → Turn rotation: when on, the tech who should take the client is recommended (always only a recommendation); when off there is no recommendation and the rotation options are hidden', vi: 'Trên "Ai làm dịch vụ?" mỗi thợ nay hiện lịch hẹn kế tiếp hôm nay (ví dụ "Lịch hẹn kế tiếp 2:00pm–2:30pm"). Màu đỏ khi dịch vụ đang thêm sẽ chạm vào lịch hẹn đó, màu xanh khi làm xong kịp (hoặc hôm nay không còn lịch). Công tắc mới "Dùng hệ thống xoay vòng" trong Cài đặt → Xoay vòng: khi bật, hệ thống gợi ý thợ nên nhận khách (luôn chỉ là gợi ý); khi tắt thì không gợi ý và các tùy chọn xoay vòng được ẩn' },
   ] },

@@ -30,7 +30,7 @@ import { fmt, torontoToday } from '../utils/calculations.js'
 import { salonNowMinutes, formatMinutes, utcToSalon } from '../utils/schedule.mjs'
 import { planStart, findConflicts, findUnavailable, toItems, cartFromAppointment, floor5 } from '../utils/startService.mjs'
 import { fill } from '../utils/adminTranslations.js'
-import { dayLabel, assignAny, qualifiedRows } from '../utils/bookLater.mjs'
+import { dayLabel, assignAny, qualifiedRows, STAFF_OVERRUN_MIN } from '../utils/bookLater.mjs'
 import { buildFairDay } from '../utils/fairDay.js'
 import { toast } from '../components/Toast.jsx'
 import { techsForWalkIn } from '../utils/availability.mjs'
@@ -379,7 +379,7 @@ export default function Checkout() {
       if (bookAny && String(data.settings.flexible_any) === 'true') {
         // Any professional: pick the techs now (packing first), the booking stays movable until the visit starts
         const dl = await db.getDayLoad(date)
-        const day = buildFairDay({ dayLoad: { date, ...dl }, date, techs: data.techs, techServices: qualifiedRows(data.techs, data.techServices, data.services), cleanup: Number(data.settings.booking_cleanup_min ?? 5) || 0 })
+        const day = buildFairDay({ dayLoad: { date, ...dl }, date, techs: data.techs, techServices: qualifiedRows(data.techs, data.techServices, data.services), cleanup: Number(data.settings.booking_cleanup_min ?? 5) || 0, overrun: STAFF_OVERRUN_MIN })
         const anyPlan = day ? assignAny({ day, cart, services: data.services, start: min, interval: Number(data.settings.booking_slot_interval_min) || 15 }) : null
         if (!anyPlan) { setBookPrompt(null); toast(t.wk_slotTaken, 'error'); setSlotsKey(k => k + 1); setStartBusy(false); return }
         plan = anyPlan; flexible = true
@@ -449,6 +449,8 @@ export default function Checkout() {
   }
   const unavailableLine = c => {
     const name = data.techs.find(x => x.id === c.techId)?.name ?? ''
+    if (c.kind === 'afterClose') return fill(t.wk_afterClose, { name, close: formatMinutes(c.closeMin), end: formatMinutes(c.endMin) })
+    if (c.kind === 'outsideShift') return fill(t.wk_outsideShift, { name, from: formatMinutes(c.shiftStart), to: formatMinutes(c.shiftEnd), end: formatMinutes(c.endMin) })
     const why = { noHours: t.wk_why_noHours, dayOff: t.wk_why_dayOff, time_off: t.wk_why_timeOff, closed: t.wk_why_closed }[c.kind]
     return fill(t.wk_unavailable, { name, reason: c.reason ? `${why}: ${c.reason}` : why })
   }
