@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dateOptions, dayLabel, guestsFromCart, qualifiedRows, slotStarts } from './bookLater.mjs'
+import { dateOptions, dayLabel, guestsFromCart, qualifiedRows, slotStarts, assignAny } from './bookLater.mjs'
 
 const services = [{ id: 's1', duration_min: 30 }, { id: 's2', duration_min: 15 }, { id: 's3' }]
 const cart = { lines: [
@@ -48,4 +48,25 @@ test('a booking removes the times that clash (with cleanup) and offers the first
 })
 test('earliest cuts the morning off (today)', () => {
   assert.deepEqual(slotStarts({ day: day(), guests, interval: 30, earliest: 585 }), [600, 630])
+})
+
+test('assignAny: the engine picks the techs for the cart; add-ons stay with their service; flexible day', async () => {
+  const { buildDay } = await import('./availability.mjs')
+  const DATE = '2026-12-08'
+  const day = buildDay({
+    techs: ['A', 'B'].map(id => ({ id, name: id, commission_pct: 0.5 })), date: DATE, mode: 'fair_share', cleanup: 0, flex: true,
+    qualified: new Set(['A:s1', 'B:s1', 'A:s2', 'B:s2']),
+    shiftData: { overrides: ['A', 'B'].map(t => ({ tech_id: t, date: DATE, shifts: [{ start: '10:00', end: '19:00' }] })) },
+    busy: new Map([['A', [{ start: 14 * 60, end: 15 * 60, kind: 'appt' }]], ['B', []]]),
+  })
+  const services = [{ id: 's1', name: 'Gel', duration_min: 60 }, { id: 's2', name: 'Art', duration_min: 30 }]
+  const cart = { lines: [
+    { id: 'l1', techId: 'A', serviceId: 's1', price: 50, parentId: null },
+    { id: 'l2', techId: 'A', serviceId: 's2', price: 10, parentId: 'l1' },
+  ] }
+  const plan = assignAny({ day, cart, services, start: 14 * 60 })
+  assert.equal(plan.length, 2)
+  assert.equal(plan[0].techId, 'B')          // A is busy then
+  assert.equal(plan[1].techId, 'B')          // the add-on stays with its service
+  assert.equal(plan[1].startMin, 15 * 60)
 })

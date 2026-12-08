@@ -30,9 +30,9 @@ import { fmt, torontoToday } from '../utils/calculations.js'
 import { salonNowMinutes, formatMinutes, utcToSalon } from '../utils/schedule.mjs'
 import { planStart, findConflicts, findUnavailable, toItems, cartFromAppointment, floor5 } from '../utils/startService.mjs'
 import { fill } from '../utils/adminTranslations.js'
-import { dayLabel } from '../utils/bookLater.mjs'
-import { toast } from '../components/Toast.jsx'
+import { dayLabel, assignAny, qualifiedRows } from '../utils/bookLater.mjs'
 import { buildFairDay } from '../utils/fairDay.js'
+import { toast } from '../components/Toast.jsx'
 import { techsForWalkIn } from '../utils/availability.mjs'
 import { SUGGEST_WAIT, effectiveSuggestMode, turnSystemOn } from '../utils/waitTime.mjs'
 import { nextSlots, slotVerdict } from '../utils/nextBooking.mjs'
@@ -103,6 +103,7 @@ export default function Checkout() {
   // Staff recommendation → wait time: today's turns, the "Did the client ask for …?" question, its answer
   const [turnLoad, setTurnLoad] = useState(null)
   const [askReq, setAskReq] = useState(null)       // tech tapped who isn't next
+  const [bookAny, setBookAny] = useState(false)    // Book a time: "Any professional" (flexible_any switch) — the system picks the techs
   const [nameAsk, setNameAsk] = useState(false)   // Start service pressed with no name: "add a name?" (or skip = walk-in)
   const [startAfterName, setStartAfterName] = useState(false) // the Add name screen was opened from that prompt: start when it is done
   const [startPrompt, setStartPrompt] = useState(null) // { plan, conflicts, today } — tech not free for the whole service
@@ -256,7 +257,7 @@ export default function Checkout() {
   const cartMains = useMemo(() => (data ? groupsOf(cart).map(g => data.services.find(s => s.id === g.main.serviceId)).filter(Boolean) : []), [cart, data])
   const svcOf = id => data?.services.find(s => s.id === id)
 
-  function newCustomer() { setCart(emptyCart()); setUnlocked(false); setPayCart(null); setCollector(null); backToTech() }
+  function newCustomer() { setBookAny(false); setCart(emptyCart()); setUnlocked(false); setPayCart(null); setCollector(null); backToTech() }
   // Back to the first screen (the service groups), dropping anything half-chosen.
   function backToTech() { setTechId(null); setDraft(null); setPriceFor(null); setEditLine(null); setAfter(null); setCat(null); setReturnStep(null); setStep('home') }
   // Add name / Add phone: back to where it was opened (the free-times screen) or the first screen.
@@ -373,12 +374,21 @@ export default function Checkout() {
     setStartBusy(true)
     const { date, min } = bookPrompt
     try {
-      const plan = planStart({ cart, services: data.services, nowMin: min })
+      let plan = planStart({ cart, services: data.services, nowMin: min })
+      let flexible = false
+      if (bookAny && String(data.settings.flexible_any) === 'true') {
+        // Any professional: pick the techs now (packing first), the booking stays movable until the visit starts
+        const dl = await db.getDayLoad(date)
+        const day = buildFairDay({ dayLoad: { date, ...dl }, date, techs: data.techs, techServices: qualifiedRows(data.techs, data.techServices, data.services), cleanup: Number(data.settings.booking_cleanup_min ?? 5) || 0 })
+        const anyPlan = day ? assignAny({ day, cart, services: data.services, start: min, interval: Number(data.settings.booking_slot_interval_min) || 15 }) : null
+        if (!anyPlan) { setBookPrompt(null); toast(t.wk_slotTaken, 'error'); setSlotsKey(k => k + 1); setStartBusy(false); return }
+        plan = anyPlan; flexible = true
+      }
       const client = cart.client ? await db.getClientById(cart.client.id).catch(() => null) : null
       await db.createAppointment({
         client_id: cart.client?.id ?? null, customer_name: nameOf(cart), customer_phone: client?.phone || '', customer_email: client?.email || null,
         source: 'staff', status: 'booked', total_price: subtotalOf(cart),
-      }, toItems(plan, date))
+      }, toItems(plan, date).map(it => (flexible ? { ...it, tech_requested: false, flexible: true } : it)))
       toast(fill(t.wk_booked, { name: nameOf(cart), when: whenText(date, min) }))
       setBookPrompt(null)
       newCustomer()
@@ -683,7 +693,8 @@ export default function Checkout() {
               )
           )}
 
-          {step === 'slots' && <SlotsStep view={view} cart={cart} data={data} refreshKey={slotsKey} onPick={askBook} />}
+          {step === 'slots' && <SlotsStep view={view} cart={cart} data={data} refreshKey={slotsKey} onPick={askBook}
+            any={bookAny} onAny={String(data.settings.flexible_any) === 'true' ? setBookAny : null} />}
 
           {step === 'phone' && (
             <PhoneStep view={view} defaultName={cart.customerName} editing={cart.client?.created ? cart.client : null} onCancel={finishInfo} onPick={c => { setCart(x => setClient(x, c)); finishInfo() }} />

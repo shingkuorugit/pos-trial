@@ -1,6 +1,6 @@
 // "Book a time" at the checkout — pure helpers. A customer phones and will come in later:
 // find the times when every tech in the cart is free, using the same engine as online booking.
-import { findStartTimes } from './availability.mjs'
+import { findStartTimes, assignAt } from './availability.mjs'
 import { addDays } from './schedule.mjs'
 
 /** Today and the next days, as YYYY-MM-DD. */
@@ -17,13 +17,14 @@ export function dayLabel(date, { today, locale = 'en-CA', todayWord = 'Today', t
  * The cart as "guests" for the availability engine: each tech's lines run back to back,
  * and different techs start together — the same shape Start service uses (planStart).
  */
-export function guestsFromCart({ cart, services }) {
+export function guestsFromCart({ cart, services, any = false }) {
   const byTech = new Map()
   for (const l of cart.lines) {
     const svc = services.find(s => s.id === l.serviceId)
     const lines = byTech.get(l.techId) ?? []
     lines.push({
-      serviceId: l.serviceId, techId: l.techId, price: Number(l.price) || 0,
+      // any: "Any professional" — the engine picks the techs (the cart's techs only decide how the services are grouped)
+      serviceId: l.serviceId, techId: any ? null : l.techId, price: Number(l.price) || 0,
       duration: Math.max(5, Number(svc?.duration_min) || 30), isAddon: Boolean(l.parentId),
     })
     byTech.set(l.techId, lines)
@@ -43,4 +44,26 @@ export function qualifiedRows(techs, techServices, services) {
 export function slotStarts({ day, guests, earliest = 0, interval = 15 }) {
   if (!day || guests.length === 0) return []
   return findStartTimes(day, guests, { interval, earliest, maxStay: 0 }).map(x => x.start)
+}
+
+/**
+ * "Any professional" booking at `start`: let the engine (utils/availability.mjs, packing first) choose the techs.
+ * Returns a plan like planStart() ([{ lineId, techId, serviceId, serviceName, price, startMin, endMin }]) with the
+ * chosen techs and times, or null when it no longer fits. Add-ons keep the tech of the service before them.
+ */
+export function assignAny({ day, cart, services, start, interval = 15 }) {
+  const guests = guestsFromCart({ cart, services, any: true })
+  const assignment = assignAt(day, guests, start, { step: interval })
+  if (!assignment) return null
+  const order = []                       // original tech → guest index, in the same order guestsFromCart used
+  const seen = new Map()
+  return cart.lines.map(l => {
+    if (!order.includes(l.techId)) order.push(l.techId)
+    const gi = order.indexOf(l.techId)
+    const li = seen.get(gi) ?? 0
+    seen.set(gi, li + 1)
+    const a = assignment.find(x => x.gi === gi && x.li === li)
+    const svc = services.find(x => x.id === l.serviceId)
+    return { lineId: l.id, techId: a.techId, serviceId: l.serviceId, serviceName: svc?.name ?? '', price: Number(l.price) || 0, startMin: a.start, endMin: a.end }
+  })
 }

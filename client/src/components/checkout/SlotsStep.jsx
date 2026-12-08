@@ -18,7 +18,7 @@ const SLOT_GRID = {
  * "Book a time": the days ahead as buttons, then every start time when all the techs in the
  * cart are free (same engine as online booking). Tapping a time calls onPick(date, minutes).
  */
-export default function SlotsStep({ view = 'medium', cart, data, onPick, refreshKey = 0 }) {
+export default function SlotsStep({ view = 'medium', cart, data, onPick, refreshKey = 0, any = false, onAny = null }) {
   const { t, lang } = useLanguage()
   const z = stepSizes(view)
   const today = torontoToday()
@@ -39,7 +39,7 @@ export default function SlotsStep({ view = 'medium', cart, data, onPick, refresh
 
   const cleanup = Number.isFinite(Number(data.settings.booking_cleanup_min)) && data.settings.booking_cleanup_min !== undefined ? Number(data.settings.booking_cleanup_min) : 5
   const interval = Number(data.settings.booking_slot_interval_min) || 15
-  const guests = useMemo(() => guestsFromCart({ cart, services: data.services }), [cart, data.services])
+  const guests = useMemo(() => guestsFromCart({ cart, services: data.services, any }), [cart, data.services, any])
   const starts = useMemo(() => {
     if (!dayLoad) return null
     const rows = qualifiedRows(data.techs, data.techServices, data.services)
@@ -48,6 +48,7 @@ export default function SlotsStep({ view = 'medium', cart, data, onPick, refresh
     return slotStarts({ day, guests, earliest, interval })
   }, [dayLoad, date, today, data.techs, data.techServices, data.services, guests, cleanup, interval])
 
+
   const locale = lang === 'vi' ? 'vi-VN' : 'en-CA'
   const label = d => dayLabel(d, { today, locale, todayWord: t.wk_today, tomorrowWord: t.wk_tomorrow })
   const techNames = [...new Set(cart.lines.map(l => data.techs.find(x => x.id === l.techId)?.name).filter(Boolean))]
@@ -55,7 +56,13 @@ export default function SlotsStep({ view = 'medium', cart, data, onPick, refresh
 
   return (
     <div className={`flex flex-col ${z.gap}`}>
-      <p className="text-lg text-gray-600">{t.wk_slotsFor.replace('{min}', minutes).replace('{techs}', techNames.join(', '))}</p>
+      {onAny && (
+        <button type="button" onClick={() => onAny(!any)} aria-pressed={any}
+          className={`${z.btn} rounded-2xl border-2 px-4 font-bold select-none flex items-center justify-center gap-2 ${any ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-indigo-300 bg-indigo-50 text-indigo-900 hover:bg-indigo-100 active:bg-indigo-100'}`}>
+          {any ? t.wk_anyOn : t.wk_anyOff}
+        </button>
+      )}
+      <p className="text-lg text-gray-600">{(any ? t.wk_slotsForAny : t.wk_slotsFor).replace('{min}', minutes).replace('{techs}', techNames.join(', '))}</p>
       <div className={`flex gap-2 overflow-x-auto pb-1`}>
         {dates.map(d => (
           <button key={d} type="button" onClick={() => setDate(d)} aria-pressed={date === d}
