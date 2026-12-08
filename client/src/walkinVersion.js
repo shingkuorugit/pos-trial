@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.19.1'
+export const WALKIN_VERSION = '0.19.2'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.19.2', notes: [
+    { en: '"Who is doing the service?" now has an "Any professional" button (when "Any professional = any free tech" is on in Online booking). The service goes on the cart with the tech who would take it right now; with Book a time the system then picks the techs and the booking stays movable (ANY) until the customer checks in', vi: '"Ai làm dịch vụ?" nay có nút "Bất kỳ thợ nào" (khi bật "Bất kỳ thợ nào = thợ rảnh" trong Đặt lịch online). Dịch vụ được thêm vào giỏ với thợ có thể nhận ngay lúc này; với Đặt giờ, hệ thống sẽ chọn thợ và lịch hẹn vẫn có thể đổi thợ (ANY) cho đến khi khách check-in' },
+  ] },
   { version: '0.19.1', notes: [
     { en: 'Start service now also warns when the service would run past a tech\'s shift or past closing time (the latest shift end of the day). The pop-up says why, for example "Lyn\'s shift today is 9:00am to 5:00pm, but this service would run until 5:30pm", and you can still start anyway or switch staff member. Book a time now also offers times where the service runs up to 90 minutes past the end of a shift (online booking still never does)', vi: 'Bắt đầu làm nay cũng cảnh báo khi dịch vụ sẽ kéo dài quá ca làm của thợ hoặc quá giờ đóng cửa (giờ kết thúc ca muộn nhất trong ngày). Hộp thoại nêu lý do, ví dụ "Ca làm của Lyn hôm nay là 9:00am đến 5:00pm, nhưng dịch vụ này sẽ kéo dài đến 5:30pm", và bạn vẫn có thể bắt đầu hoặc đổi thợ. Đặt giờ nay cũng hiện các giờ mà dịch vụ kéo dài quá ca làm tối đa 90 phút (đặt lịch online vẫn không bao giờ cho phép)' },
   ] },

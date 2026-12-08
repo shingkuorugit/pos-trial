@@ -17,9 +17,11 @@ export const emptyCart = () => ({ lines: [], discount: null, client: null, custo
  * Add a main + its add-ons for one tech. `main`/`addons` = { service, price }.
  * requested: the client asked for this tech (Staff recommendation: costs half the minutes).
  */
-export function addGroup(cart, techId, main, addons = [], requested = false) {
-  const mainLine = { id: newId(), techId, serviceId: main.service.id, price: r2(main.price), parentId: null, ...(requested ? { requested: true } : {}) }
-  const kids = addons.map(a => ({ id: newId(), techId, serviceId: a.service.id, price: r2(a.price), parentId: mainLine.id, ...(requested ? { requested: true } : {}) }))
+// any = picked "Any professional" on the tech list: the tech on the line is only a stand-in (Book a time lets the engine choose)
+export function addGroup(cart, techId, main, addons = [], requested = false, any = false) {
+  const flags = { ...(requested ? { requested: true } : {}), ...(any ? { any: true } : {}) }
+  const mainLine = { id: newId(), techId, serviceId: main.service.id, price: r2(main.price), parentId: null, ...flags }
+  const kids = addons.map(a => ({ id: newId(), techId, serviceId: a.service.id, price: r2(a.price), parentId: mainLine.id, ...flags }))
   return { ...cart, lines: [...cart.lines, mainLine, ...kids] }
 }
 
@@ -78,7 +80,7 @@ export function sanitizeCart(raw) {
   const lines = Array.isArray(raw?.lines) ? raw.lines : []
   const cart = setClient(setDiscount({
     lines: lines.filter(l => l && typeof l.id === 'string' && l.techId && l.serviceId)
-      .map(l => ({ id: l.id, techId: l.techId, serviceId: l.serviceId, price: r2(l.price), parentId: l.parentId ?? null, ...(l.requested === true ? { requested: true } : {}) })),
+      .map(l => ({ id: l.id, techId: l.techId, serviceId: l.serviceId, price: r2(l.price), parentId: l.parentId ?? null, ...(l.requested === true ? { requested: true } : {}), ...(l.any === true ? { any: true } : {}) })),
   }, raw?.discount), raw?.client)
   return { ...cart, customerName: typeof raw?.customerName === 'string' ? raw.customerName.trim().slice(0, 60) : '', appointmentId: typeof raw?.appointmentId === 'string' && cart.lines.length ? raw.appointmentId : null,
     // picked from the In progress list (not the calendar): no "From the calendar" bar

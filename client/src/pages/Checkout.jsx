@@ -256,6 +256,7 @@ export default function Checkout() {
 
   const cartMains = useMemo(() => (data ? groupsOf(cart).map(g => data.services.find(s => s.id === g.main.serviceId)).filter(Boolean) : []), [cart, data])
   const svcOf = id => data?.services.find(s => s.id === id)
+  const anyPicked = cart.lines.some(l => l.any) // a service was added with "Any professional"
 
   function newCustomer() { setBookAny(false); setCart(emptyCart()); setUnlocked(false); setPayCart(null); setCollector(null); backToTech() }
   // Back to the first screen (the service groups), dropping anything half-chosen.
@@ -277,10 +278,20 @@ export default function Checkout() {
     addToCart(x.id, draft, requested)
   }
 
-  function addToCart(tid, d = draft, requested = false) {
+  function addToCart(tid, d = draft, requested = false, any = false) {
     const priced = s => ({ service: s, price: s.price > 0 ? s.price : d.prices[s.id] })
-    setCart(c => addGroup(c, tid, priced(d.main), d.addons.map(priced), requested))
+    setCart(c => addGroup(c, tid, priced(d.main), d.addons.map(priced), requested, any))
     backToTech()
+  }
+
+  // "Any professional" on the tech list (flexible_any switch on): the service goes on the cart with the tech who
+  // would take it right now as a stand-in. Start service uses that tech; Book a time lets the engine choose.
+  function pickAnyTech() {
+    const free = pickable.find(r => !r.until && !r.bookedUntil && r.slot?.ok !== false)
+    const stand = pickable.find(r => r.x.id === nextTechId) ?? free ?? pickable[0]
+    if (!stand) return
+    setAskReq(null); setTechId(stand.x.id)
+    addToCart(stand.x.id, draft, false, true)
   }
 
   function pickService(s) {
@@ -376,7 +387,7 @@ export default function Checkout() {
     try {
       let plan = planStart({ cart, services: data.services, nowMin: min })
       let flexible = false
-      if (bookAny && String(data.settings.flexible_any) === 'true') {
+      if ((bookAny || anyPicked) && String(data.settings.flexible_any) === 'true') {
         // Any professional: pick the techs now (packing first), the booking stays movable until the visit starts
         const dl = await db.getDayLoad(date)
         const day = buildFairDay({ dayLoad: { date, ...dl }, date, techs: data.techs, techServices: qualifiedRows(data.techs, data.techServices, data.services), cleanup: Number(data.settings.booking_cleanup_min ?? 5) || 0, overrun: STAFF_OVERRUN_MIN })
@@ -534,7 +545,15 @@ export default function Checkout() {
           {step === 'pickTech' && draft && (
             pickable.length === 0
               ? <p className="text-xl text-gray-500">{t.wk_noTechs}</p>
-              : <div className={gridClass(view)}>{pickable.map(({ x, until, bookedUntil, slot }) => (
+              : <div className={gridClass(view)}>
+                {String(data.settings.flexible_any) === 'true' && pickable.length > 1 && (
+                  <button type="button" onClick={pickAnyTech}
+                    className="rounded-2xl border-2 border-indigo-300 bg-indigo-50 px-5 py-4 text-left hover:bg-indigo-100 active:bg-indigo-100 flex flex-col justify-center gap-1 min-h-24">
+                    <span className="text-2xl font-bold text-indigo-900">{t.wk_anyTile}</span>
+                    <span className="text-base font-medium text-indigo-700">{t.wk_anyTileSub}</span>
+                  </button>
+                )}
+                {pickable.map(({ x, until, bookedUntil, slot }) => (
                   <TechTile key={x.id} view={view} tech={x} slot={slot} note={until ? fill(t.wk_busyTill, { time: timeOf(until) }) : bookedUntil ? fill(t.wk_bookedTill, { time: timeOf(bookedUntil) }) : null} next={x.id === nextTechId ? t.wk_nextTurn : null} onClick={() => pickTech(x)} />
                 ))}</div>
           )}
@@ -696,7 +715,7 @@ export default function Checkout() {
           )}
 
           {step === 'slots' && <SlotsStep view={view} cart={cart} data={data} refreshKey={slotsKey} onPick={askBook}
-            any={bookAny} onAny={String(data.settings.flexible_any) === 'true' ? setBookAny : null} />}
+            any={bookAny || anyPicked} onAny={String(data.settings.flexible_any) === 'true' ? setBookAny : null} />}
 
           {step === 'phone' && (
             <PhoneStep view={view} defaultName={cart.customerName} editing={cart.client?.created ? cart.client : null} onCancel={finishInfo} onPick={c => { setCart(x => setClient(x, c)); finishInfo() }} />
