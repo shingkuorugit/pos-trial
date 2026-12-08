@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.19.2'
+export const WALKIN_VERSION = '0.19.4'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,12 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.19.4', notes: [
+    { en: 'Start service now asks for the customer\'s name and then their phone number every time (when they are not already on file), each with a Skip button. Customers who already have a client record, and bookings started from the calendar, start straight away', vi: 'Bắt đầu làm nay luôn hỏi tên rồi số điện thoại của khách (khi chưa có trong hồ sơ), mỗi bước đều có nút Bỏ qua. Khách đã có hồ sơ và lịch hẹn bắt đầu từ lịch sẽ bắt đầu ngay' },
+  ] },
+  { version: '0.19.3', notes: [
+    { en: 'Book a time with no name yet: after you pick a time, the name is asked, then the phone number, then the "Yes, book it" window opens. The time you picked is remembered, so you no longer have to pick it again. Skipping the phone number still books', vi: 'Đặt giờ khi chưa có tên: sau khi chọn giờ, hệ thống hỏi tên, rồi số điện thoại, rồi mở cửa sổ "Đồng ý đặt". Giờ đã chọn được nhớ nên không cần chọn lại. Bỏ qua số điện thoại vẫn đặt được' },
+  ] },
   { version: '0.19.2', notes: [
     { en: '"Who is doing the service?" now has an "Any professional" button (when "Any professional = any free tech" is on in Online booking). The service goes on the cart with the tech who would take it right now; with Book a time the system then picks the techs and the booking stays movable (ANY) until the customer checks in', vi: '"Ai làm dịch vụ?" nay có nút "Bất kỳ thợ nào" (khi bật "Bất kỳ thợ nào = thợ rảnh" trong Đặt lịch online). Dịch vụ được thêm vào giỏ với thợ có thể nhận ngay lúc này; với Đặt giờ, hệ thống sẽ chọn thợ và lịch hẹn vẫn có thể đổi thợ (ANY) cho đến khi khách check-in' },
   ] },

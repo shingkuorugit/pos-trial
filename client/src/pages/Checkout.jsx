@@ -105,6 +105,7 @@ export default function Checkout() {
   const [askReq, setAskReq] = useState(null)       // tech tapped who isn't next
   const [bookAny, setBookAny] = useState(false)    // Book a time: "Any professional" (flexible_any switch) — the system picks the techs
   const [nameAsk, setNameAsk] = useState(false)   // Start service pressed with no name: "add a name?" (or skip = walk-in)
+  const [pendingBook, setPendingBook] = useState(null) // Book a time picked before any name was given: { date, min }
   const [startAfterName, setStartAfterName] = useState(false) // the Add name screen was opened from that prompt: start when it is done
   const [startPrompt, setStartPrompt] = useState(null) // { plan, conflicts, today } — tech not free for the whole service
   const [notice, setNotice] = useState('')
@@ -260,7 +261,7 @@ export default function Checkout() {
 
   function newCustomer() { setBookAny(false); setCart(emptyCart()); setUnlocked(false); setPayCart(null); setCollector(null); backToTech() }
   // Back to the first screen (the service groups), dropping anything half-chosen.
-  function backToTech() { setTechId(null); setDraft(null); setPriceFor(null); setEditLine(null); setAfter(null); setCat(null); setReturnStep(null); setStep('home') }
+  function backToTech() { setTechId(null); setDraft(null); setPriceFor(null); setEditLine(null); setAfter(null); setCat(null); setReturnStep(null); setPendingBook(null); setStep('home') }
   // Add name / Add phone: back to where it was opened (the free-times screen) or the first screen.
   function finishInfo() { const r = returnStep; setReturnStep(null); if (r) setStep(r); else backToTech() }
 
@@ -333,9 +334,12 @@ export default function Checkout() {
   const cartNow = cart // startService / commitStart take the cart as an argument (default: this render's), so a name just added counts
 
   // Start service with nobody named yet asks once for a name; "Skip" starts it as a walk-in (name/phone can still be added later).
-  function pressStart() {
-    if (!cart.client && !nameOf(cart) && !cart.appointmentId) setNameAsk(true)
-    else startService()
+  // Then, when there is no phone number on file either, asks once for that too ("Skip" starts anyway).
+  function pressStart(c = cartNow, skippedName = false) {
+    if (c.appointmentId) return startService(c)
+    if (!c.client && !nameOf(c) && !skippedName) return setNameAsk('name')
+    if (!c.client || (c.client.created && !c.client.phone)) return setNameAsk('phone')
+    startService(c)
   }
 
   async function startService(cart = cartNow) {
@@ -376,8 +380,19 @@ export default function Checkout() {
 
   // Book a time (customer phoned, comes later): needs a name or phone, then the chosen time is confirmed.
   function askBook(date, min) {
-    if (!cart.client && !nameOf(cart)) { setNotice(t.wk_needNameBook); setReturnStep('slots'); setStep('name'); return }
+    if (!cart.client && !nameOf(cart)) { setPendingBook({ date, min }); setNotice(t.wk_needNameBook); setReturnStep('slots'); setStep('name'); return }
     setBookPrompt({ date, min })
+  }
+
+  // Booking a time with no name yet: the time picked is kept while the name (then the phone number) is asked,
+  // and the "Yes, book it" window opens afterwards, so the time never has to be picked again.
+  function bookInfoDone(nc, phoneAsked) {
+    const pb = pendingBook
+    if (!pb) return false
+    setNotice('')
+    if (!phoneAsked && !nc.client?.phone) { setStep('phone'); return true } // name saved, phone number next (returnStep stays 'slots')
+    setPendingBook(null); setReturnStep(null); setStep('slots'); setBookPrompt(pb)
+    return true
   }
 
   async function commitBook() {
@@ -651,16 +666,17 @@ export default function Checkout() {
               initial={cart.client?.created
                 ? ((cart.client.name || '').replace(/\D/g, '') === (cart.client.phone || '').replace(/\D/g, '') ? '' : cart.client.name)
                 : cart.customerName}
-              onCancel={() => { setStartAfterName(false); finishInfo() }}
-              onPick={c => { const nc = setClient(cart, c); setCart(nc); finishInfo(); if (startAfterName) { setStartAfterName(false); startService(nc) } }}
+              onCancel={() => { setStartAfterName(false); setPendingBook(null); finishInfo() }}
+              onPick={c => { const nc = setClient(cart, c); setCart(nc); if (bookInfoDone(nc, false)) return; finishInfo(); if (startAfterName) { setStartAfterName(false); pressStart(nc) } }}
               onSave={n => {
                 // a client created on this sale: renaming changes that client, not a loose name
                 let nc
                 if (cart.client?.created) { db.updateClient(cart.client.id, { name: n }).catch(() => {}); nc = { ...cart, client: { ...cart.client, name: n } } }
                 else nc = setCustomerName(cart, n)
                 setCart(nc)
+                if (bookInfoDone(nc, false)) return
                 finishInfo()
-                if (startAfterName) { setStartAfterName(false); startService(nc) }
+                if (startAfterName) { setStartAfterName(false); pressStart(nc) }
               }} />
           )}
 
@@ -718,7 +734,8 @@ export default function Checkout() {
             any={bookAny || anyPicked} onAny={String(data.settings.flexible_any) === 'true' ? setBookAny : null} />}
 
           {step === 'phone' && (
-            <PhoneStep view={view} defaultName={cart.customerName} editing={cart.client?.created ? cart.client : null} onCancel={finishInfo} onPick={c => { setCart(x => setClient(x, c)); finishInfo() }} />
+            <PhoneStep view={view} defaultName={cart.customerName} editing={cart.client?.created ? cart.client : null} onCancel={() => { setStartAfterName(false); if (!bookInfoDone(cart, true)) finishInfo() }}
+              onPick={c => { const nc = setClient(cart, c); setCart(nc); if (bookInfoDone(cart, true)) return; finishInfo(); if (startAfterName) { setStartAfterName(false); startService(nc) } }} />
           )}
 
           {step === 'undo' && lastSale && (
@@ -800,12 +817,12 @@ export default function Checkout() {
         {nameAsk && (
           <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">
             <div className="w-full max-w-xl rounded-3xl bg-white p-8 shadow-2xl flex flex-col gap-5">
-              <p className="text-3xl font-bold text-gray-900">{t.wk_nameAskTitle}</p>
-              <p className="text-2xl text-gray-600">{t.wk_nameAskHint}</p>
+              <p className="text-3xl font-bold text-gray-900">{nameAsk === 'phone' ? t.wk_phoneAskTitle : t.wk_nameAskTitle}</p>
+              <p className="text-2xl text-gray-600">{nameAsk === 'phone' ? t.wk_phoneAskHint : t.wk_nameAskHint}</p>
               <div className="grid grid-cols-2 gap-4">
-                <button type="button" onClick={() => { setNameAsk(false); startService() }} className={bigBtn}>{t.wk_nameAskSkip}</button>
-                <button type="button" onClick={() => { setNameAsk(false); setStartAfterName(true); setReturnStep(null); setStep('name') }}
-                  className="min-h-16 rounded-2xl bg-pink-600 text-white text-2xl font-bold hover:bg-pink-700 active:bg-pink-700">{t.wk_addName}</button>
+                <button type="button" onClick={() => { const phone = nameAsk === 'phone'; setNameAsk(false); if (phone) startService(); else pressStart(cartNow, true) }} className={bigBtn}>{nameAsk === 'phone' ? t.wk_phoneAskSkip : t.wk_nameAskSkip}</button>
+                <button type="button" onClick={() => { const phone = nameAsk === 'phone'; setNameAsk(false); setStartAfterName(true); setReturnStep(null); setStep(phone ? 'phone' : 'name') }}
+                  className="min-h-16 rounded-2xl bg-pink-600 text-white text-2xl font-bold hover:bg-pink-700 active:bg-pink-700">{nameAsk === 'phone' ? t.wk_addPhone : t.wk_addName}</button>
               </div>
             </div>
           </div>
