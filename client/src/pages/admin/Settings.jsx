@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext'
 import { isLoyaltyOn, notifyLoyaltyChanged } from '../../hooks/useLoyalty.js'
 import { fill } from '../../utils/adminTranslations.js'
 import ResetRequestBanner from '../../components/ResetRequestBanner.jsx'
+import TrialReset from '../../components/TrialReset.jsx' // TRIAL REPO ONLY
 import { parseNotifyEmails, isValidEmail } from '../../utils/notifyEmails.mjs'
 import RichTextEditor from '../../components/RichTextEditor.jsx'
 import Switch from '../../components/Switch.jsx'
@@ -302,6 +303,7 @@ export default function AdminSettings({ section = 'salon' }) {
 
       {section === 'salon' && <>
         <ResetRequestBanner salonName={settings.salon_name || ''} />
+        <TrialReset /> {/* TRIAL REPO ONLY */}
         <SetupChecklist />
         <WalkinSwitch />
       </>}
