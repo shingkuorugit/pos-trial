@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.22.4'
+export const WALKIN_VERSION = '0.23.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,15 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.23.0', notes: [
+    { en: 'Once Finish was pressed for everyone, the In progress card says "Client finished, awaiting payment" instead of "Being worked on". Every card also has a green Pay button that opens the payment for that customer straight away (the PIN first if your salon uses PINs)', vi: 'Khi đã bấm Xong cho tất cả thợ, thẻ Đang làm hiển thị "Khách đã xong, chờ thanh toán" thay cho "Đang làm". Mỗi thẻ cũng có nút Thanh toán màu xanh để mở thanh toán cho khách đó ngay (nhập mã PIN trước nếu tiệm dùng PIN)' },
+  ] },
+  { version: '0.22.6', notes: [
+    { en: 'The Finish confirmation is now a short question (Mark the service of the tech as finished now?) without the extra explanation', vi: 'Hộp xác nhận nút Xong nay chỉ là một câu hỏi ngắn (Đánh dấu dịch vụ của thợ đã xong ngay bây giờ?), không còn phần giải thích thêm' },
+  ] },
+  { version: '0.22.5', notes: [
+    { en: 'Finish and No-show on the In progress list now ask in the same big-button window as the rest of the checkout instead of the small pop-up of the web browser', vi: 'Nút Xong và Không đến trên danh sách Đang làm nay hỏi bằng cửa sổ nút lớn như phần còn lại của màn hình thanh toán thay cho hộp thoại nhỏ của trình duyệt' },
+  ] },
   { version: '0.22.4', notes: [
     { en: 'The Finish button now replaces No-show as soon as the customer is marked Arrived (or started), and it also shows when the service is already past its booked time (before, it only showed while time was left, so it was missing on services running late). It then just records when the tech finished. It disappears once pressed. Needs migration 062', vi: 'Nút Xong nay thay cho nút Không đến ngay khi khách được đánh dấu Đã đến (hoặc bắt đầu), và cũng hiện khi dịch vụ đã quá giờ đã hẹn (trước đây chỉ hiện khi còn thời gian nên bị mất ở các dịch vụ làm trễ). Khi đó nút chỉ ghi lại giờ thợ làm xong và biến mất sau khi bấm. Cần chạy migration 062' },
   ] },

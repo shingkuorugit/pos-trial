@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Undo2, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play } from 'lucide-react'
+import { ArrowLeft, Undo2, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote } from 'lucide-react'
 import { runningTechs } from '../utils/inProgress.mjs'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
@@ -107,6 +107,7 @@ export default function Checkout() {
   const [askReq, setAskReq] = useState(null)       // tech tapped who isn't next
   const [bookAny, setBookAny] = useState(false)    // Book a time: "Any professional" (flexible_any switch) — the system picks the techs
   const [nameAsk, setNameAsk] = useState(false)   // Start service pressed with no name: "add a name?" (or skip = walk-in)
+  const [confirmBox, setConfirmBox] = useState(null) // { message, onYes }: the app's own big-button yes/no window (never the browser's confirm box)
   const [arriveFor, setArriveFor] = useState(null) // In progress → Arrived: { appt, time } waiting for Start now / Save time
   const [pendingBook, setPendingBook] = useState(null) // Book a time picked before any name was given: { date, min }
   const [startAfterName, setStartAfterName] = useState(false) // the Add name screen was opened from that prompt: start when it is done
@@ -156,6 +157,20 @@ export default function Checkout() {
     return baselineRef.current != null && JSON.stringify(cart.lines) !== baselineRef.current // edited, not paid yet
   }
   // Tap a customer: their checkout appears in the cart on the right; no screen change
+  // Pay button on an In progress card: loads that customer and goes straight to the payment (PIN first when the owner uses PINs).
+  function payStarted(a) {
+    let c = cart
+    if (cart.appointmentId !== a.id) {
+      if (blocksSwitch(a.id)) { setNotice(t.wk_finishFirst); return }
+      const r = cartFromAppointment(a, { services: data.services, isAddon: data.resolver.isAddon })
+      if (r.error) { setNotice(r.error === 'gone' ? t.wk_apptGone : t.wk_apptMissingSvc); return }
+      baselineRef.current = JSON.stringify(r.cart.lines)
+      c = { ...r.cart, inProgress: true }
+      setCart(c); setUnlocked(false); setTechId(null); setDraft(null)
+    }
+    setPayCart(c); setCollector(null); setStep(payPins ? 'collector' : 'pay')
+  }
+
   function selectStarted(a) {
     if (cart.appointmentId === a.id) return
     if (blocksSwitch(a.id)) { setNotice(t.wk_finishFirst); return }
@@ -441,8 +456,10 @@ export default function Checkout() {
   }
 
   // A booked customer who never came in: mark the appointment a no-show (no code needed; nothing was served).
-  async function markNoShow(appt) {
-    if (!window.confirm(fill(t.wk_noShowConfirm, { name: appt.customer_name || t.wk_walkIn }))) return
+  function markNoShow(appt) {
+    setConfirmBox({ message: fill(t.wk_noShowConfirm, { name: appt.customer_name || t.wk_walkIn }), onYes: () => doNoShow(appt) })
+  }
+  async function doNoShow(appt) {
     try {
       await db.setAppointmentStatus(appt.id, 'no_show')
       setStarted(list => list.filter(a => a.id !== appt.id))
@@ -467,9 +484,11 @@ export default function Checkout() {
 
   // "Tech finished": the tech's running service ends now, so their time opens up at once (counted in Reports → Early finishes;
   // wait-time turns still count the booked length, so it earns no extra turn priority).
-  async function techFinished(appt, techId, left) {
+  function techFinished(appt, techId) {
     const name = data.techs.find(x => x.id === techId)?.name ?? ''
-    if (!window.confirm(fill(left >= 1 ? t.wk_finishConfirm : t.wk_finishConfirm0, { name, min: left }))) return
+    setConfirmBox({ message: fill(t.wk_finishConfirm0, { name }), onYes: () => doFinish(appt, techId, name) })
+  }
+  async function doFinish(appt, techId, name) {
     try {
       const mins = await db.techFinishedEarly(appt.id, techId)
       db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
@@ -730,7 +749,13 @@ export default function Checkout() {
                             <span className={`${b.progName} font-bold text-gray-900`}>{a.customer_name || t.wk_walkIn}</span>
                             {techNames.length > 0 && <span className={`${b.progSub} font-semibold text-pink-700`}>{techNames.join(', ')}</span>}
                             <span className={`${b.progSub} text-gray-700`}>{items.map(i => i.service_name).join(' · ')}</span>
-                            {(a.arrived_at || a.service_started_at) && <span className={`${b.progSub} font-semibold ${a.service_started_at ? 'text-sky-700' : 'text-amber-700'}`}>{a.service_started_at ? t.wk_stageWorking : t.wk_stageWaiting}</span>}
+                            {(() => {
+                              // Finish was pressed for everyone who was running: the customer is done and waits to pay
+                              const finished = !!a.service_end_marked && runningTechs(a, now).length === 0
+                              if (!finished && !a.arrived_at && !a.service_started_at) return null
+                              const [txt, col] = finished ? [t.wk_stageFinished, 'text-green-700'] : a.service_started_at ? [t.wk_stageWorking, 'text-sky-700'] : [t.wk_stageWaiting, 'text-amber-700']
+                              return <span className={`${b.progSub} font-semibold ${col}`}>{txt}</span>
+                            })()}
                             {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(a.soon ? t.wk_startsAtSoon : a.dueOnly ? t.wk_bookedAt : t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
                           </button>
                           {(() => {
@@ -778,7 +803,7 @@ export default function Checkout() {
                                 {!showNoShow && fin.length > 0 && (
                                   <div className="flex flex-col border-r-2 border-gray-100">
                                     {fin.map(r => (
-                                      <button key={r.techId} type="button" onClick={() => techFinished(a, r.techId, r.minutesLeft)}
+                                      <button key={r.techId} type="button" onClick={() => techFinished(a, r.techId)}
                                         className={`${b.progCancel} flex-1 px-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-green-800 bg-green-50 hover:bg-green-100 active:bg-green-100`}>
                                         <CheckCircle2 size={20} className="shrink-0" /> {fill(t.wk_techFinished, { name: data.techs.find(x => x.id === r.techId)?.name ?? '' })}
                                       </button>
@@ -790,6 +815,10 @@ export default function Checkout() {
                               </div>
                             )
                           })()}
+                          <button type="button" onClick={() => payStarted(a)}
+                            className={`${b.progCancel} px-2 border-t-2 border-gray-100 flex items-center justify-center gap-2 text-center leading-tight font-bold text-white bg-green-600 hover:bg-green-700 active:bg-green-700`}>
+                            <Banknote size={20} className="shrink-0" /> {t.wk_pay}
+                          </button>
                         </div>
                       )
                     })}
@@ -878,6 +907,19 @@ export default function Checkout() {
                 <button type="button" disabled={startBusy} onClick={() => setBookPrompt(null)} className={bigBtn}>{t.wk_cancel}</button>
                 <button type="button" disabled={startBusy} onClick={commitBook}
                   className="min-h-16 rounded-2xl bg-green-600 text-white text-2xl font-bold disabled:opacity-40 hover:bg-green-700 active:bg-green-700">{t.wk_bookYes}</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {confirmBox && (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">
+            <div className="w-full max-w-xl rounded-3xl bg-white p-8 shadow-2xl flex flex-col gap-5">
+              <p className="text-3xl font-bold text-gray-900">{confirmBox.message}</p>
+              <div className="grid grid-cols-2 gap-4">
+                <button type="button" onClick={() => setConfirmBox(null)} className={bigBtn}>{t.wk_cancel}</button>
+                <button type="button" onClick={() => { const y = confirmBox.onYes; setConfirmBox(null); y() }}
+                  className="min-h-16 rounded-2xl bg-pink-600 text-white text-2xl font-bold hover:bg-pink-700 active:bg-pink-700">{t.wk_yesContinue}</button>
               </div>
             </div>
           </div>
