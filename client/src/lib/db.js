@@ -1077,6 +1077,27 @@ export const db = {
     if (error) throw new Error(/set_service_start/.test(error.message) ? 'Run migration 060 in the database first.' : error.message)
   },
 
+  /** "Arrived" on the In progress list: the customer is waiting since this time (null = now). Tracking only (migration 061). */
+  async setServiceArrived(appointmentId, atIso = null) {
+    const { error } = await supabase.rpc('set_service_arrived', { p_appointment: appointmentId, p_at: atIso })
+    if (error) throw new Error(/set_service_arrived/.test(error.message) ? 'Run migration 061 in the database first.' : error.message)
+  },
+
+  /**
+   * Checked-out visits whose start was really marked ("Start" button) between two salon dates, with their services' times:
+   * the data behind Reports → Service times (owner only in the UI). [] if migration 061 isn't run.
+   */
+  async getVisitTimes(fromDay, toDay) {
+    const { data, error } = await supabase.from('appointments')
+      .select('id, customer_name, status, arrived_at, service_started_at, service_ended_at, service_start_marked, service_end_marked, items:appointment_items(tech_id, start_at, end_at, planned_end_at, active)')
+      .eq('service_start_marked', true).eq('status', 'completed')
+      .gte('service_started_at', salonToUtc(fromDay, 0).toISOString())
+      .lt('service_started_at', salonToUtc(addDays(toDay, 1), 0).toISOString())
+      .limit(5000)
+    if (error) { if (/service_start_marked/.test(error.message)) return []; throw new Error(error.message) }
+    return data ?? []
+  },
+
   /** Early finishes between two salon dates (inclusive), newest first. Owner only (RLS); [] if 059 isn't run. */
   async getEarlyFinishes(fromDay, toDay) {
     const { data, error } = await supabase.from('early_finishes').select('*')

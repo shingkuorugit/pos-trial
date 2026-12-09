@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.21.1'
+export const WALKIN_VERSION = '0.22.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.22.0', notes: [
+    { en: 'Each In progress customer now has the visit stages: Arrived (the customer is waiting), Start (the tech began work), Finish (the tech is done, usually pressed only to squeeze another customer in) and then Paid at checkout. Arrived and Start take Now or a typed time. Anything nobody pressed is filled in at checkout (Start = the scheduled time, Finish = checkout). They only track times and change nothing on the calendar. Reports → Service times (owner only) shows waiting times, late starts and visits that run over, to spot problems with onboarding customers and the customer experience. Needs migration 061', vi: 'Mỗi khách Đang làm nay có các bước: Đã đến (khách đang chờ), Bắt đầu (thợ bắt đầu làm), Xong (thợ làm xong, thường chỉ bấm khi cần xếp thêm khách) rồi Đã thanh toán. Đã đến và Bắt đầu chọn Ngay bây giờ hoặc nhập giờ. Bước nào không ai bấm sẽ được điền khi thanh toán (Bắt đầu = giờ đã hẹn, Xong = lúc thanh toán). Chỉ theo dõi giờ, không thay đổi lịch. Báo cáo → Thời gian dịch vụ (chỉ chủ tiệm) cho thấy thời gian chờ, bắt đầu trễ và lịch hẹn bị quá giờ, để phát hiện vấn đề khi đón khách và trải nghiệm khách hàng. Cần chạy migration 061' },
+  ] },
   { version: '0.21.1', notes: [
     { en: 'Buttons in the checkout no longer split a word across two lines (for example "profil / e" on View client profile). The text now wraps only between words and the button grows a little wider instead', vi: 'Các nút trong màn hình thanh toán không còn tách một từ sang hai dòng (ví dụ "profil / e" ở nút Xem hồ sơ khách). Chữ chỉ xuống dòng giữa các từ và nút sẽ rộng hơn một chút' },
   ] },

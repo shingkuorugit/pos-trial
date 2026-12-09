@@ -32,11 +32,11 @@ export function inProgressList(started, candidates, nowMs = Date.now()) {
 }
 
 /**
- * Techs of a STARTED appointment who could press "Tech finished" now: they have a service running (started, not yet
+ * Techs of a visit that is being worked on (status started, or Start was pressed) who could press "Tech finished" now: they have a service running (started, not yet
  * past its end by a minute or more) and nothing later in this visit. Returns [{ techId, minutesLeft }].
  */
 export function runningTechs(appt, nowMs = Date.now()) {
-  if (!appt || appt.status !== 'started') return []
+  if (!appt || !(appt.status === 'started' || appt.service_started_at)) return []
   const items = (appt.items ?? []).filter(i => i.active !== false && i.start_at && i.end_at)
   const out = []
   for (const techId of [...new Set(items.map(i => i.tech_id))]) {

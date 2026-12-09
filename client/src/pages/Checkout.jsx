@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Undo2, X, Users, UserRound, Pencil, CheckCircle2, Clock } from 'lucide-react'
+import { ArrowLeft, Undo2, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play } from 'lucide-react'
 import { runningTechs } from '../utils/inProgress.mjs'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
@@ -450,16 +450,18 @@ export default function Checkout() {
     } catch (e) { setNotice(e.message || String(e)) }
   }
 
-  // "Arrived": records when the service really started (tracking appointment lengths only; changes nothing else).
-  // No time marked by checkout = the scheduled start is used (database, migration 060).
-  async function markArrived(appt, hhmm) {
+  // Visit stages on an In progress card (tracking only, migrations 060-061): Arrived = waiting, Start = the tech began work,
+  // Finish = the tech is done (below), Paid = checkout. Anything nobody marked is filled in at checkout (Start = the scheduled
+  // start, Finish = checkout).
+  async function markStage(appt, kind, hhmm) {
     try {
       let atIso = null
       if (hhmm) { const [h, m] = hhmm.split(':').map(Number); atIso = salonToUtc(torontoToday(), h * 60 + m).toISOString() }
-      await db.setServiceStart(appt.id, atIso)
+      if (kind === 'arrive') await db.setServiceArrived(appt.id, atIso)
+      else await db.setServiceStart(appt.id, atIso)
       setArriveFor(null)
       db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
-      toast(t.wk_arrivedDone)
+      toast(kind === 'arrive' ? t.wk_arrivedDone : t.wk_startedDone)
     } catch (e) { setNotice(e.message || String(e)) }
   }
 
@@ -728,12 +730,28 @@ export default function Checkout() {
                             <span className={`${b.progName} font-bold text-gray-900`}>{a.customer_name || t.wk_walkIn}</span>
                             {techNames.length > 0 && <span className={`${b.progSub} font-semibold text-pink-700`}>{techNames.join(', ')}</span>}
                             <span className={`${b.progSub} text-gray-700`}>{items.map(i => i.service_name).join(' · ')}</span>
+                            {(a.arrived_at || a.service_started_at) && <span className={`${b.progSub} font-semibold ${a.service_started_at ? 'text-sky-700' : 'text-amber-700'}`}>{a.service_started_at ? t.wk_stageWorking : t.wk_stageWaiting}</span>}
                             {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(a.dueOnly ? t.wk_bookedAt : t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
                           </button>
-                          <button type="button" onClick={() => setArriveFor({ appt: a, time: formatMinutes24(salonNowMinutes()) })}
-                            className={`${b.progCancel} px-2 border-t-2 border-gray-100 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 active:bg-sky-100`}>
-                            <Clock size={20} className="shrink-0" /> {a.service_started_at ? fill(t.wk_arrivedAt, { time: formatMinutes(utcToSalon(new Date(a.service_started_at)).minutes) }) : t.wk_arrived}
-                          </button>
+                          {(() => {
+                            const working = a.status === 'started' || !!a.service_started_at
+                            const stageBtn = 'px-2 border-t-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold'
+                            const at = iso => formatMinutes(utcToSalon(new Date(iso)).minutes)
+                            return (
+                              <div className={`grid auto-rows-fr ${working ? 'grid-cols-1' : 'grid-cols-[repeat(2,minmax(min-content,1fr))]'} border-gray-100`}>
+                                {!working && (
+                                  <button type="button" onClick={() => setArriveFor({ appt: a, kind: 'arrive', time: formatMinutes24(salonNowMinutes()) })}
+                                    className={`${b.progCancel} ${stageBtn} border-r-2 border-gray-100 text-amber-800 bg-amber-50 hover:bg-amber-100 active:bg-amber-100`}>
+                                    <Clock size={20} className="shrink-0" /> {a.arrived_at ? fill(t.wk_arrivedAt, { time: at(a.arrived_at) }) : t.wk_arrived}
+                                  </button>
+                                )}
+                                <button type="button" onClick={() => setArriveFor({ appt: a, kind: 'start', time: formatMinutes24(salonNowMinutes()) })}
+                                  className={`${b.progCancel} ${stageBtn} text-sky-800 bg-sky-50 hover:bg-sky-100 active:bg-sky-100`}>
+                                  <Play size={20} className="shrink-0" /> {a.service_started_at ? fill(t.wk_startedAtBtn, { time: at(a.service_started_at) }) : t.wk_startBtn}
+                                </button>
+                              </div>
+                            )
+                          })()}
                           {runningTechs(a, now).map(r => (
                             <button key={r.techId} type="button" onClick={() => techFinished(a, r.techId, r.minutesLeft)}
                               className={`${b.progCancel} px-2 border-t-2 border-gray-100 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-green-800 bg-green-50 hover:bg-green-100 active:bg-green-100`}>
@@ -855,14 +873,14 @@ export default function Checkout() {
         {arriveFor && (
           <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">
             <div className="w-full max-w-xl rounded-3xl bg-white p-8 shadow-2xl flex flex-col gap-5">
-              <p className="text-3xl font-bold text-gray-900">{fill(t.wk_arriveTitle, { name: arriveFor.appt.customer_name || t.wk_walkIn })}</p>
-              <p className="text-2xl text-gray-600">{t.wk_arriveHint}</p>
-              <button type="button" onClick={() => markArrived(arriveFor.appt, null)}
-                className="min-h-16 rounded-2xl bg-pink-600 text-white text-2xl font-bold hover:bg-pink-700 active:bg-pink-700">{t.wk_startNow}</button>
+              <p className="text-3xl font-bold text-gray-900">{fill(arriveFor.kind === 'arrive' ? t.wk_arriveTitle : t.wk_startTitle, { name: arriveFor.appt.customer_name || t.wk_walkIn })}</p>
+              <p className="text-2xl text-gray-600">{arriveFor.kind === 'arrive' ? t.wk_arriveHint : t.wk_startHint}</p>
+              <button type="button" onClick={() => markStage(arriveFor.appt, arriveFor.kind, null)}
+                className="min-h-16 rounded-2xl bg-pink-600 text-white text-2xl font-bold hover:bg-pink-700 active:bg-pink-700">{t.wk_nowBtn}</button>
               <div className="flex items-center gap-3">
                 <input type="time" value={arriveFor.time} onChange={e => setArriveFor(x => ({ ...x, time: e.target.value }))}
                   className="flex-1 min-h-16 rounded-2xl border-2 border-gray-300 px-4 text-3xl font-semibold" />
-                <button type="button" disabled={!arriveFor.time} onClick={() => markArrived(arriveFor.appt, arriveFor.time)}
+                <button type="button" disabled={!arriveFor.time} onClick={() => markStage(arriveFor.appt, arriveFor.kind, arriveFor.time)}
                   className="min-h-16 rounded-2xl border-2 border-pink-300 bg-pink-50 px-6 text-2xl font-bold text-pink-900 disabled:opacity-40 hover:bg-pink-100">{t.wk_saveTime}</button>
               </div>
               <button type="button" onClick={() => setArriveFor(null)} className={bigBtn}>{t.wk_cancel}</button>
