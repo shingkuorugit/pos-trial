@@ -42,7 +42,7 @@ const BIG = {
     card: 'px-4 py-3', lines: 'text-base px-4 py-2', tileGrid: 'grid gap-2 grid-cols-1',
     tile: 'min-h-14 flex-row justify-start gap-3 px-4', tileIcon: 24, tileText: 'text-xl', tileSub: 'text-base',
     finish: 'min-h-14', tip: 'min-h-12', pct: 'text-xl', hint: 'text-base', note: 'text-lg',
-    progGrid: 'grid gap-2 grid-cols-1', progMain: 'min-h-16 p-3 gap-0.5', progName: 'text-xl', progSub: 'text-base', progCancel: 'min-h-11 text-base',
+    progGrid: 'grid gap-2 grid-cols-1', progCard: '', progMain: 'min-h-16 p-3 gap-0.5', progName: 'text-xl', progSub: 'text-base', progCancel: 'min-h-11 text-base',
     lineTile: 'min-h-16 p-3', lineName: 'text-lg', lineSub: 'text-base',
   },
   small: {
@@ -50,7 +50,7 @@ const BIG = {
     card: 'px-5 py-4', lines: 'text-lg px-5 py-3', tileGrid: 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]',
     tile: 'min-h-24 flex-col gap-1', tileIcon: 30, tileText: 'text-xl', tileSub: 'text-base',
     finish: 'min-h-16', tip: 'min-h-14', pct: 'text-2xl', hint: 'text-lg', note: 'text-xl',
-    progGrid: 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(12rem,1fr))]', progMain: 'min-h-28 p-3 gap-1', progName: 'text-2xl', progSub: 'text-base', progCancel: 'min-h-12 text-lg',
+    progGrid: 'flex flex-wrap gap-3', progCard: 'grow basis-[12rem] min-w-fit', progMain: 'min-h-28 p-3 gap-1', progName: 'text-2xl', progSub: 'text-base', progCancel: 'min-h-12 text-lg',
     lineTile: 'min-h-24 p-3', lineName: 'text-xl', lineSub: 'text-base',
   },
   medium: {
@@ -58,7 +58,7 @@ const BIG = {
     card: 'px-6 py-5', lines: 'text-xl px-6 py-3', tileGrid: 'grid gap-4 grid-cols-[repeat(auto-fill,minmax(12rem,1fr))]',
     tile: 'min-h-32 flex-col gap-2', tileIcon: 36, tileText: 'text-2xl', tileSub: 'text-lg',
     finish: 'min-h-20', tip: 'min-h-16', pct: 'text-3xl', hint: 'text-xl', note: 'text-2xl',
-    progGrid: 'grid gap-4 grid-cols-[repeat(auto-fill,minmax(15rem,1fr))]', progMain: 'min-h-36 p-4 gap-2', progName: 'text-3xl', progSub: 'text-lg', progCancel: 'min-h-14 text-xl',
+    progGrid: 'flex flex-wrap gap-4', progCard: 'grow basis-[15rem] min-w-fit', progMain: 'min-h-36 p-4 gap-2', progName: 'text-3xl', progSub: 'text-lg', progCancel: 'min-h-14 text-xl',
     lineTile: 'min-h-32 p-4', lineName: 'text-2xl', lineSub: 'text-lg',
   },
   large: {
@@ -66,7 +66,7 @@ const BIG = {
     card: 'px-8 py-6', lines: 'text-2xl px-8 py-4', tileGrid: 'grid gap-5 grid-cols-[repeat(auto-fill,minmax(15rem,1fr))]',
     tile: 'min-h-40 flex-col gap-2', tileIcon: 40, tileText: 'text-3xl', tileSub: 'text-xl',
     finish: 'min-h-24', tip: 'min-h-20', pct: 'text-3xl', hint: 'text-2xl', note: 'text-3xl',
-    progGrid: 'grid gap-5 grid-cols-[repeat(auto-fill,minmax(18rem,1fr))]', progMain: 'min-h-44 p-5 gap-2', progName: 'text-3xl', progSub: 'text-xl', progCancel: 'min-h-16 text-2xl',
+    progGrid: 'flex flex-wrap gap-5', progCard: 'grow basis-[18rem] min-w-fit', progMain: 'min-h-44 p-5 gap-2', progName: 'text-3xl', progSub: 'text-xl', progCancel: 'min-h-16 text-2xl',
     lineTile: 'min-h-36 p-5', lineName: 'text-2xl', lineSub: 'text-lg',
   },
 }

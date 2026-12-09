@@ -63,6 +63,9 @@ input:is([type="date"], [type="month"], [type="week"], [type="datetime-local"]):
 @custom-variant short (@media (max-height: 820px));
 
 /* Checkout rule: text never leaves its box. Long names wrap onto more rows (a "/" is a place to
-   break), and a single word longer than the box breaks as a last resort instead of spilling out. */
-.checkout-fit :where(button, a, span, p, h1, h2, h3, label) { overflow-wrap: anywhere; min-width: 0; }
+   break), and outside buttons a single word longer than the box breaks as a last resort instead of spilling out; buttons never break a word. */
+.checkout-fit :where(span, p, h1, h2, h3, label) { overflow-wrap: anywhere; min-width: 0; }
 .checkout-fit button { overflow: hidden; }
+/* Buttons never split a word ("profil / e"): the text wraps only between words and the button grows to fit
+   the longest word (card button rows use minmax(min-content, 1fr) columns). */
+.checkout-fit button, .checkout-fit button :where(span, p), .checkout-fit a { overflow-wrap: normal; word-break: normal; hyphens: none; }

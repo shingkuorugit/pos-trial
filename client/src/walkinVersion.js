@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.21.0'
+export const WALKIN_VERSION = '0.21.1'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.21.1', notes: [
+    { en: 'Buttons in the checkout no longer split a word across two lines (for example "profil / e" on View client profile). The text now wraps only between words and the button grows a little wider instead', vi: 'Các nút trong màn hình thanh toán không còn tách một từ sang hai dòng (ví dụ "profil / e" ở nút Xem hồ sơ khách). Chữ chỉ xuống dòng giữa các từ và nút sẽ rộng hơn một chút' },
+  ] },
   { version: '0.21.0', notes: [
     { en: 'New Arrived button on each In progress customer: choose Start now or type a time to record when the service really started. It only tracks appointment lengths and changes nothing else. If it is not marked by checkout, the scheduled start time is used, and checkout records the end time. Needs migration 060', vi: 'Nút mới Đã đến trên mỗi khách Đang làm: chọn Bắt đầu ngay hoặc nhập giờ để ghi lại lúc dịch vụ thật sự bắt đầu. Chỉ dùng để theo dõi thời gian mỗi lịch hẹn, không thay đổi gì khác. Nếu chưa đánh dấu khi thanh toán, sẽ dùng giờ đã hẹn, và lúc thanh toán được ghi là giờ kết thúc. Cần chạy migration 060' },
   ] },

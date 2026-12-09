@@ -721,7 +721,7 @@ export default function Checkout() {
                       const first = items.map(i => i.start_at).sort()[0]
                       const sd = first ? utcToSalon(first) : null
                       return (
-                        <div key={a.id} className={`rounded-3xl border-2 bg-white flex flex-col overflow-hidden ${cart.appointmentId === a.id ? 'border-pink-500 ring-4 ring-pink-200' : 'border-gray-200'}`}>
+                        <div key={a.id} className={`${b.progCard} rounded-3xl border-2 bg-white flex flex-col overflow-hidden ${cart.appointmentId === a.id ? 'border-pink-500 ring-4 ring-pink-200' : 'border-gray-200'}`}>
                           <button type="button" aria-pressed={cart.appointmentId === a.id}
                             onClick={() => selectStarted(a)}
                             className={`${b.progMain} flex-1 text-left flex flex-col hover:bg-pink-50 active:bg-pink-50 select-none ${cart.appointmentId === a.id ? 'bg-pink-50' : ''}`}>
@@ -740,7 +740,7 @@ export default function Checkout() {
                               <CheckCircle2 size={20} className="shrink-0" /> {fill(t.wk_techFinished, { name: data.techs.find(x => x.id === r.techId)?.name ?? '' })}
                             </button>
                           ))}
-                          <div className={`grid auto-rows-fr ${a.client_id ? 'grid-cols-2' : 'grid-cols-1'} border-t-2 border-gray-100`}>
+                          <div className={`grid auto-rows-fr ${a.client_id ? 'grid-cols-[repeat(2,minmax(min-content,1fr))]' : 'grid-cols-1'} border-t-2 border-gray-100`}>
                             <button type="button" onClick={() => editStarted(a)}
                               className={`${b.progCancel} px-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-gray-800 hover:bg-gray-100 active:bg-gray-100 ${a.client_id ? 'border-r-2 border-gray-100' : ''}`}>
                               <Pencil size={20} className="shrink-0" /> {t.wk_editService}
@@ -752,7 +752,7 @@ export default function Checkout() {
                               </button>
                             )}
                           </div>
-                          <div className={`grid auto-rows-fr ${a.dueOnly ? 'grid-cols-2' : 'grid-cols-1'} border-t-2 border-gray-100`}>
+                          <div className={`grid auto-rows-fr ${a.dueOnly ? 'grid-cols-[repeat(2,minmax(min-content,1fr))]' : 'grid-cols-1'} border-t-2 border-gray-100`}>
                             {a.dueOnly && (
                               <button type="button" onClick={() => markNoShow(a)}
                                 className={`${b.progCancel} px-2 flex items-center justify-center text-center leading-tight border-r-2 border-gray-100 font-semibold text-gray-700 hover:bg-gray-100 active:bg-gray-100`}>{t.wk_noShow}</button>
