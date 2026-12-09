@@ -2800,12 +2800,20 @@ begin
     end if;
   end loop;
 
-  -- Techs are referenced by logins (no cascade there), so unlink, then replace them.
+  -- Techs are referenced by logins (no cascade there). Remember who was linked to which tech NAME,
+  -- unlink, replace the techs, then link them again to the new tech with the same name (TECH A-D).
+  create temp table _tech_links on commit drop as
+    select p.id as uid, t.name from user_profiles p join nail_techs t on t.id = p.tech_id;
   update user_profiles set tech_id = null where tech_id is not null;
-  delete from nail_techs;
+  delete from nail_techs where true;   -- Supabase refuses a DELETE/UPDATE with no WHERE when called from the app
 
   perform trial_default_settings();
   perform trial_seed_defaults();
+
+  update user_profiles p set tech_id = n.id
+    from _tech_links l join nail_techs n on n.name = l.name where p.id = l.uid;
+  update nail_techs n set user_id = l.uid
+    from _tech_links l where n.name = l.name;
   return 'Trial reset: all data cleared, TECH A-D restored.';
 end $$;
 
