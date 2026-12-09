@@ -107,6 +107,7 @@ export default function Checkout() {
   const [askReq, setAskReq] = useState(null)       // tech tapped who isn't next
   const [bookAny, setBookAny] = useState(false)    // Book a time: "Any professional" (flexible_any switch) — the system picks the techs
   const [nameAsk, setNameAsk] = useState(false)   // Start service pressed with no name: "add a name?" (or skip = walk-in)
+  const [resumePay, setResumePay] = useState(false) // an edit (price / discount / name / phone) was opened from the Pay screen: come back to it afterwards
   const [confirmBox, setConfirmBox] = useState(null) // { message, onYes }: the app's own big-button yes/no window (never the browser's confirm box)
   const [arriveFor, setArriveFor] = useState(null) // In progress → Arrived: { appt, time } waiting for Start now / Save time
   const [pendingBook, setPendingBook] = useState(null) // Book a time picked before any name was given: { date, min }
@@ -275,6 +276,7 @@ export default function Checkout() {
 
   const cartMains = useMemo(() => (data ? groupsOf(cart).map(g => data.services.find(s => s.id === g.main.serviceId)).filter(Boolean) : []), [cart, data])
   const svcOf = id => data?.services.find(s => s.id === id)
+  const inPay = step === 'pay' || step === 'collector' // paying: the cart is locked except price / discount / name / phone
   const anyPicked = cart.lines.some(l => l.any) // a service was added with "Any professional"
 
   function newCustomer() { setBookAny(false); setCart(emptyCart()); setUnlocked(false); setPayCart(null); setCollector(null); backToTech() }
@@ -341,6 +343,15 @@ export default function Checkout() {
     setStartPrompt(null); setPayCart(null)
     setDraft({ main, addons, prices }); setTechId(null); setStep('pickTech')
   }
+
+  // Back from an edit that was opened on the Pay screen: reopen the payment with the updated cart (PIN already given stays given).
+  useEffect(() => {
+    if (resumePay && step === 'home' && payCart) {
+      // Reacting to a navigation that other handlers perform (the edit screens all end on 'home'), so an effect is the simplest place
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setResumePay(false); setPayCart(cart); setStep(payPins && !collector ? 'collector' : 'pay')
+    }
+  }, [resumePay, step, payCart, cart, payPins, collector])
 
   // Price change / discount: the access code once per customer.
   function needsCode(target) {
@@ -878,9 +889,9 @@ export default function Checkout() {
           )}
         </section>
 
-        <CartPanel view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} taxRate={taxRate} locked={step === 'pay' || step === 'collector'} hideTotals={payPins && !collector}
+        <CartPanel view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} taxRate={taxRate} locked={inPay} allowEdits={inPay} hideTotals={payPins && !collector}
           onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setCollector(null); setStep(payPins ? 'collector' : 'pay') }} onStartOver={newCustomer}
-          onPrice={() => needsCode('pickLine')} onDiscount={() => needsCode('discount')} onPhone={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
+          onPrice={() => { setResumePay(inPay); needsCode('pickLine') }} onDiscount={() => { setResumePay(inPay); needsCode('discount') }} onPhone={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
           onRemoveClient={() => setCart(c => setClient(c, null))}
           onStart={String(data.settings.use_appointments) !== 'false' && !startBusy ? pressStart : null}
           onBookTime={String(data.settings.use_appointments) !== 'false' ? () => setStep('slots') : null} />

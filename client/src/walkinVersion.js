@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.23.0'
+export const WALKIN_VERSION = '0.23.1'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.23.1', notes: [
+    { en: 'On the Pay screen the Change price, Discount, Add name and Add phone number buttons are available again. After the change you land back on the payment with the updated total', vi: 'Trên màn hình Thanh toán, các nút Đổi giá, Giảm giá, Thêm tên và Thêm số điện thoại nay dùng được trở lại. Sau khi thay đổi, bạn quay lại phần thanh toán với tổng mới' },
+  ] },
   { version: '0.23.0', notes: [
     { en: 'Once Finish was pressed for everyone, the In progress card says "Client finished, awaiting payment" instead of "Being worked on". Every card also has a green Pay button that opens the payment for that customer straight away (the PIN first if your salon uses PINs)', vi: 'Khi đã bấm Xong cho tất cả thợ, thẻ Đang làm hiển thị "Khách đã xong, chờ thanh toán" thay cho "Đang làm". Mỗi thẻ cũng có nút Thanh toán màu xanh để mở thanh toán cho khách đó ngay (nhập mã PIN trước nếu tiệm dùng PIN)' },
   ] },

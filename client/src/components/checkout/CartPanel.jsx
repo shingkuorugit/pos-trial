@@ -8,6 +8,7 @@ import { fmt } from '../../utils/calculations.js'
  * The cart ("summary"), always visible beside the tiles. On an iPad (landscape)
  * it fills the screen height: the list scrolls in the middle, the total and the
  * big Pay button stay at the bottom. Each main + its extras can be removed together.
+ * `allowEdits`: while paying (locked) the Change price / Discount / Name / Phone buttons stay available.
  */
 // Sizes follow the tile size picked at the top (List = smaller window … Large = biggest).
 const SIZES = {
@@ -17,7 +18,7 @@ const SIZES = {
   large: { head: 'text-3xl', tech: 'text-xl', item: 'text-2xl', sum: 'text-2xl', total: 'text-4xl', extra: 'min-h-16 text-lg', start: 'min-h-16 text-2xl', pay: 'min-h-20 text-4xl' },
 }
 
-export default function CartPanel({ view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, onRemoveClient, onName, onRemoveName, onStart, onBookTime }) {
+export default function CartPanel({ view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, allowEdits = false, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, onRemoveClient, onName, onRemoveName, onStart, onBookTime }) {
   const { t, svcName } = useLanguage()
   const techOf = id => techs.find(x => x.id === id)
   const svcOf = id => services.find(x => x.id === id)
@@ -90,7 +91,7 @@ export default function CartPanel({ view = 'medium', cart, techs, services, taxR
       </div>
       )}
 
-      {!locked && groups.length > 0 && (
+      {(!locked || allowEdits) && groups.length > 0 && (
         <div className="px-5 pb-2 grid grid-cols-2 gap-2 short:grid-cols-4 short:px-3 short:gap-1.5 short:pb-1.5">
           <button type="button" onClick={onPrice} className={extra}><Tag size={24} className="short:w-5 short:h-5" />{t.wk_changePrice}</button>
           <button type="button" onClick={onDiscount} className={extra}><Percent size={24} className="short:w-5 short:h-5" />{t.wk_discount}</button>
