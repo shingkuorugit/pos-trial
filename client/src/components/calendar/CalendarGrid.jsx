@@ -54,6 +54,15 @@ export default function CalendarGrid({
     onSlotClick?.(col, Math.min(Math.max(mins, startMin), endMin - SNAP), { x: e.clientX, y: e.clientY })
   }
 
+  // The services that move together with a dragged one (same visit, same guest): the drag preview covers all of them.
+  function visitSpan(ev) {
+    if (ev.kind !== 'appt') return { lo: 0, hi: ev.end - ev.start }
+    const same = events.filter(o => o.kind === 'appt' && o.appt.id === ev.appt.id && (o.item?.guest_index ?? 0) === (ev.item?.guest_index ?? 0))
+    const from = Math.min(ev.start, ...same.map(o => o.start))
+    const to = Math.max(ev.end, ...same.map(o => o.end))
+    return { lo: from - ev.start, hi: to - ev.start }
+  }
+
   function onEventPointerDown(e, ev) {
     if (e.pointerType === 'mouse' && e.button !== 0) return
     e.stopPropagation()
@@ -68,7 +77,7 @@ export default function CalendarGrid({
         if (dragRef.current === st && !st.cancelled) {
           st.active = true
           navigator.vibrate?.(15)
-          setGhostBoth({ colKey: ev.colKey, start: ev.start, end: ev.end, ev })
+          setGhostBoth({ colKey: ev.colKey, start: ev.start, end: ev.end, ev, ...visitSpan(ev) })
         }
       }, LONG_PRESS_MS)
     }
@@ -87,9 +96,10 @@ export default function CalendarGrid({
         return me.clientX >= r.left && me.clientX < r.right
       })
       const dur = ev.end - ev.start
+      const { lo, hi } = visitSpan(ev)
       const delta = Math.round(dy / PX_PER_MIN / SNAP) * SNAP
-      const start = Math.min(Math.max(ev.start + delta, startMin), endMin - dur)
-      setGhostBoth({ colKey: idx >= 0 ? columns[idx].key : ev.colKey, start, end: start + dur, ev })
+      const start = Math.min(Math.max(ev.start + delta, startMin - lo), endMin - hi)
+      setGhostBoth({ colKey: idx >= 0 ? columns[idx].key : ev.colKey, start, end: start + dur, ev, lo, hi })
     }
 
     function up() {
@@ -246,9 +256,9 @@ export default function CalendarGrid({
               {ghost && ghost.colKey === col.key && (
                 <div
                   className="absolute z-20 rounded-md border-2 border-dashed border-pink-500 bg-pink-100/70 pointer-events-none px-1.5 py-0.5 text-[11px] font-semibold text-pink-800"
-                  style={{ top: (ghost.start - startMin) * PX_PER_MIN, height: Math.max((ghost.end - ghost.start) * PX_PER_MIN - 2, 18), left: 2, right: 2 }}
+                  style={{ top: (ghost.start + (ghost.lo ?? 0) - startMin) * PX_PER_MIN, height: Math.max(((ghost.hi ?? ghost.end - ghost.start) - (ghost.lo ?? 0)) * PX_PER_MIN - 2, 18), left: 2, right: 2 }}
                 >
-                  {formatMinutes(ghost.start)} – {formatMinutes(ghost.end)}
+                  {formatMinutes(ghost.start + (ghost.lo ?? 0))} – {formatMinutes(ghost.start + (ghost.hi ?? ghost.end - ghost.start))}
                 </div>
               )}
             </div>
