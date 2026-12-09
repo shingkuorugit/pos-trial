@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.23.1'
+export const WALKIN_VERSION = '0.23.2'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.23.2', notes: [
+    { en: 'On the Pay screen the cart total now follows the payment method you pick: choosing Cash shows the cash discount and the new total, choosing Credit shows the card fee', vi: 'Trên màn hình Thanh toán, tổng trong giỏ hàng nay thay đổi theo hình thức thanh toán đã chọn: chọn Tiền mặt sẽ hiện giảm giá tiền mặt và tổng mới, chọn Thẻ tín dụng sẽ hiện phí thẻ' },
+  ] },
   { version: '0.23.1', notes: [
     { en: 'On the Pay screen the Change price, Discount, Add name and Add phone number buttons are available again. After the change you land back on the payment with the updated total', vi: 'Trên màn hình Thanh toán, các nút Đổi giá, Giảm giá, Thêm tên và Thêm số điện thoại nay dùng được trở lại. Sau khi thay đổi, bạn quay lại phần thanh toán với tổng mới' },
   ] },

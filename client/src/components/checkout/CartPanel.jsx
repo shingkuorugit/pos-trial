@@ -18,7 +18,7 @@ const SIZES = {
   large: { head: 'text-3xl', tech: 'text-xl', item: 'text-2xl', sum: 'text-2xl', total: 'text-4xl', extra: 'min-h-16 text-lg', start: 'min-h-16 text-2xl', pay: 'min-h-20 text-4xl' },
 }
 
-export default function CartPanel({ view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, allowEdits = false, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, onRemoveClient, onName, onRemoveName, onStart, onBookTime }) {
+export default function CartPanel({ view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, allowEdits = false, paySale = null, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, onRemoveClient, onName, onRemoveName, onStart, onBookTime }) {
   const { t, svcName } = useLanguage()
   const techOf = id => techs.find(x => x.id === id)
   const svcOf = id => services.find(x => x.id === id)
@@ -87,7 +87,9 @@ export default function CartPanel({ view = 'medium', cart, techs, services, taxR
         )}
         {discount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_discount}{cart.discount?.reason ? ` (${cart.discount.reason})` : ''}</span><span>−{fmt(discount)}</span></p>}
         {taxRate > 0 && groups.length > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_tax}</span><span>{fmt(tax)}</span></p>}
-        <p className={`flex justify-between ${z.total} font-bold text-gray-900 pt-1`}><span>{t.wk_total}</span><span>{fmt(total)}</span></p>
+        {locked && paySale?.cardFee > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_cardFee}</span><span>+{fmt(paySale.cardFee)}</span></p>}
+        {locked && paySale?.cashDiscount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_cashDiscount}</span><span>−{fmt(paySale.cashDiscount)}</span></p>}
+        <p className={`flex justify-between ${z.total} font-bold text-gray-900 pt-1`}><span>{t.wk_total}</span><span>{fmt(locked && paySale ? paySale.total : total)}</span></p>
       </div>
       )}
 

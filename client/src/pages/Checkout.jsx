@@ -107,7 +107,8 @@ export default function Checkout() {
   const [askReq, setAskReq] = useState(null)       // tech tapped who isn't next
   const [bookAny, setBookAny] = useState(false)    // Book a time: "Any professional" (flexible_any switch) — the system picks the techs
   const [nameAsk, setNameAsk] = useState(false)   // Start service pressed with no name: "add a name?" (or skip = walk-in)
-  const [resumePay, setResumePay] = useState(false) // an edit (price / discount / name / phone) was opened from the Pay screen: come back to it afterwards
+  const [resumePay, setResumePay] = useState(false)
+  const [paySale, setPaySale] = useState(null) // bill as it stands with the payment method chosen on the Pay screen // an edit (price / discount / name / phone) was opened from the Pay screen: come back to it afterwards
   const [confirmBox, setConfirmBox] = useState(null) // { message, onYes }: the app's own big-button yes/no window (never the browser's confirm box)
   const [arriveFor, setArriveFor] = useState(null) // In progress → Arrived: { appt, time } waiting for Start now / Save time
   const [pendingBook, setPendingBook] = useState(null) // Book a time picked before any name was given: { date, min }
@@ -885,11 +886,11 @@ export default function Checkout() {
                 setNow(Date.now())
                 setCart(emptyCart()); setUnlocked(false); setCollector(null)
               }}
-              onNewCustomer={newCustomer} />
+              onNewCustomer={newCustomer} onPreview={setPaySale} />
           )}
         </section>
 
-        <CartPanel view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} taxRate={taxRate} locked={inPay} allowEdits={inPay} hideTotals={payPins && !collector}
+        <CartPanel view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} taxRate={taxRate} locked={inPay} allowEdits={inPay} paySale={paySale} hideTotals={payPins && !collector}
           onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setCollector(null); setStep(payPins ? 'collector' : 'pay') }} onStartOver={newCustomer}
           onPrice={() => { setResumePay(inPay); needsCode('pickLine') }} onDiscount={() => { setResumePay(inPay); needsCode('discount') }} onPhone={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
           onRemoveClient={() => setCart(c => setClient(c, null))}

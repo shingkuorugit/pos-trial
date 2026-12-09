@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X, CheckCircle2, Banknote, CreditCard, Gift, Send, Split } from 'lucide-react'
 import { db } from '../../lib/db.js'
 import { useAuth } from '../../context/AuthContext'
@@ -18,7 +18,7 @@ import NumberPad from './NumberPad.jsx'
  * Saving creates a normal slip (db.addSlip), so payroll, daily close and reports
  * are unchanged. onSaved(slip) runs once the slip exists.
  */
-export default function PayScreen({ cart, techs, services, settings, taxRate, collector = null, onSaved, onNewCustomer, view = 'medium' }) {
+export default function PayScreen({ cart, techs, services, settings, taxRate, collector = null, onSaved, onNewCustomer, onPreview, view = 'medium' }) {
   const { user } = useAuth()
   const { t } = useLanguage()
   const z = stepSizes(view)
@@ -49,6 +49,17 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
   const sale = computeSale(args)
   const remaining = sale.remaining
   const cashDue = dueWith(args, 'cash')
+  // What the cart panel should show: the bill as it will be with the method being paid (cash discount, card fee).
+  const previewPays = method && step !== 'choose' ? [...pays, { method, base: method === 'credit' ? sale.remaining : 0, tip: 0 }] : pays
+  const preview = computeSale({ ...args, pays: previewPays })
+  const previewKey = `${preview.total}|${preview.cashDiscount}|${preview.cardFee}`
+  useEffect(() => {
+    onPreview?.({ total: preview.total, cashDiscount: preview.cashDiscount, cardFee: preview.cardFee })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewKey])
+  useEffect(() => () => onPreview?.(null),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [])
 
   function go(next) { setVal(''); setTipVal(''); setField('given'); setErr(''); setStep(next) }
   function apply(p) { setPays(ps => [...ps, { tip: 0, ...p }]); setPending(null); setMethod(null); go('choose') }
