@@ -116,7 +116,8 @@ export default function Checkout() {
   const [startPrompt, setStartPrompt] = useState(null) // { plan, conflicts, today } — tech not free for the whole service
   const [notice, setNotice] = useState('')
   const [voidCtx, setVoidCtx] = useState(null) // { kind: 'cancel', appt } | { kind: 'undo' }
-  const [started, setStarted] = useState([]) // appointments in the chair, not checked out yet
+  const [started, setStarted] = useState([]) // appointments in the chair, not checked out yet (plus open visits from the past 7 days, marked previous)
+  const [progTab, setProgTab] = useState('today') // In progress: 'today' | 'previous'
   const baselineRef = useRef(null) // JSON of the lines an In progress customer was loaded with, to tell if they were edited
 
   // "New booking" clicked (again): throw away whatever was on screen and start a clear booking
@@ -547,6 +548,7 @@ export default function Checkout() {
   const busyInfo = id => {
     let u = 0, bu = 0
     for (const a of started) {
+      if (a.previous) continue
       for (const i of a.items ?? []) {
         if (i.active === false || i.tech_id !== id) continue
         const st = Date.parse(i.start_at), en = Date.parse(i.end_at)
@@ -573,6 +575,9 @@ export default function Checkout() {
         .map(r => ({ ...r, slot: slotFor(r.x.id, r.until || r.bookedUntil) }))
         .sort((a, b) => (b.x.id === nextTechId ? 1 : 0) - (a.x.id === nextTechId ? 1 : 0) || ((a.until || a.bookedUntil) ? 1 : 0) - ((b.until || b.bookedUntil) ? 1 : 0))
     : []
+  const todays = started.filter(a => !a.previous)
+  const previousList = started.filter(a => a.previous)
+  const shown = progTab === 'previous' ? previousList : todays
   const showInProgress = step === 'home' && (started.length > 0 || String(data.settings.use_appointments) !== 'false')
   const canUndo = step === 'home' && lastSale && undoLeft > 0
 
@@ -603,7 +608,8 @@ export default function Checkout() {
           <button type="button" onClick={() => setStep('inProgress')}
             className="min-h-11 rounded-xl border-2 border-pink-300 bg-pink-50 px-3 text-base font-bold text-pink-900 flex items-center gap-1.5 hover:bg-pink-100 active:bg-pink-100">
             <Users size={20} /> {t.wk_inProgress}
-            {started.length > 0 && <span className="min-w-6 h-6 px-1.5 rounded-full bg-pink-600 text-white text-sm flex items-center justify-center">{started.length}</span>}
+            {todays.length > 0 && <span className="min-w-6 h-6 px-1.5 rounded-full bg-pink-600 text-white text-sm flex items-center justify-center">{todays.length}</span>}
+            {previousList.length > 0 && <span className="min-w-6 h-6 px-1.5 rounded-full bg-yellow-400 text-yellow-950 text-sm flex items-center justify-center" title={t.wk_tabPrevious}>{previousList.length}</span>}
           </button>
         )}
         {canUndo && (
@@ -742,13 +748,25 @@ export default function Checkout() {
           )}
 
           {step === 'inProgress' && (
-            started.length === 0
-              ? <p className={`${b.hint} text-gray-500`}>{t.wk_noneInProgress}</p>
+            <div className="flex flex-col gap-5">
+              <div className="flex gap-2">
+                {[['today', t.wk_tabToday, false], ['previous', t.wk_tabPrevious, previousList.length > 0]].map(([k, label, warn]) => (
+                  <button key={k} type="button" aria-pressed={progTab === k} onClick={() => setProgTab(k)}
+                    className={`min-h-12 px-5 rounded-2xl border-2 text-lg font-bold flex items-center gap-2 ${progTab === k
+                      ? (warn ? 'border-yellow-500 bg-yellow-300 text-yellow-950' : 'border-pink-600 bg-pink-600 text-white')
+                      : (warn ? 'border-yellow-400 bg-yellow-100 text-yellow-900 hover:bg-yellow-200' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100')}`}>
+                    {label}
+                    {k === 'previous' && previousList.length > 0 && <span className="min-w-6 h-6 px-1.5 rounded-full bg-yellow-500 text-yellow-950 text-sm flex items-center justify-center">{previousList.length}</span>}
+                  </button>
+                ))}
+              </div>
+              {shown.length === 0
+              ? <p className={`${b.hint} text-gray-500`}>{progTab === 'previous' ? t.wk_nonePrevious : t.wk_noneInProgress}</p>
               : (
                 <div className="flex flex-col gap-5">
-                  <p className={`${b.hint} text-gray-600`}>{t.wk_inProgressHint}{started.some(a => a.dueOnly) ? ` ${t.wk_dueHint}` : ''}{started.some(a => a.soon) ? ` ${t.wk_soonHint}` : ''}</p>
+                  <p className={`${b.hint} text-gray-600`}>{progTab === 'previous' ? t.wk_previousHint : `${t.wk_inProgressHint}${shown.some(a => a.dueOnly) ? ` ${t.wk_dueHint}` : ''}${shown.some(a => a.soon) ? ` ${t.wk_soonHint}` : ''}`}</p>
                   <div className={b.progGrid}>
-                    {started.map(a => {
+                    {shown.map(a => {
                       const items = (a.items ?? []).filter(i => i.active !== false)
                       const techNames = [...new Set(items.map(i => data.techs.find(x => x.id === i.tech_id)?.name).filter(Boolean))]
                       const first = items.map(i => i.start_at).sort()[0]
@@ -771,6 +789,7 @@ export default function Checkout() {
                             {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(a.soon ? t.wk_startsAtSoon : a.dueOnly ? t.wk_bookedAt : t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
                           </button>
                           {(() => {
+                            if (a.previous) return null // an earlier day: just clear it (Pay, No-show or Cancel)
                             const working = a.status === 'started' || !!a.service_started_at
                             const stageBtn = 'px-2 border-t-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold'
                             const at = iso => formatMinutes(utcToSalon(new Date(iso)).minutes)
@@ -803,8 +822,8 @@ export default function Checkout() {
                           </div>
                           {(() => {
                             // Left cell: No-show while the customer has not come in; once Arrived/Start was pressed it becomes Finish (per tech)
-                            const showNoShow = a.dueOnly && !a.arrived_at && !a.service_started_at
-                            const fin = runningTechs(a, now)
+                            const showNoShow = a.previous || (a.dueOnly && !a.arrived_at && !a.service_started_at)
+                            const fin = a.previous ? [] : runningTechs(a, now)
                             const left = showNoShow || fin.length > 0
                             return (
                               <div className={`grid auto-rows-fr ${left ? 'grid-cols-[repeat(2,minmax(min-content,1fr))]' : 'grid-cols-1'} border-t-2 border-gray-100`}>
@@ -836,7 +855,8 @@ export default function Checkout() {
                     })}
                   </div>
                 </div>
-              )
+              )}
+            </div>
           )}
 
           {step === 'slots' && <SlotsStep view={view} cart={cart} data={data} refreshKey={slotsKey} onPick={askBook}

@@ -3,7 +3,7 @@ import { torontoToday } from '../utils/calculations.js'
 import { addDays, salonToUtc, utcToSalon } from '../utils/schedule.mjs'
 import { findHoursProblems, newlyAffected } from '../utils/hoursProblems.mjs'
 import { isAddonCategory } from '../utils/serviceOrder.mjs'
-import { DUE_STATUSES, SOON_MIN, inProgressList } from '../utils/inProgress.mjs'
+import { DUE_STATUSES, SOON_MIN, PREVIOUS_DAYS, inProgressList } from '../utils/inProgress.mjs'
 import { resizeImageForUpload } from '../utils/imageResize.mjs'
 import { ROTATION_KEYS, effectiveSuggestMode } from '../utils/waitTime.mjs'
 import { buildFairDay } from '../utils/fairDay.js'
@@ -1049,8 +1049,9 @@ export const db = {
     // Plus booked / arrived appointments whose time has passed today, or that start within the next 20 minutes (utils/inProgress.mjs).
     // Their status is left alone; only the list changes.
     const now = new Date()
+    const back = new Date(`${torontoToday()}T12:00:00Z`); back.setUTCDate(back.getUTCDate() - PREVIOUS_DAYS)
     const { data: its } = await supabase.from('appointment_items').select('appointment_id')
-      .gte('start_at', salonToUtc(torontoToday(), 0).toISOString()).lte('start_at', new Date(now.getTime() + SOON_MIN * 60000).toISOString()).limit(1000)
+      .gte('start_at', salonToUtc(back.toISOString().slice(0, 10), 0).toISOString()).lte('start_at', new Date(now.getTime() + SOON_MIN * 60000).toISOString()).limit(1000)
     const ids = [...new Set((its ?? []).map(i => i.appointment_id))].filter(id => !started.some(a => a.id === id))
     let candidates = []
     for (let i = 0; i < ids.length; i += 150) {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isDueNow, inProgressList, runningTechs, isStartingSoon } from './inProgress.mjs'
+import { isDueNow, inProgressList, runningTechs, isStartingSoon, isPreviousDay } from './inProgress.mjs'
 
 // 2026-12-04 18:05 UTC = 13:05 in Toronto (EST, UTC-5)
 const NOW = Date.parse('2026-12-04T18:05:00Z')
@@ -59,4 +59,16 @@ test('isStartingSoon: booked/arrived within 20 minutes only; inProgressList mark
   assert.equal(isStartingSoon(appt('pending', '2026-12-04T18:20:00Z'), NOW), false)
   const list = inProgressList([], [appt('booked', '2026-12-04T18:20:00Z', { id: 'later' }), appt('booked', '2026-12-04T17:30:00Z', { id: 'due' })], NOW)
   assert.deepEqual(list.map(a => [a.id, !!a.dueOnly, !!a.soon]), [['due', true, false], ['later', false, true]])
+})
+
+test('visits from earlier days that are still open go to the previous-days list, not today', () => {
+  const old = appt('booked', '2026-12-02T18:00:00Z', { id: 'old' })
+  const oldStarted = appt('started', '2026-12-03T15:00:00Z', { id: 'oldS' })
+  const today = appt('booked', '2026-12-04T18:00:00Z', { id: 'today' })
+  assert.equal(isPreviousDay(old, NOW), true)
+  assert.equal(isPreviousDay(today, NOW), false)
+  assert.equal(isPreviousDay(appt('completed', '2026-12-02T18:00:00Z'), NOW), false)
+  const list = inProgressList([oldStarted], [old, today], NOW)
+  assert.deepEqual(list.filter(a => a.previous).map(a => a.id), ['old', 'oldS'])
+  assert.deepEqual(list.filter(a => !a.previous).map(a => a.id), ['today'])
 })

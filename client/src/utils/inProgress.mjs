@@ -9,6 +9,11 @@ import { utcToSalon } from './schedule.mjs'
 
 export const DUE_STATUSES = ['booked', 'arrived']
 
+/** How many days back the list reaches: visits from earlier days that nobody cleared show on the "Previous days" tab. */
+export const PREVIOUS_DAYS = 7
+/** Statuses that still need clearing (checkout, no-show or cancel) once their day is over. */
+export const OPEN_STATUSES = ['booked', 'arrived', 'started']
+
 const firstStart = appt => (appt?.items ?? [])
   .filter(i => i.active !== false && i.start_at)
   .map(i => i.start_at).sort()[0] ?? null
@@ -35,13 +40,25 @@ export function isStartingSoon(appt, nowMs = Date.now(), withinMin = SOON_MIN) {
   return startMs > nowMs && startMs <= nowMs + withinMin * 60000
 }
 
+/** Salon date (YYYY-MM-DD) of the first service, or null. */
+export const apptDate = appt => { const f = firstStart(appt); return f ? utcToSalon(new Date(f)).date : null }
+
+/** Is this open visit from an earlier day (salon time)? */
+export function isPreviousDay(appt, nowMs = Date.now()) {
+  if (!appt || !OPEN_STATUSES.includes(appt.status)) return false
+  const d = apptDate(appt)
+  return !!d && d < utcToSalon(new Date(nowMs)).date
+}
+
 /** started appointments + due ones (marked dueOnly) + ones starting within SOON_MIN minutes (marked soon), oldest start first. */
 export function inProgressList(started, candidates, nowMs = Date.now()) {
   const seen = new Set((started ?? []).map(a => a.id))
+  const prev = (candidates ?? []).filter(a => !seen.has(a.id) && isPreviousDay(a, nowMs)).map(a => ({ ...a, previous: true }))
   const due = (candidates ?? []).filter(a => !seen.has(a.id) && isDueNow(a, nowMs)).map(a => ({ ...a, dueOnly: true }))
   const soon = (candidates ?? []).filter(a => !seen.has(a.id) && isStartingSoon(a, nowMs)).map(a => ({ ...a, soon: true }))
   const startMs = a => Date.parse(firstStart(a) ?? '') || 0
-  return [...(started ?? []), ...due, ...soon].sort((a, b) => startMs(a) - startMs(b))
+  const startedMarked = (started ?? []).map(a => (isPreviousDay(a, nowMs) ? { ...a, previous: true } : a))
+  return [...startedMarked, ...prev, ...due, ...soon].sort((a, b) => startMs(a) - startMs(b))
 }
 
 /**
