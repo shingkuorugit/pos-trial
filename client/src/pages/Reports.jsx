@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
+import { useAuth } from '../context/AuthContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { BarChart2 } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
 import BookingReport from './reports/BookingReport.jsx'
+import EarlyFinishReport from './reports/EarlyFinishReport.jsx'
 import { ReportTabs } from '../components/SectionTabs.jsx'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 
@@ -199,25 +201,27 @@ function SalesReport() {
 
 export default function Reports() {
   const { t } = useLanguage()
+  const { role } = useAuth()
+  const isOwner = role === 'owner' // Early finishes is owner-only
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const fromUrl = params.get('tab')
   // No ?tab= -> reopen the last one used, and put it in the URL so the tab strip highlights it.
   useEffect(() => {
-    if (fromUrl === 'sales' || fromUrl === 'bookings') {
+    if (fromUrl === 'sales' || fromUrl === 'bookings' || (fromUrl === 'early' && isOwner)) {
       try { localStorage.setItem('reports_tab', fromUrl) } catch { /* ignore */ }
       return
     }
     let last = 'sales'
-    try { last = localStorage.getItem('reports_tab') === 'bookings' ? 'bookings' : 'sales' } catch { /* ignore */ }
+    try { const saved = localStorage.getItem('reports_tab'); last = saved === 'bookings' || (saved === 'early' && isOwner) ? saved : 'sales' } catch { /* ignore */ }
     navigate(`/reports?tab=${last}`, { replace: true })
-  }, [fromUrl, navigate])
-  const tab = fromUrl === 'bookings' ? 'bookings' : 'sales'
+  }, [fromUrl, navigate, isOwner])
+  const tab = fromUrl === 'bookings' || (fromUrl === 'early' && isOwner) ? fromUrl : 'sales'
   return (
     <div>
       <ReportTabs />
       <h1 className="text-2xl font-bold text-gray-900 mb-6">{t.reports_title}</h1>
-      {tab === 'bookings' ? <BookingReport /> : <SalesReport />}
+      {tab === 'bookings' ? <BookingReport /> : tab === 'early' ? <EarlyFinishReport /> : <SalesReport />}
     </div>
   )
 }

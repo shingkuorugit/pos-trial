@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isDueNow, inProgressList } from './inProgress.mjs'
+import { isDueNow, inProgressList, runningTechs } from './inProgress.mjs'
 
 // 2026-12-04 18:05 UTC = 13:05 in Toronto (EST, UTC-5)
 const NOW = Date.parse('2026-12-04T18:05:00Z')
@@ -32,4 +32,15 @@ test('inProgressList: started first-class, due ones marked dueOnly, no duplicate
   const cand = [appt('booked', '2026-12-04T17:00:00Z', { id: 'b1' }), appt('booked', '2026-12-04T19:00:00Z', { id: 'later' }), { ...started[0] }]
   const list = inProgressList(started, cand, NOW)
   assert.deepEqual(list.map(a => [a.id, !!a.dueOnly]), [['b1', true], ['s1', false]])
+})
+
+test('runningTechs: a started tech with time left and nothing later; not for other statuses or later services', () => {
+  const it = (tech, a, b) => ({ tech_id: tech, start_at: a, end_at: b, active: true })
+  const ap = (status, items) => ({ status, items })
+  // now 18:05Z: A runs 17:30–18:45 (40 min left); B ended 18:00; C has a later service at 18:45
+  const items = [it('A', '2026-12-04T17:30:00Z', '2026-12-04T18:45:00Z'), it('B', '2026-12-04T17:00:00Z', '2026-12-04T18:00:00Z'),
+    it('C', '2026-12-04T17:30:00Z', '2026-12-04T18:15:00Z'), it('C', '2026-12-04T18:15:00Z', '2026-12-04T18:45:00Z')]
+  assert.deepEqual(runningTechs(ap('started', items), NOW), [{ techId: 'A', minutesLeft: 40 }])
+  assert.deepEqual(runningTechs(ap('booked', items), NOW), [])
+  assert.deepEqual(runningTechs(ap('started', [it('A', '2026-12-04T17:30:00Z', '2026-12-04T18:05:30Z')]), NOW), []) // under a minute left
 })

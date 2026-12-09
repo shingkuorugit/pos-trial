@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.19.4'
+export const WALKIN_VERSION = '0.21.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,12 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.21.0', notes: [
+    { en: 'New Arrived button on each In progress customer: choose Start now or type a time to record when the service really started. It only tracks appointment lengths and changes nothing else. If it is not marked by checkout, the scheduled start time is used, and checkout records the end time. Needs migration 060', vi: 'Nút mới Đã đến trên mỗi khách Đang làm: chọn Bắt đầu ngay hoặc nhập giờ để ghi lại lúc dịch vụ thật sự bắt đầu. Chỉ dùng để theo dõi thời gian mỗi lịch hẹn, không thay đổi gì khác. Nếu chưa đánh dấu khi thanh toán, sẽ dùng giờ đã hẹn, và lúc thanh toán được ghi là giờ kết thúc. Cần chạy migration 060' },
+  ] },
+  { version: '0.20.0', notes: [
+    { en: 'New "<tech> finished" button on each In progress customer: it ends the running service of that tech now, so their time opens up straight away (a walk-in or online customer may fit in). If nobody presses it, checkout is used as the finish time. Finishing early does not earn extra turn priority (the turn still counts the booked length). New Reports → Early finishes shows, per team member, how often and by how many minutes services end early, so you can spot rushing. Needs migration 059', vi: 'Nút mới "<thợ> đã xong" trên mỗi khách Đang làm: kết thúc dịch vụ đang làm của thợ ngay bây giờ, nên thời gian của thợ mở ngay (có thể nhận thêm khách vãng lai hoặc đặt online). Nếu không ai bấm, giờ thanh toán được dùng làm giờ xong. Xong sớm không được cộng ưu tiên lượt (lượt vẫn tính theo thời lượng đã đặt). Báo cáo → Xong sớm mới cho thấy từng thợ xong sớm bao nhiêu lần và bao nhiêu phút, để phát hiện làm vội. Cần chạy migration 059' },
+  ] },
   { version: '0.19.4', notes: [
     { en: 'Start service now asks for the customer\'s name and then their phone number every time (when they are not already on file), each with a Skip button. Customers who already have a client record, and bookings started from the calendar, start straight away', vi: 'Bắt đầu làm nay luôn hỏi tên rồi số điện thoại của khách (khi chưa có trong hồ sơ), mỗi bước đều có nút Bỏ qua. Khách đã có hồ sơ và lịch hẹn bắt đầu từ lịch sẽ bắt đầu ngay' },
   ] },

@@ -69,7 +69,8 @@ export function summarizeDays({ items = [], blocks = [], slips = [], pctFor = ()
     add(i.tech_id, i.start_at, i.end_at, 'appt', flex)
     if (status !== 'no_show' && !voidedSlips.has(i.appointment?.slip_id)) {
       const s = utcToSalon(i.start_at)
-      const len = (Date.parse(i.end_at) - Date.parse(i.start_at)) / 60000
+      // "Tech finished" shortens end_at but the turn still costs the booked length (planned_end_at), so finishing early earns no extra turn priority
+      const len = (Date.parse(i.planned_end_at ?? i.end_at) - Date.parse(i.start_at)) / 60000
       addTurn(s.date, i.tech_id, s.minutes, turnMinutes(len, Boolean(i.tech_requested), requestPct))
     }
     if (NOT_COUNTED.includes(status)) continue

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Undo2, X, Users, UserRound, Pencil } from 'lucide-react'
+import { ArrowLeft, Undo2, X, Users, UserRound, Pencil, CheckCircle2, Clock } from 'lucide-react'
+import { runningTechs } from '../utils/inProgress.mjs'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
@@ -27,7 +28,7 @@ import {
   setLinePrice, setDiscount, setClient, setCustomerName, nameOf,
 } from '../utils/checkoutCart.mjs'
 import { fmt, torontoToday } from '../utils/calculations.js'
-import { salonNowMinutes, formatMinutes, utcToSalon } from '../utils/schedule.mjs'
+import { salonNowMinutes, formatMinutes, utcToSalon, salonToUtc } from '../utils/schedule.mjs'
 import { planStart, findConflicts, findUnavailable, toItems, cartFromAppointment, floor5 } from '../utils/startService.mjs'
 import { fill } from '../utils/adminTranslations.js'
 import { dayLabel, assignAny, qualifiedRows, STAFF_OVERRUN_MIN } from '../utils/bookLater.mjs'
@@ -50,6 +51,7 @@ const breakable = s => String(s ?? '').replace(/\//g, '/\u200b')
 const clockNow = () => Date.now()
 const FRESH_KEY = 'checkout_fresh_seen'
 const readJson = key => { try { return JSON.parse(sessionStorage.getItem(key)) } catch { return null } }
+const formatMinutes24 = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 const writeJson = (key, v) => { try { if (v == null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(v)) } catch { /* ignore */ } }
 
 /**
@@ -105,6 +107,7 @@ export default function Checkout() {
   const [askReq, setAskReq] = useState(null)       // tech tapped who isn't next
   const [bookAny, setBookAny] = useState(false)    // Book a time: "Any professional" (flexible_any switch) — the system picks the techs
   const [nameAsk, setNameAsk] = useState(false)   // Start service pressed with no name: "add a name?" (or skip = walk-in)
+  const [arriveFor, setArriveFor] = useState(null) // In progress → Arrived: { appt, time } waiting for Start now / Save time
   const [pendingBook, setPendingBook] = useState(null) // Book a time picked before any name was given: { date, min }
   const [startAfterName, setStartAfterName] = useState(false) // the Add name screen was opened from that prompt: start when it is done
   const [startPrompt, setStartPrompt] = useState(null) // { plan, conflicts, today } — tech not free for the whole service
@@ -447,6 +450,31 @@ export default function Checkout() {
     } catch (e) { setNotice(e.message || String(e)) }
   }
 
+  // "Arrived": records when the service really started (tracking appointment lengths only; changes nothing else).
+  // No time marked by checkout = the scheduled start is used (database, migration 060).
+  async function markArrived(appt, hhmm) {
+    try {
+      let atIso = null
+      if (hhmm) { const [h, m] = hhmm.split(':').map(Number); atIso = salonToUtc(torontoToday(), h * 60 + m).toISOString() }
+      await db.setServiceStart(appt.id, atIso)
+      setArriveFor(null)
+      db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
+      toast(t.wk_arrivedDone)
+    } catch (e) { setNotice(e.message || String(e)) }
+  }
+
+  // "Tech finished": the tech's running service ends now, so their time opens up at once (counted in Reports → Early finishes;
+  // wait-time turns still count the booked length, so it earns no extra turn priority).
+  async function techFinished(appt, techId, left) {
+    const name = data.techs.find(x => x.id === techId)?.name ?? ''
+    if (!window.confirm(fill(t.wk_finishConfirm, { name, min: left }))) return
+    try {
+      const mins = await db.techFinishedEarly(appt.id, techId)
+      db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
+      toast(mins ? fill(t.wk_finishedDone, { name, min: mins }) : t.wk_finishedNothing)
+    } catch (e) { setNotice(e.message || String(e)) }
+  }
+
   // Cancel a started service from the In progress list.
   async function cancelStarted(appt, reason) {
     await db.setAppointmentStatus(appt.id, 'cancelled', { cancel_reason: `Cancelled at checkout: ${reason}` })
@@ -702,6 +730,16 @@ export default function Checkout() {
                             <span className={`${b.progSub} text-gray-700`}>{items.map(i => i.service_name).join(' · ')}</span>
                             {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(a.dueOnly ? t.wk_bookedAt : t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
                           </button>
+                          <button type="button" onClick={() => setArriveFor({ appt: a, time: formatMinutes24(salonNowMinutes()) })}
+                            className={`${b.progCancel} px-2 border-t-2 border-gray-100 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 active:bg-sky-100`}>
+                            <Clock size={20} className="shrink-0" /> {a.service_started_at ? fill(t.wk_arrivedAt, { time: formatMinutes(utcToSalon(new Date(a.service_started_at)).minutes) }) : t.wk_arrived}
+                          </button>
+                          {runningTechs(a, now).map(r => (
+                            <button key={r.techId} type="button" onClick={() => techFinished(a, r.techId, r.minutesLeft)}
+                              className={`${b.progCancel} px-2 border-t-2 border-gray-100 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-green-800 bg-green-50 hover:bg-green-100 active:bg-green-100`}>
+                              <CheckCircle2 size={20} className="shrink-0" /> {fill(t.wk_techFinished, { name: data.techs.find(x => x.id === r.techId)?.name ?? '' })}
+                            </button>
+                          ))}
                           <div className={`grid auto-rows-fr ${a.client_id ? 'grid-cols-2' : 'grid-cols-1'} border-t-2 border-gray-100`}>
                             <button type="button" onClick={() => editStarted(a)}
                               className={`${b.progCancel} px-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-gray-800 hover:bg-gray-100 active:bg-gray-100 ${a.client_id ? 'border-r-2 border-gray-100' : ''}`}>
@@ -810,6 +848,24 @@ export default function Checkout() {
                 <button type="button" disabled={startBusy} onClick={commitBook}
                   className="min-h-16 rounded-2xl bg-green-600 text-white text-2xl font-bold disabled:opacity-40 hover:bg-green-700 active:bg-green-700">{t.wk_bookYes}</button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {arriveFor && (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">
+            <div className="w-full max-w-xl rounded-3xl bg-white p-8 shadow-2xl flex flex-col gap-5">
+              <p className="text-3xl font-bold text-gray-900">{fill(t.wk_arriveTitle, { name: arriveFor.appt.customer_name || t.wk_walkIn })}</p>
+              <p className="text-2xl text-gray-600">{t.wk_arriveHint}</p>
+              <button type="button" onClick={() => markArrived(arriveFor.appt, null)}
+                className="min-h-16 rounded-2xl bg-pink-600 text-white text-2xl font-bold hover:bg-pink-700 active:bg-pink-700">{t.wk_startNow}</button>
+              <div className="flex items-center gap-3">
+                <input type="time" value={arriveFor.time} onChange={e => setArriveFor(x => ({ ...x, time: e.target.value }))}
+                  className="flex-1 min-h-16 rounded-2xl border-2 border-gray-300 px-4 text-3xl font-semibold" />
+                <button type="button" disabled={!arriveFor.time} onClick={() => markArrived(arriveFor.appt, arriveFor.time)}
+                  className="min-h-16 rounded-2xl border-2 border-pink-300 bg-pink-50 px-6 text-2xl font-bold text-pink-900 disabled:opacity-40 hover:bg-pink-100">{t.wk_saveTime}</button>
+              </div>
+              <button type="button" onClick={() => setArriveFor(null)} className={bigBtn}>{t.wk_cancel}</button>
             </div>
           </div>
         )}

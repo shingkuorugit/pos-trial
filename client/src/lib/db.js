@@ -1061,6 +1061,30 @@ export const db = {
     return inProgressList(started, candidates, now.getTime())
   },
 
+  /**
+   * "Tech finished" on the In progress list: ends that tech's running services now (RPC tech_finished_early, migration 059),
+   * which opens their time at once, and records it for Reports → Early finishes. Returns minutes saved, or null when nothing was running.
+   */
+  async techFinishedEarly(appointmentId, techId) {
+    const { data, error } = await supabase.rpc('tech_finished_early', { p_appointment: appointmentId, p_tech: techId })
+    if (error) throw new Error(/tech_finished_early/.test(error.message) ? 'Run migration 059 in the database first.' : error.message)
+    return data?.minutes_early ?? null
+  },
+
+  /** "Arrived" on the In progress list: records when the service really started (null = now). Tracking only (migration 060). */
+  async setServiceStart(appointmentId, atIso = null) {
+    const { error } = await supabase.rpc('set_service_start', { p_appointment: appointmentId, p_at: atIso })
+    if (error) throw new Error(/set_service_start/.test(error.message) ? 'Run migration 060 in the database first.' : error.message)
+  },
+
+  /** Early finishes between two salon dates (inclusive), newest first. Owner only (RLS); [] if 059 isn't run. */
+  async getEarlyFinishes(fromDay, toDay) {
+    const { data, error } = await supabase.from('early_finishes').select('*')
+      .gte('day', fromDay).lte('day', toDay).order('finished_at', { ascending: false }).limit(5000)
+    if (error) { if (/early_finishes/.test(error.message)) return []; throw new Error(error.message) }
+    return data ?? []
+  },
+
   async getAppointment(id) {
     const { data, error } = await supabase.from('appointments').select(APPT_SELECT).eq('id', id).maybeSingle()
     if (error) throw new Error(error.message)
@@ -1282,6 +1306,8 @@ export const db = {
   },
 
   async completeAppointment(id, slipId) {
+    // Checkout is the finish time for anyone still "running" (migration 059): their time opens up now. Best effort: never blocks the sale.
+    try { await supabase.rpc('appointment_checked_out', { p_appointment: id }) } catch { /* 059 not run yet */ }
     const { error } = await supabase.from('appointments')
       .update({ status: 'completed', slip_id: slipId }).eq('id', id)
     if (error) throw new Error(error.message)

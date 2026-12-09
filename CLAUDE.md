@@ -635,6 +635,18 @@ Built in phases: 1) shifts, service durations, Appointment Settings · 2) staff 
 
 - Dragging one service block (`handleEventDrop`, `Calendar.jsx`) moves every service of that guest (same `guest_index`) by the same amount of time; the ones with the dragged tech go to the new tech, a guest's services with other techs keep their tech. Other guests of a group booking stay put. Flexible (ANY) items become fixed only when their tech actually changes.
 
+## Tech finished, checkout as finish time & Early finishes report (core 1.33.0, walk-in 0.20.0, migration 059)
+
+- In progress (checkout) shows a green **"<tech> finished"** button per tech with a running service and nothing later in that visit (`runningTechs`, `utils/inProgress.mjs`) -> `db.techFinishedEarly` -> RPC `tech_finished_early` (front desk): ends the running `appointment_items` at the current minute, so online booking / Book a time / walk-in see the time free at once. If nobody presses it, `db.completeAppointment` (checkout/slip save) calls RPC `appointment_checked_out`, so **checkout is the finish time** for anyone still running (best effort, never blocks the sale).
+- The booked end is kept in `appointment_items.planned_end_at`; `summarizeDays` counts wait-time turns from `planned_end_at ?? end_at`, so finishing early earns **no extra turn priority** (decided: it would encourage rushing; revisit if the owner changes their mind).
+- Every early finish is a row in `early_finishes` (RLS: **owner-only** read (`app_is_owner()`; managers don't see the report or its tab), no direct writes; `source` = 'button' | 'checkout'). The button records any early finish (1+ min); checkout records only when 5+ min before the booked end (the time is freed either way). **Reports -> Early finishes** (`/reports?tab=early`, `pages/reports/EarlyFinishReport.jsx`, pure `utils/earlyFinishReport.mjs`): per team member count, share of completed services, button vs checkout, minutes saved, average, longest, plus every row.
+- Only `started` visits get the button (not booked/due ones). Salon time zone is hardcoded America/Toronto in the function (`day`).
+
+## Arrived button & actual service times (core 1.34.0, walk-in 0.21.0, migration 060)
+
+- Every In progress card has an **Arrived** button (sky blue): a dialog with **Start now** or a typed time -> `db.setServiceStart` -> RPC `set_service_start` -> `appointments.service_started_at` (not future, not older than a day). **Tracking only**: no status change, nothing on the calendar, no effect on turns or availability. Once set the button reads "Started 1:05pm · change".
+- If it was never marked, `appointment_checked_out` (called from `db.completeAppointment` at checkout) fills `service_started_at` with the visit's scheduled start and sets `service_ended_at` = checkout time. Length of a visit = ended - started. These are per visit, not per tech (a Tech finished press does not change `service_ended_at`). **No report reads them yet.**
+
 ## Three kinds of notes (core 1.29.3, labels only, no migration)
 
 - **Staff notes** = `clients.notes`, written by staff on the client profile (shown on Clients / `ClientProfile`).

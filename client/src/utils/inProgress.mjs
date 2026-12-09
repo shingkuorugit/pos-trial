@@ -30,3 +30,20 @@ export function inProgressList(started, candidates, nowMs = Date.now()) {
   const startMs = a => Date.parse(firstStart(a) ?? '') || 0
   return [...(started ?? []), ...due].sort((a, b) => startMs(a) - startMs(b))
 }
+
+/**
+ * Techs of a STARTED appointment who could press "Tech finished" now: they have a service running (started, not yet
+ * past its end by a minute or more) and nothing later in this visit. Returns [{ techId, minutesLeft }].
+ */
+export function runningTechs(appt, nowMs = Date.now()) {
+  if (!appt || appt.status !== 'started') return []
+  const items = (appt.items ?? []).filter(i => i.active !== false && i.start_at && i.end_at)
+  const out = []
+  for (const techId of [...new Set(items.map(i => i.tech_id))]) {
+    const mine = items.filter(i => i.tech_id === techId)
+    if (mine.some(i => Date.parse(i.start_at) > nowMs)) continue
+    const left = Math.max(0, ...mine.filter(i => Date.parse(i.start_at) <= nowMs).map(i => (Date.parse(i.end_at) - nowMs) / 60000))
+    if (left >= 1) out.push({ techId, minutesLeft: Math.round(left) })
+  }
+  return out
+}

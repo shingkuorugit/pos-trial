@@ -11,6 +11,7 @@ export function ReportTabs() {
   const tabs = [
     { to: '/reports?tab=sales', label: t.rt_sales },
     { to: '/reports?tab=bookings', label: t.rt_bookings },
+    ...(atLeast(role, 'owner') ? [{ to: '/reports?tab=early', label: t.rt_early }] : []),
     { to: '/close-history', label: t.nav_closeHistory },
     ...(atLeast(role, 'owner') ? [{ to: '/raw-report', label: t.nav_slipReport }] : []),
   ]
