@@ -886,7 +886,7 @@ export default function Checkout() {
                 setNow(Date.now())
                 setCart(emptyCart()); setUnlocked(false); setCollector(null)
               }}
-              onNewCustomer={newCustomer} onPreview={setPaySale} />
+              onNewCustomer={() => { newCustomer(); setStep('inProgress') }} onPreview={setPaySale} />
           )}
         </section>
 

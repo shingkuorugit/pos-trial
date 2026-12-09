@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt } from '../utils/calculations.js'
 import { isFrontDesk } from '../utils/roles.js'
+import { useRecentPassword } from '../hooks/useRecentPassword.jsx'
 import { Edit2, AlertTriangle, ArrowLeft, X } from 'lucide-react'
 
 export default function SlipDetail() {
@@ -15,6 +16,8 @@ export default function SlipDetail() {
   const isOwner   = role === 'owner'
   const isManager = isFrontDesk(role)
 
+  // The owner re-enters their password to void a sale, unless they did in the last 2 minutes.
+  const { ask, modal: pwModal } = useRecentPassword(2 * 60 * 1000)
   const [slip,       setSlip]       = useState(null)
   const [isClosed,   setIsClosed]   = useState(false)
   const [loading,    setLoading]    = useState(true)
@@ -70,6 +73,7 @@ export default function SlipDetail() {
 
   return (
     <div className="max-w-2xl mx-auto">
+      {pwModal}
       <div className="flex items-center gap-3 mb-6">
         <button onClick={() => navigate('/slips')} className="p-2 hover:bg-gray-100 rounded-lg">
           <ArrowLeft size={18} />
@@ -97,7 +101,7 @@ export default function SlipDetail() {
               <span className="text-xs text-gray-400 self-center">{t.detail_dayClosed}</span>
             )}
             <button
-              onClick={() => setVoidModal(true)}
+              onClick={() => (isOwner ? ask(() => setVoidModal(true), { hint: t.sd_voidPwHint }) : setVoidModal(true))}
               className="flex items-center gap-1.5 border border-red-300 text-red-700 px-3 py-1.5 rounded-lg text-sm hover:bg-red-50"
             >
               <AlertTriangle size={14} /> {t.detail_void}
