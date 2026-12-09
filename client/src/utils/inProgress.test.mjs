@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isDueNow, inProgressList, runningTechs } from './inProgress.mjs'
+import { isDueNow, inProgressList, runningTechs, isStartingSoon } from './inProgress.mjs'
 
 // 2026-12-04 18:05 UTC = 13:05 in Toronto (EST, UTC-5)
 const NOW = Date.parse('2026-12-04T18:05:00Z')
@@ -43,4 +43,15 @@ test('runningTechs: a started tech with time left and nothing later; not for oth
   assert.deepEqual(runningTechs(ap('started', items), NOW), [{ techId: 'A', minutesLeft: 40 }])
   assert.deepEqual(runningTechs(ap('booked', items), NOW), [])
   assert.deepEqual(runningTechs(ap('started', [it('A', '2026-12-04T17:30:00Z', '2026-12-04T18:05:30Z')]), NOW), []) // under a minute left
+})
+
+test('isStartingSoon: booked/arrived within 20 minutes only; inProgressList marks them soon', () => {
+  // NOW = 18:05Z
+  assert.equal(isStartingSoon(appt('booked', '2026-12-04T18:20:00Z'), NOW), true)
+  assert.equal(isStartingSoon(appt('arrived', '2026-12-04T18:25:00Z'), NOW), true)   // exactly 20 min
+  assert.equal(isStartingSoon(appt('booked', '2026-12-04T18:26:00Z'), NOW), false)
+  assert.equal(isStartingSoon(appt('booked', '2026-12-04T18:00:00Z'), NOW), false)   // already due, not "soon"
+  assert.equal(isStartingSoon(appt('pending', '2026-12-04T18:20:00Z'), NOW), false)
+  const list = inProgressList([], [appt('booked', '2026-12-04T18:20:00Z', { id: 'later' }), appt('booked', '2026-12-04T17:30:00Z', { id: 'due' })], NOW)
+  assert.deepEqual(list.map(a => [a.id, !!a.dueOnly, !!a.soon]), [['due', true, false], ['later', false, true]])
 })

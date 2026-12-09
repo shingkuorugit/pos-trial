@@ -23,12 +23,25 @@ export function isDueNow(appt, nowMs = Date.now()) {
   return utcToSalon(new Date(startMs)).date === utcToSalon(new Date(nowMs)).date
 }
 
-/** started appointments + due ones (marked dueOnly), oldest start first. */
+/** Minutes ahead that a booked/arrived appointment already shows on the In progress list (who is about to walk in; early arrivals can be marked Arrived). */
+export const SOON_MIN = 20
+
+/** Is this booked/arrived appointment starting within the next SOON_MIN minutes (not yet due)? */
+export function isStartingSoon(appt, nowMs = Date.now(), withinMin = SOON_MIN) {
+  if (!appt || !DUE_STATUSES.includes(appt.status)) return false
+  const first = firstStart(appt)
+  if (!first) return false
+  const startMs = Date.parse(first)
+  return startMs > nowMs && startMs <= nowMs + withinMin * 60000
+}
+
+/** started appointments + due ones (marked dueOnly) + ones starting within SOON_MIN minutes (marked soon), oldest start first. */
 export function inProgressList(started, candidates, nowMs = Date.now()) {
   const seen = new Set((started ?? []).map(a => a.id))
   const due = (candidates ?? []).filter(a => !seen.has(a.id) && isDueNow(a, nowMs)).map(a => ({ ...a, dueOnly: true }))
+  const soon = (candidates ?? []).filter(a => !seen.has(a.id) && isStartingSoon(a, nowMs)).map(a => ({ ...a, soon: true }))
   const startMs = a => Date.parse(firstStart(a) ?? '') || 0
-  return [...(started ?? []), ...due].sort((a, b) => startMs(a) - startMs(b))
+  return [...(started ?? []), ...due, ...soon].sort((a, b) => startMs(a) - startMs(b))
 }
 
 /**

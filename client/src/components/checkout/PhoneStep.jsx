@@ -44,12 +44,12 @@ function NameCard({ initial, onDone, onCancel }) {
 /**
  * Optional "Add phone number": type 10 digits → an existing client with that phone
  * is offered; otherwise a new client is created (name optional — the phone is
- * used as the name when skipped). onPick({ id, name, phone?, created? }).
+ * used as the name when skipped). onPick({ id, name, phone?, created? }). onSkip (optional) = a Skip button.
  *
  * `editing` = a client created earlier on THIS sale: the screen opens with their phone and name
  * filled in, and saving updates that same client instead of making another one.
  */
-export default function PhoneStep({ defaultName = '', editing = null, onPick, onCancel, view = 'medium' }) {
+export default function PhoneStep({ defaultName = '', editing = null, onPick, onCancel, onSkip = null, view = 'medium' }) {
   const { t } = useLanguage()
   const z = stepSizes(view)
   useEffect(() => resetZoom, [])   // leaving this screen: undo any keyboard zoom
@@ -118,6 +118,8 @@ export default function PhoneStep({ defaultName = '', editing = null, onPick, on
       {err && <p className="text-center text-xl font-semibold text-red-600 shrink-0">{err}</p>}
       {!state.checked && <NumberPad decimal={false} fill onKey={press} view={view} />}
       {state.checked && <button type="button" onClick={() => press('clear')} className={`${back} shrink-0`}>{t.wk_clear}</button>}
+      {/* Skip: only when the phone number is asked as part of Start service / Book a time (carries on without one) */}
+      {onSkip && <button type="button" onClick={() => { resetZoom(); onSkip() }} className={`${z.btn} shrink-0 rounded-2xl border-2 border-pink-300 bg-pink-50 text-2xl font-bold text-pink-900 hover:bg-pink-100 active:bg-pink-100`}>{t.wk_phoneAskSkip}</button>}
       <button type="button" onClick={() => { resetZoom(); onCancel() }} className={back}>{t.wk_back}</button>
       {nameOpen && <NameCard initial={name} onDone={n => { setName(n); setNameOpen(false) }} onCancel={() => setNameOpen(false)} />}
     </div>

@@ -715,7 +715,7 @@ export default function Checkout() {
               ? <p className={`${b.hint} text-gray-500`}>{t.wk_noneInProgress}</p>
               : (
                 <div className="flex flex-col gap-5">
-                  <p className={`${b.hint} text-gray-600`}>{t.wk_inProgressHint}{started.some(a => a.dueOnly) ? ` ${t.wk_dueHint}` : ''}</p>
+                  <p className={`${b.hint} text-gray-600`}>{t.wk_inProgressHint}{started.some(a => a.dueOnly) ? ` ${t.wk_dueHint}` : ''}{started.some(a => a.soon) ? ` ${t.wk_soonHint}` : ''}</p>
                   <div className={b.progGrid}>
                     {started.map(a => {
                       const items = (a.items ?? []).filter(i => i.active !== false)
@@ -731,7 +731,7 @@ export default function Checkout() {
                             {techNames.length > 0 && <span className={`${b.progSub} font-semibold text-pink-700`}>{techNames.join(', ')}</span>}
                             <span className={`${b.progSub} text-gray-700`}>{items.map(i => i.service_name).join(' · ')}</span>
                             {(a.arrived_at || a.service_started_at) && <span className={`${b.progSub} font-semibold ${a.service_started_at ? 'text-sky-700' : 'text-amber-700'}`}>{a.service_started_at ? t.wk_stageWorking : t.wk_stageWaiting}</span>}
-                            {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(a.dueOnly ? t.wk_bookedAt : t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
+                            {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(a.soon ? t.wk_startsAtSoon : a.dueOnly ? t.wk_bookedAt : t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
                           </button>
                           {(() => {
                             const working = a.status === 'started' || !!a.service_started_at
@@ -790,7 +790,8 @@ export default function Checkout() {
             any={bookAny || anyPicked} onAny={String(data.settings.flexible_any) === 'true' ? setBookAny : null} />}
 
           {step === 'phone' && (
-            <PhoneStep view={view} defaultName={cart.customerName} editing={cart.client?.created ? cart.client : null} onCancel={() => { setStartAfterName(false); if (!bookInfoDone(cart, true)) finishInfo() }}
+            <PhoneStep view={view} defaultName={cart.customerName} editing={cart.client?.created ? cart.client : null} onCancel={() => { setStartAfterName(false); setPendingBook(null); finishInfo() }}
+              onSkip={pendingBook || startAfterName ? () => { if (!bookInfoDone(cart, true)) { setStartAfterName(false); finishInfo(); startService(cart) } } : null}
               onPick={c => { const nc = setClient(cart, c); setCart(nc); if (bookInfoDone(cart, true)) return; finishInfo(); if (startAfterName) { setStartAfterName(false); startService(nc) } }} />
           )}
 

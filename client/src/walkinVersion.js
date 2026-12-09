@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.22.0'
+export const WALKIN_VERSION = '0.22.2'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,12 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.22.2', notes: [
+    { en: 'The In progress list now also shows who is about to walk in: customers booked to start within the next 20 minutes ("Starts 2:30pm"), so staff can see them coming and an early arrival can be marked Arrived. They have no No-show button yet; that appears once their time has passed', vi: 'Danh sách Đang làm nay cũng cho thấy ai sắp đến: khách có lịch hẹn bắt đầu trong 20 phút tới ("Bắt đầu lúc 2:30pm"), để nhân viên biết trước và khách đến sớm có thể được đánh dấu Đã đến. Chưa có nút Không đến; nút này chỉ hiện khi đã quá giờ hẹn' },
+  ] },
+  { version: '0.22.1', notes: [
+    { en: 'The phone number screen now has a Skip button when it comes up during Start service or Book a time, so you can carry on without a phone number. Back still cancels', vi: 'Màn hình số điện thoại nay có nút Bỏ qua khi hiện ra lúc Bắt đầu làm hoặc Đặt giờ, để tiếp tục mà không cần số điện thoại. Nút Quay lại vẫn là hủy' },
+  ] },
   { version: '0.22.0', notes: [
     { en: 'Each In progress customer now has the visit stages: Arrived (the customer is waiting), Start (the tech began work), Finish (the tech is done, usually pressed only to squeeze another customer in) and then Paid at checkout. Arrived and Start take Now or a typed time. Anything nobody pressed is filled in at checkout (Start = the scheduled time, Finish = checkout). They only track times and change nothing on the calendar. Reports → Service times (owner only) shows waiting times, late starts and visits that run over, to spot problems with onboarding customers and the customer experience. Needs migration 061', vi: 'Mỗi khách Đang làm nay có các bước: Đã đến (khách đang chờ), Bắt đầu (thợ bắt đầu làm), Xong (thợ làm xong, thường chỉ bấm khi cần xếp thêm khách) rồi Đã thanh toán. Đã đến và Bắt đầu chọn Ngay bây giờ hoặc nhập giờ. Bước nào không ai bấm sẽ được điền khi thanh toán (Bắt đầu = giờ đã hẹn, Xong = lúc thanh toán). Chỉ theo dõi giờ, không thay đổi lịch. Báo cáo → Thời gian dịch vụ (chỉ chủ tiệm) cho thấy thời gian chờ, bắt đầu trễ và lịch hẹn bị quá giờ, để phát hiện vấn đề khi đón khách và trải nghiệm khách hàng. Cần chạy migration 061' },
   ] },
