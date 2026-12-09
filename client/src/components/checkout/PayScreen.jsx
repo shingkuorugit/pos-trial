@@ -274,8 +274,8 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
       ) : (
         <>
           <h2 className={`${b.hint} shrink-0 font-bold text-gray-700`}>{split ? t.wk_splitOn : t.wk_payHow}</h2>
-          {/* The method tiles share the height that is left, so they all fit without scrolling. */}
-          <div className={`${b.tileGrid} lg:flex-1 lg:min-h-0 lg:auto-rows-fr`}>
+          {/* The method tiles share the height that is left so they all fit without scrolling, but a row is never taller than 12rem (one wide row of tiles must not stretch the whole screen). */}
+          <div className={`${b.tileGrid} lg:flex-1 lg:min-h-0 lg:content-start lg:auto-rows-[minmax(0,12rem)]`}>
             {tiles.map(([m, Icon]) => (
               <button key={m} type="button" onClick={() => pick(m)}
                 className={`${b.tile} lg:min-h-0! rounded-3xl border-2 border-gray-200 bg-white flex items-center justify-center hover:bg-pink-50 active:bg-pink-50 hover:border-pink-400 active:border-pink-400 select-none`}>

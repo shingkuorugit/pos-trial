@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.22.2'
+export const WALKIN_VERSION = '0.22.4'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,12 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.22.4', notes: [
+    { en: 'The Finish button now replaces No-show as soon as the customer is marked Arrived (or started), and it also shows when the service is already past its booked time (before, it only showed while time was left, so it was missing on services running late). It then just records when the tech finished. It disappears once pressed. Needs migration 062', vi: 'Nút Xong nay thay cho nút Không đến ngay khi khách được đánh dấu Đã đến (hoặc bắt đầu), và cũng hiện khi dịch vụ đã quá giờ đã hẹn (trước đây chỉ hiện khi còn thời gian nên bị mất ở các dịch vụ làm trễ). Khi đó nút chỉ ghi lại giờ thợ làm xong và biến mất sau khi bấm. Cần chạy migration 062' },
+  ] },
+  { version: '0.22.3', notes: [
+    { en: 'The payment method buttons (Cash, Credit card, Debit card, …) are no longer stretched to the full height of the screen when they fit on one row; they stay a normal button size and only shrink when the screen is short', vi: 'Các nút phương thức thanh toán (Tiền mặt, Thẻ tín dụng, Thẻ ghi nợ, …) không còn bị kéo dài hết chiều cao màn hình khi nằm trên một hàng; chúng giữ kích thước nút bình thường và chỉ thu nhỏ khi màn hình thấp' },
+  ] },
   { version: '0.22.2', notes: [
     { en: 'The In progress list now also shows who is about to walk in: customers booked to start within the next 20 minutes ("Starts 2:30pm"), so staff can see them coming and an early arrival can be marked Arrived. They have no No-show button yet; that appears once their time has passed', vi: 'Danh sách Đang làm nay cũng cho thấy ai sắp đến: khách có lịch hẹn bắt đầu trong 20 phút tới ("Bắt đầu lúc 2:30pm"), để nhân viên biết trước và khách đến sớm có thể được đánh dấu Đã đến. Chưa có nút Không đến; nút này chỉ hiện khi đã quá giờ hẹn' },
   ] },

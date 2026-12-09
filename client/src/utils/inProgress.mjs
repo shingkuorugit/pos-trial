@@ -45,18 +45,22 @@ export function inProgressList(started, candidates, nowMs = Date.now()) {
 }
 
 /**
- * Techs of a visit that is being worked on (status started, or Start was pressed) who could press "Tech finished" now: they have a service running (started, not yet
- * past its end by a minute or more) and nothing later in this visit. Returns [{ techId, minutesLeft }].
+ * Techs of a visit that is being worked on (status started, or Arrived / Start was pressed) who could press "Finish": they have a service
+ * that began and nothing later in this visit. Returns [{ techId, minutesLeft }]; minutesLeft is 0 when the service is already past its
+ * booked end (Finish then only records the time). Hidden once Finish was pressed and nothing is still running.
  */
 export function runningTechs(appt, nowMs = Date.now()) {
-  if (!appt || !(appt.status === 'started' || appt.service_started_at)) return []
+  if (!appt || !(appt.status === 'started' || appt.service_started_at || appt.arrived_at)) return []
   const items = (appt.items ?? []).filter(i => i.active !== false && i.start_at && i.end_at)
   const out = []
   for (const techId of [...new Set(items.map(i => i.tech_id))]) {
     const mine = items.filter(i => i.tech_id === techId)
     if (mine.some(i => Date.parse(i.start_at) > nowMs)) continue
-    const left = Math.max(0, ...mine.filter(i => Date.parse(i.start_at) <= nowMs).map(i => (Date.parse(i.end_at) - nowMs) / 60000))
-    if (left >= 1) out.push({ techId, minutesLeft: Math.round(left) })
+    const begun = mine.filter(i => Date.parse(i.start_at) <= nowMs)
+    if (!begun.length) continue
+    const left = Math.max(0, ...begun.map(i => (Date.parse(i.end_at) - nowMs) / 60000))
+    if (left < 1 && appt.service_end_marked) continue
+    out.push({ techId, minutesLeft: left >= 1 ? Math.round(left) : 0 })
   }
   return out
 }

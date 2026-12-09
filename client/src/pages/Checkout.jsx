@@ -469,11 +469,11 @@ export default function Checkout() {
   // wait-time turns still count the booked length, so it earns no extra turn priority).
   async function techFinished(appt, techId, left) {
     const name = data.techs.find(x => x.id === techId)?.name ?? ''
-    if (!window.confirm(fill(t.wk_finishConfirm, { name, min: left }))) return
+    if (!window.confirm(fill(left >= 1 ? t.wk_finishConfirm : t.wk_finishConfirm0, { name, min: left }))) return
     try {
       const mins = await db.techFinishedEarly(appt.id, techId)
       db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
-      toast(mins ? fill(t.wk_finishedDone, { name, min: mins }) : t.wk_finishedNothing)
+      toast(mins ? fill(t.wk_finishedDone, { name, min: mins }) : mins === 0 ? t.wk_finishedRecorded : t.wk_finishedNothing)
     } catch (e) { setNotice(e.message || String(e)) }
   }
 
@@ -752,12 +752,6 @@ export default function Checkout() {
                               </div>
                             )
                           })()}
-                          {runningTechs(a, now).map(r => (
-                            <button key={r.techId} type="button" onClick={() => techFinished(a, r.techId, r.minutesLeft)}
-                              className={`${b.progCancel} px-2 border-t-2 border-gray-100 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-green-800 bg-green-50 hover:bg-green-100 active:bg-green-100`}>
-                              <CheckCircle2 size={20} className="shrink-0" /> {fill(t.wk_techFinished, { name: data.techs.find(x => x.id === r.techId)?.name ?? '' })}
-                            </button>
-                          ))}
                           <div className={`grid auto-rows-fr ${a.client_id ? 'grid-cols-[repeat(2,minmax(min-content,1fr))]' : 'grid-cols-1'} border-t-2 border-gray-100`}>
                             <button type="button" onClick={() => editStarted(a)}
                               className={`${b.progCancel} px-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-gray-800 hover:bg-gray-100 active:bg-gray-100 ${a.client_id ? 'border-r-2 border-gray-100' : ''}`}>
@@ -770,14 +764,32 @@ export default function Checkout() {
                               </button>
                             )}
                           </div>
-                          <div className={`grid auto-rows-fr ${a.dueOnly ? 'grid-cols-[repeat(2,minmax(min-content,1fr))]' : 'grid-cols-1'} border-t-2 border-gray-100`}>
-                            {a.dueOnly && (
-                              <button type="button" onClick={() => markNoShow(a)}
-                                className={`${b.progCancel} px-2 flex items-center justify-center text-center leading-tight border-r-2 border-gray-100 font-semibold text-gray-700 hover:bg-gray-100 active:bg-gray-100`}>{t.wk_noShow}</button>
-                            )}
-                            <button type="button" onClick={() => { setVoidCtx({ kind: 'cancel', appt: a }); setStep('void') }}
+                          {(() => {
+                            // Left cell: No-show while the customer has not come in; once Arrived/Start was pressed it becomes Finish (per tech)
+                            const showNoShow = a.dueOnly && !a.arrived_at && !a.service_started_at
+                            const fin = runningTechs(a, now)
+                            const left = showNoShow || fin.length > 0
+                            return (
+                              <div className={`grid auto-rows-fr ${left ? 'grid-cols-[repeat(2,minmax(min-content,1fr))]' : 'grid-cols-1'} border-t-2 border-gray-100`}>
+                                {showNoShow && (
+                                  <button type="button" onClick={() => markNoShow(a)}
+                                    className={`${b.progCancel} px-2 flex items-center justify-center text-center leading-tight border-r-2 border-gray-100 font-semibold text-gray-700 hover:bg-gray-100 active:bg-gray-100`}>{t.wk_noShow}</button>
+                                )}
+                                {!showNoShow && fin.length > 0 && (
+                                  <div className="flex flex-col border-r-2 border-gray-100">
+                                    {fin.map(r => (
+                                      <button key={r.techId} type="button" onClick={() => techFinished(a, r.techId, r.minutesLeft)}
+                                        className={`${b.progCancel} flex-1 px-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-green-800 bg-green-50 hover:bg-green-100 active:bg-green-100`}>
+                                        <CheckCircle2 size={20} className="shrink-0" /> {fill(t.wk_techFinished, { name: data.techs.find(x => x.id === r.techId)?.name ?? '' })}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                                <button type="button" onClick={() => { setVoidCtx({ kind: 'cancel', appt: a }); setStep('void') }}
                               className={`${b.progCancel} px-2 flex items-center justify-center text-center leading-tight font-semibold text-red-700 hover:bg-red-50 active:bg-red-50`}>{t.wk_cancelService}</button>
-                          </div>
+                              </div>
+                            )
+                          })()}
                         </div>
                       )
                     })}

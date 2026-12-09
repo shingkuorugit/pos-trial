@@ -40,9 +40,14 @@ test('runningTechs: a started tech with time left and nothing later; not for oth
   // now 18:05Z: A runs 17:30–18:45 (40 min left); B ended 18:00; C has a later service at 18:45
   const items = [it('A', '2026-12-04T17:30:00Z', '2026-12-04T18:45:00Z'), it('B', '2026-12-04T17:00:00Z', '2026-12-04T18:00:00Z'),
     it('C', '2026-12-04T17:30:00Z', '2026-12-04T18:15:00Z'), it('C', '2026-12-04T18:15:00Z', '2026-12-04T18:45:00Z')]
-  assert.deepEqual(runningTechs(ap('started', items), NOW), [{ techId: 'A', minutesLeft: 40 }])
+  assert.deepEqual(runningTechs(ap('started', items), NOW), [{ techId: 'A', minutesLeft: 40 }, { techId: 'B', minutesLeft: 0 }]) // B is past its booked end
   assert.deepEqual(runningTechs(ap('booked', items), NOW), [])
-  assert.deepEqual(runningTechs(ap('started', [it('A', '2026-12-04T17:30:00Z', '2026-12-04T18:05:30Z')]), NOW), []) // under a minute left
+  // already past the booked end: Finish still shows (records the time) until it was pressed
+  const over = [it('A', '2026-12-04T17:30:00Z', '2026-12-04T18:05:30Z')]
+  assert.deepEqual(runningTechs(ap('started', over), NOW), [{ techId: 'A', minutesLeft: 0 }])
+  assert.deepEqual(runningTechs({ ...ap('started', over), service_end_marked: true }, NOW), [])
+  assert.deepEqual(runningTechs({ status: 'booked', arrived_at: '2026-12-04T17:35:00Z', items: over }, NOW), [{ techId: 'A', minutesLeft: 0 }]) // Arrived is enough
+  assert.deepEqual(runningTechs({ status: 'booked', service_started_at: '2026-12-04T17:35:00Z', items: over }, NOW), [{ techId: 'A', minutesLeft: 0 }])
 })
 
 test('isStartingSoon: booked/arrived within 20 minutes only; inProgressList marks them soon', () => {
