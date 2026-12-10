@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Gift, Loader2, CalendarPlus, Clock, MapPin, CalendarX } from 'lucide-react'
+import { Gift, Loader2, CalendarPlus, Clock, MapPin, CalendarX, ChevronDown } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes, salonToUtc } from '../../utils/schedule.mjs'
 import { buildIcs } from '../../utils/icsFile.mjs'
 import DateTimePicker from './DateTimePicker.jsx'
 import { ChangeRequest } from './ManageBooking.jsx'
+import { BookingSummary } from './BookingPage.jsx'
 import { lastRebookable, visitToItems, visitTech, rebookLink, sinceText, firstOpenings } from '../../utils/rebook.mjs'
 import { bookingApi } from './bookingApi.js'
 import TechAvatar from './TechAvatar.jsx'
@@ -203,6 +204,7 @@ function downloadIcs(booking, salon) {
  */
 export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCancelled }) {
   const [mode, setMode] = useState(null) // 'reschedule' | 'cancel' | 'request' | null
+  const [details, setDetails] = useState(false) // full booking summary (booking ID, times, prices)
   const [slot, setSlot] = useState(null)
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -233,9 +235,14 @@ export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCa
   return (
     <div className="flex flex-col gap-3">
       <div className="rounded-2xl bg-pink-800 text-white p-5">
+        {/* Tapping the top of the card opens the full details (same as Manage booking) */}
+        <button type="button" onClick={() => setDetails(d => !d)} aria-expanded={details} className="block w-full text-left">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-pink-100">Your next visit</p>
-          {booking.status === 'pending' && <span className="text-[11px] font-semibold rounded-full bg-amber-100 text-amber-900 px-2.5 py-1">Waiting for the salon to confirm</span>}
+          <span className="flex items-center gap-2">
+            {booking.status === 'pending' && <span className="text-[11px] font-semibold rounded-full bg-amber-100 text-amber-900 px-2.5 py-1">Waiting for the salon to confirm</span>}
+            <span className="flex items-center gap-0.5 text-xs font-semibold text-pink-100">{details ? 'Hide' : 'Details'} <ChevronDown size={14} className={`transition-transform ${details ? 'rotate-180' : ''}`} /></span>
+          </span>
         </div>
         <h2 className="book-heading text-3xl font-semibold mt-3">{formatDateLabel(booking.date, { weekday: 'short', month: 'short', day: 'numeric' })}</h2>
         <p className="text-lg font-semibold mt-1">{formatMinutes(booking.start)}{minutes > 0 ? ` · ${minutes} min` : ''}</p>
@@ -256,6 +263,7 @@ export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCa
             )
           })}
         </div>
+        </button>
 
         <div className="mt-4 grid grid-cols-3 gap-2">
           <button type="button" onClick={() => downloadIcs(booking, salon)} className={btn}><CalendarPlus size={20} /> Add to calendar</button>
@@ -267,6 +275,8 @@ export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCa
         <button type="button" onClick={() => { setError(''); setMode(m => (m === 'cancel' || m === 'request' ? null : canCancel ? 'cancel' : 'request')) }}
           className="mt-4 block mx-auto text-sm text-pink-100 underline hover:text-white">Need to cancel?</button>
       </div>
+
+      {details && <BookingSummary summary={booking} />}
 
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
 
