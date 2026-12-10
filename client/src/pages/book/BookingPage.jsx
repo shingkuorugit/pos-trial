@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, Clock, Sparkles, Users, ArrowDownUp, AlertTriangle, Image as ImageIcon, Trash2 } from 'lucide-react'
+import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, CalendarPlus, MapPin, Settings2, Sparkles, Users, ArrowDownUp, AlertTriangle, Image as ImageIcon, Trash2 } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
 import PhoneField from '../../components/PhoneField.jsx'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
@@ -12,6 +12,8 @@ import { AccentText } from './BookTheme.jsx'
 import { pushBookingComplete } from './gtm.js'
 import DateTimePicker from './DateTimePicker.jsx'
 import { parseRebook } from '../../utils/rebook.mjs'
+import { VisitHero } from './VisitCard.jsx'
+import { HERO_BTN, downloadIcs } from './visitParts.js'
 
 // Professionals are chosen on the time step (solo and groups), so the slots update live.
 const STEPS = ['services', 'time', 'details', 'done']
@@ -402,21 +404,23 @@ export default function BookingPage() {
       {/* ── 1. Services ── */}
       {step === 'services' && (
         <div>
-          {/* Salon's own welcome (Admin → Branding) */}
-          {(config.brand?.headline || config.brand?.welcome) && (
-            <div className="mb-5">
-              {config.brand.headline && <h1 className="text-3xl font-bold text-gray-900 leading-tight break-words"><AccentText text={config.brand.headline} /></h1>}
-              {config.brand.welcome && <p className="text-sm text-gray-600 mt-1 whitespace-pre-line break-words">{config.brand.welcome}</p>}
-            </div>
-          )}
+          {/* Greeting: the salon's own headline/welcome (Admin → Branding), else a friendly default */}
+          <div className="mb-6">
+            <h1 className="book-heading text-4xl font-semibold text-gray-900 leading-tight break-words">
+              {config.brand?.headline ? <AccentText text={config.brand.headline} /> : remembered && customer.firstName ? `Welcome back, ${customer.firstName}` : 'Book your visit'}
+            </h1>
+            <p className="text-gray-500 mt-1 whitespace-pre-line break-words">
+              {config.brand?.welcome || (remembered && customer.firstName ? 'What are we booking today?' : 'Choose your services, then pick a time that suits you.')}
+            </p>
+          </div>
 
           {config.maxGroup > 1 && (
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Who is this for?</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2 px-1">Who is this for?</p>
           )}
           {config.maxGroup > 1 && (
             <div className="flex gap-2 overflow-x-auto pb-3 -mx-4 px-4">
               {guests.map((g, i) => (
-                <div key={i} className={`flex items-center shrink-0 rounded-full border text-sm font-medium ${i === activeGuest ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-200 text-gray-700'}`}>
+                <div key={i} className={`flex items-center shrink-0 rounded-full border text-sm font-medium ${i === activeGuest ? 'bg-pink-700 border-pink-700 text-white' : 'bg-pink-50/60 border-pink-200 text-gray-800 hover:border-pink-400'}`}>
                   <button type="button" onClick={() => { setActiveGuest(i); setPreview(null) }} className="pl-3 pr-2 py-1.5">
                     {i === 0 ? 'Myself' : `Guest ${i + 1}`}
                     {g.items.length > 0 && <span className="opacity-70"> · {guestServiceIds(g).length}</span>}
@@ -447,34 +451,43 @@ export default function BookingPage() {
                     <button type="button" onClick={() => setSoloTechId(null)} className="text-xs font-semibold text-pink-700 hover:underline shrink-0">Anyone</button>
                   </div>
                 )}
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{config.maxGroup > 1 ? (activeGuest === 0 ? 'Services for yourself' : `Services for guest ${activeGuest + 1}`) : 'Services'}</p>
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2 px-1">{config.maxGroup > 1 ? (activeGuest === 0 ? 'Services for yourself' : `Services for guest ${activeGuest + 1}`) : 'Services'}</p>
                 {g.items.length > 0 && (
-                  <div className="bg-white rounded-2xl border border-gray-200 p-3 mb-4 flex flex-col gap-2">
-                    {g.items.map(it => {
-                      const m = serviceMap.get(it.mainId)
-                      if (!m) return null
-                      return (
-                        <div key={it.mainId} className="flex items-start gap-2">
-                          <button type="button" onClick={() => openPreview(m)} className="flex-1 min-w-0 text-left">
-                            <p className="text-sm font-medium text-gray-900 hover:underline">{m.name}</p>
-                            {it.addonIds.length > 0 && (
-                              <p className="text-xs text-gray-500">+ {it.addonIds.map(id => serviceMap.get(id)?.name).filter(Boolean).join(', ')}</p>
-                            )}
-                            <p className="text-xs text-gray-400">{lengthText([it.mainId, ...it.addonIds], serviceMap)}</p>
-                          </button>
-                          <button type="button" onClick={() => removeItem(m.id)} className="text-gray-400 hover:text-red-500 shrink-0" aria-label="Remove">
-                            <X size={16} />
-                          </button>
-                        </div>
-                      )
-                    })}
+                  <div className="bg-white rounded-2xl border border-gray-200 px-5 pt-4 pb-1 mb-5">
+                    <div className="flex items-center justify-between gap-3 pb-3 border-b border-gray-100">
+                      <p className="font-semibold text-gray-900">{guests.length > 1 ? (activeGuest === 0 ? 'Your visit' : `Guest ${activeGuest + 1}'s visit`) : 'Your visit'}</p>
+                      <span className="text-sm font-semibold text-gray-900">
+                        {totalText(guestServiceIds(g).reduce((x, id) => x + (serviceMap.get(id)?.price ?? 0), 0), guestServiceIds(g).some(id => !(serviceMap.get(id)?.price > 0)))}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-gray-100">
+                      {g.items.map(it => {
+                        const m = serviceMap.get(it.mainId)
+                        if (!m) return null
+                        return (
+                          <div key={it.mainId} className="py-3 flex items-center gap-3">
+                            <button type="button" onClick={() => openPreview(m)} className="flex-1 min-w-0 text-left">
+                              <p className="font-medium text-gray-900">{m.name}</p>
+                              {it.addonIds.length > 0 && (
+                                <p className="text-sm text-gray-500">+ {it.addonIds.map(id => serviceMap.get(id)?.name).filter(Boolean).join(', ')}</p>
+                              )}
+                              <p className="text-sm text-gray-500">{lengthText([it.mainId, ...it.addonIds], serviceMap)}</p>
+                            </button>
+                            <button type="button" onClick={() => openPreview(m)} className="shrink-0 rounded-xl border border-pink-200 bg-pink-50/60 px-3 py-2 text-sm font-semibold text-pink-700 hover:border-pink-400">Edit</button>
+                            <button type="button" onClick={() => removeItem(m.id)} className="text-gray-400 hover:text-red-500 shrink-0" aria-label="Remove">
+                              <X size={18} />
+                            </button>
+                          </div>
+                        )
+                      })}
+                    </div>
                   </div>
                 )}
 
                 <div ref={stickyRef} data-stuck={stuck ? '' : undefined} className="book-sticky flex gap-2 overflow-x-auto pb-3 mb-3 -mx-4 px-4 sticky top-14 z-10 pt-1">
                   {categories.map(c => (
                     <button key={c} type="button" onClick={() => setCategory(c)}
-                      className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium border ${c === currentCategory ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
+                      className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium border ${c === currentCategory ? 'bg-pink-600 border-pink-600 text-white' : 'bg-pink-50/60 border-pink-200 text-gray-800 hover:border-pink-400'}`}>
                       {c}
                     </button>
                   ))}
@@ -486,12 +499,12 @@ export default function BookingPage() {
                     const blockedBy = !on ? blockedGroup(g, s) : null
                     return (
                       <button key={s.id} type="button" disabled={!!blockedBy} onClick={() => openPreview(s)} aria-pressed={on}
-                        className={`w-full text-left px-3.5 py-2.5 flex items-center gap-3 transition-colors ${on ? 'bg-pink-50' : blockedBy ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-50'}`}>
+                        className={`w-full text-left px-5 py-4 flex items-center gap-3 transition-colors ${on ? 'bg-pink-50/70' : blockedBy ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-50'}`}>
                         {s.imageUrl && (
-                          <img src={s.imageUrl} alt="" className="w-12 h-12 rounded-lg object-cover shrink-0 border border-gray-100" />
+                          <img src={s.imageUrl} alt="" className="w-14 h-14 rounded-xl object-cover shrink-0 border border-gray-100" />
                         )}
                         <div className="flex-1 min-w-0">
-                          <p className="text-[15px] font-medium text-gray-900 leading-snug">{s.name}</p>
+                          <p className="font-semibold text-gray-900 leading-snug">{s.name}</p>
                           <p className="text-[13px] text-gray-500 leading-snug">
                             {formatDuration(s.duration)} · <span className="font-medium text-gray-800">{priceText(s.price)}</span>
                             {s.addonIds?.length > 0 && <span className="text-gray-400"> · add-ons available</span>}
@@ -500,8 +513,8 @@ export default function BookingPage() {
                             ? <p className="text-[12px] text-amber-600 leading-snug mt-0.5">Can't combine with {blockedBy.name} for one person</p>
                             : s.description && <p className={`text-[12px] text-gray-500 leading-snug mt-0.5 whitespace-pre-line ${on ? '' : 'line-clamp-2'}`}>{s.description}</p>}
                         </div>
-                        <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${on ? 'bg-pink-600 text-white' : 'border border-gray-300 text-gray-500'}`}>
-                          {on ? <Check size={15} /> : <Plus size={15} />}
+                        <span className={`shrink-0 flex items-center gap-1 rounded-xl border px-3 py-2 text-sm font-semibold ${on ? 'bg-pink-700 border-pink-700 text-white' : 'border-pink-200 bg-pink-50/60 text-pink-700'}`}>
+                          {on ? <><Check size={14} /> Added</> : <><Plus size={14} /> Add</>}
                         </span>
                       </button>
                     )
@@ -530,49 +543,50 @@ export default function BookingPage() {
       {/* ── 3. Time ── */}
       {step === 'time' && (
         <div className="flex flex-col gap-4">
-          {guests.length === 1 && guests[0].items.length > 0 && (
-            <div className="bg-white rounded-2xl border border-gray-200 p-4">
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Your services</p>
-              <div className="flex flex-col gap-1">
-                {guests[0].items.map(it => {
-                  const m = serviceMap.get(it.mainId)
-                  if (!m) return null
-                  const addonNames = it.addonIds.map(id => serviceMap.get(id)?.name).filter(Boolean)
-                  const itemPrice = [it.mainId, ...it.addonIds].reduce((x, id) => x + (serviceMap.get(id)?.price ?? 0), 0)
-                  return (
-                    <div key={it.mainId} className="flex justify-between gap-3 text-sm text-gray-800">
-                      <span>{m.name}{addonNames.length > 0 && <span className="text-gray-400"> + {addonNames.join(', ')}</span>}<span className="block text-xs text-gray-400">{lengthText([it.mainId, ...it.addonIds], serviceMap)}</span></span>
-                      <span className="text-gray-900 font-medium whitespace-nowrap">{priceText(itemPrice)}</span>
-                    </div>
-                  )
-                })}
-              </div>
-              {config.taxRate > 0 ? (
-                <>
-                  <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 text-sm text-gray-700">
-                    <span>Subtotal</span><span>{totalText(total, priceVaries)}</span>
-                  </div>
-                  <div className="flex justify-between text-sm text-gray-700">
-                    <span>Tax ({(config.taxRate * 100).toFixed(2).replace(/\.?0+$/, '')}%)</span>
-                    <span>{priceVaries ? (total > 0 ? `${fmt(round2(total * config.taxRate))} + TBD` : 'TBD') : fmt(round2(total * config.taxRate))}</span>
-                  </div>
-                  <div className="flex justify-between pt-2 mt-1 border-t border-gray-100 font-semibold text-gray-900 text-sm">
-                    <span>Total</span><span>{totalText(round2(total + total * config.taxRate), priceVaries)}</span>
-                  </div>
-                </>
-              ) : (
-                <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 font-semibold text-gray-900 text-sm">
-                  <span>Subtotal</span><span>{totalText(total, priceVaries)}</span>
+          {guests.length === 1 && guests[0].items.length > 0 && (() => {
+            const taxed = config.taxRate > 0
+            const tax = round2(total * config.taxRate)
+            return (
+              <div className="rounded-2xl bg-pink-800 text-white p-5">
+                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-pink-100">Your visit</p>
+                <div className="mt-3 flex flex-col gap-2">
+                  {guests[0].items.map(it => {
+                    const m = serviceMap.get(it.mainId)
+                    if (!m) return null
+                    const addonNames = it.addonIds.map(id => serviceMap.get(id)?.name).filter(Boolean)
+                    const itemPrice = [it.mainId, ...it.addonIds].reduce((x, id) => x + (serviceMap.get(id)?.price ?? 0), 0)
+                    return (
+                      <div key={it.mainId} className="flex items-start justify-between gap-3 rounded-2xl bg-white/15 px-4 py-3">
+                        <div className="min-w-0">
+                          <p className="font-semibold leading-snug">{m.name}{addonNames.length > 0 && <span className="font-normal text-pink-100"> + {addonNames.join(', ')}</span>}</p>
+                          <p className="text-sm text-pink-100">{lengthText([it.mainId, ...it.addonIds], serviceMap)}</p>
+                        </div>
+                        <span className="font-semibold whitespace-nowrap">{priceText(itemPrice)}</span>
+                      </div>
+                    )
+                  })}
                 </div>
-              )}
-              {priceVaries && <p className="text-xs text-gray-400 mt-1">TBD prices are set at the salon.</p>}
-            </div>
-          )}
+                {taxed && (
+                  <div className="mt-3 flex flex-col gap-0.5 text-sm text-pink-100">
+                    <div className="flex justify-between"><span>Subtotal</span><span>{totalText(total, priceVaries)}</span></div>
+                    <div className="flex justify-between">
+                      <span>Tax ({(config.taxRate * 100).toFixed(2).replace(/\.?0+$/, '')}%)</span>
+                      <span>{priceVaries ? (total > 0 ? `${fmt(tax)} + TBD` : 'TBD') : fmt(tax)}</span>
+                    </div>
+                  </div>
+                )}
+                <div className="mt-2 pt-2 border-t border-white/20 flex justify-between text-lg font-semibold">
+                  <span>{taxed ? 'Total' : 'Subtotal'}</span><span>{totalText(taxed ? round2(total + tax) : total, priceVaries)}</span>
+                </div>
+                {priceVaries && <p className="text-xs text-pink-100 mt-1">TBD prices are set at the salon.</p>}
+              </div>
+            )
+          })()}
           {guests.length > 1 && (
             <GroupTiming count={guests.length} maxStay={maxStay} onChange={changeStay}
               sharedTechName={sharedTech ? techMap.get(sharedTech)?.name : null} />
           )}
-          <div className="bg-white rounded-2xl border border-gray-200 p-4">
+          <div className="bg-white rounded-2xl border border-gray-200 p-5">
             {timeError && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mb-3">{timeError}</p>}
             {stay > 0 && <p className="text-xs text-gray-500 mb-3">Times shown are when your group arrives.</p>}
             <DateTimePicker
@@ -584,13 +598,13 @@ export default function BookingPage() {
               fetchSlots={(from, days) => bookingApi('availability', { guests: payloadGuests, from, days, maxStay: stay })}
               afterDates={guests.length === 1 ? (
                 <div>
-                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Professional</p>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2 px-1">Professional</p>
                   <TechChips options={soloTechOptions} chosen={effectiveSoloTechId} onChoose={chooseSoloTech} />
                   {effectiveSoloTechId && <p className="text-xs text-gray-500 mt-2">Choosing a professional shows only their times. Choose <strong>Any</strong> to see every available time.</p>}
                 </div>
               ) : (
                 <div>
-                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Professionals</p>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2 px-1">Professionals</p>
                   <div className="flex flex-col divide-y divide-gray-100">
                     {guests.map((g, gi) => g.items.map(it => {
                       const favs = getSession() ? loadFavouriteTechs() : []
@@ -628,6 +642,10 @@ export default function BookingPage() {
       )}
       {step === 'details' && slot && planData && (
         <form onSubmit={submit} className="flex flex-col gap-4">
+          <div className="mb-1">
+            <h1 className="book-heading text-4xl font-semibold text-gray-900">Almost done</h1>
+            <p className="text-gray-500 mt-1">Check your visit, then add your details.</p>
+          </div>
           <BookingSummary summary={{
             ...planData,
             guests: planData.guests.map(g => ({ ...g, name: g.index === 0 ? 'Yourself' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
@@ -647,7 +665,7 @@ export default function BookingPage() {
             </div>
           )}
 
-          <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3">
+          <div className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <p className="font-semibold text-gray-900">Your details</p>
               {remembered && customer.firstName && (
@@ -707,23 +725,29 @@ export default function BookingPage() {
       {/* ── 5. Done ── */}
       {step === 'done' && result && (
         <div className="flex flex-col gap-4">
-          <div className="bg-white rounded-2xl border border-gray-200 p-6 text-center">
-            <div className={`w-14 h-14 rounded-full mx-auto flex items-center justify-center mb-3 ${result.status === 'pending' ? 'bg-amber-100' : 'bg-green-100'}`}>
-              {result.status === 'pending' ? <Clock className="text-amber-600" size={28} /> : <Check className="text-green-600" size={28} />}
-            </div>
-            <p className="text-xl font-bold text-gray-900">{result.status === 'pending' ? 'Request received' : "You're booked!"}</p>
-            <p className="text-sm text-gray-600 mt-1">
-              {result.status === 'pending'
-                ? 'The salon will review your booking and confirm it shortly.'
-                : 'We look forward to seeing you.'}
+          <div>
+            <h1 className="book-heading text-4xl font-semibold text-gray-900">
+              {result.status === 'pending' ? 'Request received' : customer.firstName ? `See you soon, ${customer.firstName}!` : "You're booked!"}
+            </h1>
+            <p className="text-gray-500 mt-1">
+              {result.status === 'pending' ? 'The salon will review your booking and confirm it shortly.' : 'We look forward to seeing you.'}
             </p>
+          </div>
+          <VisitHero eyebrow={result.status === 'pending' ? 'Waiting for the salon to confirm' : "You're booked"} booking={result} salon={config}>
             {result.code && (
-              <div className="mt-4 inline-block bg-gray-50 border border-gray-200 rounded-xl px-5 py-2.5">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Your booking ID</p>
-                <p className="text-2xl font-mono font-bold text-gray-900 tracking-[0.2em] select-all">{result.code}</p>
+              <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-white/15 px-4 py-3">
+                <span className="text-xs font-semibold uppercase tracking-[0.12em] text-pink-100">Booking ID</span>
+                <span className="font-mono text-xl font-bold tracking-[0.2em] select-all">{result.code}</span>
               </div>
             )}
-          </div>
+            <div className="mt-4 grid grid-cols-3 gap-2">
+              <button type="button" onClick={() => downloadIcs(result, config)} className={HERO_BTN}><CalendarPlus size={20} /> Add to calendar</button>
+              {config.directionsUrl
+                ? <a href={config.directionsUrl} target="_blank" rel="noopener noreferrer" className={HERO_BTN}><MapPin size={20} /> Directions</a>
+                : <span className={`${HERO_BTN} opacity-50`} title="The salon hasn't added its address yet"><MapPin size={20} /> Directions</span>}
+              <Link to={result.code ? `/book/manage?code=${encodeURIComponent(result.code)}` : '/book/manage'} className={HERO_BTN}><Settings2 size={20} /> Manage</Link>
+            </div>
+          </VisitHero>
           <BookingSummary summary={result} />
           {accountOffer && config.googleEnabled && (
             <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3">
@@ -800,7 +824,7 @@ function GroupTiming({ count, maxStay, onChange, sharedTechName }) {
     </button>
   )
   return (
-    <div className="bg-white rounded-2xl border border-gray-200 p-4">
+    <div className="bg-white rounded-2xl border border-gray-200 p-5">
       <p className="font-semibold text-gray-900 mb-0.5">How should your group of {count} be scheduled?</p>
       <p className="text-xs text-gray-500 mb-3">Taking turns finds more times, especially if you want the same professional.</p>
       <div className="flex gap-2">
@@ -914,12 +938,12 @@ function TechChips({ options, chosen, onChoose }) {
   return (
     <div className="flex gap-2 overflow-x-auto pb-1">
       <button type="button" onClick={() => onChoose(null)} aria-pressed={chosen === null}
-        className={`shrink-0 flex items-center gap-1.5 rounded-full px-3 py-1 min-h-9 text-sm font-medium border ${chosen === null ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
+        className={`shrink-0 flex items-center gap-1.5 rounded-full px-3 py-1 min-h-9 text-sm font-medium border ${chosen === null ? 'bg-pink-700 border-pink-700 text-white' : 'bg-pink-50/60 border-pink-200 text-gray-800 hover:border-pink-400'}`}>
         <Sparkles size={13} /> Any
       </button>
       {options.map(t => (
         <button key={t.id} type="button" onClick={() => onChoose(t.id)} aria-pressed={chosen === t.id}
-          className={`shrink-0 flex items-center gap-1.5 rounded-full ${t.photoUrl ? 'pl-1' : 'pl-3'} pr-3 py-1 min-h-9 text-sm font-medium border ${chosen === t.id ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
+          className={`shrink-0 flex items-center gap-1.5 rounded-full ${t.photoUrl ? 'pl-1' : 'pl-3'} pr-3 py-1 min-h-9 text-sm font-medium border ${chosen === t.id ? 'bg-pink-600 border-pink-600 text-white' : 'bg-pink-50/60 border-pink-200 text-gray-800 hover:border-pink-400'}`}>
           {t.photoUrl && <TechAvatar name={t.name} photoUrl={t.photoUrl} size="w-7 h-7" />}
           {t.name}
         </button>
@@ -972,7 +996,7 @@ function ServicePreviewModal({ main, preview, serviceMap, onToggleAddon, onCance
             <div className="flex flex-col gap-4">
               {groupByCategory(addonList).map(([cat, items]) => (
                 <div key={cat}>
-                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{cat}</p>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2 px-1">{cat}</p>
                   <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden">
                     {items.map(a => {
                       const on = preview.draftAddonIds.includes(a.id)

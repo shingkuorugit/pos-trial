@@ -121,10 +121,10 @@ export default function DateTimePicker({ today, lastDate, fetchSlots, selected, 
                     return (
                       <button key={m} type="button" onClick={() => onSelect({ date, start: m })}
                         title={isBest ? 'Closest match for your group' : undefined}
-                        className={`py-2.5 rounded-xl border text-sm font-medium transition-colors flex flex-col items-center ${
+                        className={`py-2.5 rounded-full border text-sm font-medium transition-colors flex flex-col items-center ${
                           active ? 'bg-pink-600 border-pink-600 text-white'
                             : isBest ? 'bg-green-50 border-green-400 text-green-900 hover:border-green-500'
-                              : 'bg-white border-gray-200 text-gray-900 hover:border-pink-400'
+                              : 'bg-pink-50/60 border-pink-200 text-gray-900 hover:border-pink-400'
                         }`}>
                         {formatMinutes(m)}
                         {isBest && <span className={`text-[10px] font-semibold uppercase tracking-wide ${active ? 'text-pink-100' : 'text-green-700'}`}>Closest</span>}

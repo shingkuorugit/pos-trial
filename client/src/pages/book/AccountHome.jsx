@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Gift, Loader2, CalendarPlus, Clock, MapPin, CalendarX, ChevronDown } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
-import { formatDateLabel, formatMinutes, salonToUtc } from '../../utils/schedule.mjs'
-import { buildIcs } from '../../utils/icsFile.mjs'
+import { formatDateLabel, formatMinutes } from '../../utils/schedule.mjs'
+import { VisitHero } from './VisitCard.jsx'
+import { HERO_BTN, downloadIcs } from './visitParts.js'
 import DateTimePicker from './DateTimePicker.jsx'
 import { ChangeRequest } from './ManageBooking.jsx'
 import { BookingSummary } from './BookingPage.jsx'
 import { lastRebookable, visitToItems, visitTech, rebookLink, sinceText, firstOpenings } from '../../utils/rebook.mjs'
 import { bookingApi } from './bookingApi.js'
-import TechAvatar from './TechAvatar.jsx'
 
 // Cards for the signed-in client's home (My Appointments). `salon` = booking API config
 // (online menu + techs), `data` = account-me.
@@ -166,36 +166,6 @@ export function RecentVisits({ data, salon }) {
   )
 }
 
-/** One row per guest: their services joined with "+", and who is doing them. */
-function visitRows(booking) {
-  return (booking.guests ?? []).map(g => {
-    const techs = [...new Set(g.services.map(x => x.tech).filter(Boolean))]
-    return { key: g.index, guest: booking.guests.length > 1 ? g.name : null, title: g.services.map(x => x.name).join(' + '), techs }
-  })
-}
-
-function downloadIcs(booking, salon) {
-  const rows = visitRows(booking)
-  const what = rows.map(r => r.title).join(', ')
-  const who = [...new Set(rows.flatMap(r => r.techs))].filter(x => x !== 'Any professional')
-  const text = buildIcs({
-    uid: `${booking.code || booking.token}@booking`,
-    title: `${what}${who.length ? ` with ${who.join(', ')}` : ''}${salon?.salonName ? ` — ${salon.salonName}` : ''}`,
-    start: salonToUtc(booking.date, booking.start),
-    end: salonToUtc(booking.date, booking.end),
-    location: [salon?.salonName, salon?.address].filter(Boolean).join(', '),
-    description: booking.code ? `Booking ID: ${booking.code}` : '',
-  })
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `appointment-${booking.date}.ics`
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
 /**
  * The client's next booking, big: date, time + length, services with their tech,
  * then Add to calendar / Reschedule / Directions and "Need to cancel?".
@@ -209,10 +179,8 @@ export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCa
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const techByName = new Map((salon?.techs ?? []).map(t => [t.name, t]))
   const canReschedule = booking.canChange && booking.code && salon?.today
   const canCancel = booking.canCancel && booking.code
-  const minutes = (booking.end ?? booking.start) - booking.start
 
   async function cancel() {
     setBusy(true); setError('')
@@ -231,40 +199,22 @@ export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCa
     }
   }
 
-  const btn = 'flex flex-col items-center justify-center gap-1.5 rounded-2xl bg-white px-2 py-3 text-sm font-semibold text-pink-800 hover:bg-pink-50 text-center leading-tight'
+  const btn = HERO_BTN
   return (
     <div className="flex flex-col gap-3">
-      <div className="rounded-2xl bg-pink-800 text-white p-5">
-        {/* Tapping the top of the card opens the full details (same as Manage booking) */}
-        <button type="button" onClick={() => setDetails(d => !d)} aria-expanded={details} className="block w-full text-left">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-pink-100">Your next visit</p>
+      <VisitHero
+        eyebrow="Your next visit"
+        booking={booking}
+        salon={salon}
+        onToggle={() => setDetails(d => !d)}
+        expanded={details}
+        corner={(
           <span className="flex items-center gap-2">
             {booking.status === 'pending' && <span className="text-[11px] font-semibold rounded-full bg-amber-100 text-amber-900 px-2.5 py-1">Waiting for the salon to confirm</span>}
             <span className="flex items-center gap-0.5 text-xs font-semibold text-pink-100">{details ? 'Hide' : 'Details'} <ChevronDown size={14} className={`transition-transform ${details ? 'rotate-180' : ''}`} /></span>
           </span>
-        </div>
-        <h2 className="book-heading text-3xl font-semibold mt-3">{formatDateLabel(booking.date, { weekday: 'short', month: 'short', day: 'numeric' })}</h2>
-        <p className="text-lg font-semibold mt-1">{formatMinutes(booking.start)}{minutes > 0 ? ` · ${minutes} min` : ''}</p>
-
-        <div className="mt-4 flex flex-col gap-2">
-          {visitRows(booking).map(r => {
-            const tech = r.techs.length === 1 ? techByName.get(r.techs[0]) : null
-            return (
-              <div key={r.key} className="flex items-center gap-3 rounded-2xl bg-white/15 px-3 py-3">
-                {tech
-                  ? <TechAvatar name={tech.name} photoUrl={tech.photoUrl} color={tech.color} size="w-11 h-11 text-base" />
-                  : <span className="w-11 h-11 rounded-full bg-white/25 flex items-center justify-center text-base font-semibold shrink-0">{(r.techs[0] ?? '?').slice(0, 1)}</span>}
-                <div className="min-w-0">
-                  <p className="font-semibold leading-snug">{r.guest ? `${r.guest}: ` : ''}{r.title}</p>
-                  {r.techs.length > 0 && <p className="text-sm text-pink-100">with {r.techs.join(', ')}</p>}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-        </button>
-
+        )}
+      >
         <div className="mt-4 grid grid-cols-3 gap-2">
           <button type="button" onClick={() => downloadIcs(booking, salon)} className={btn}><CalendarPlus size={20} /> Add to calendar</button>
           <button type="button" onClick={() => { setError(''); setMode(m => (m === (canReschedule ? 'reschedule' : 'request') ? null : canReschedule ? 'reschedule' : 'request')) }} className={btn}><Clock size={20} /> Reschedule</button>
@@ -274,7 +224,7 @@ export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCa
         </div>
         <button type="button" onClick={() => { setError(''); setMode(m => (m === 'cancel' || m === 'request' ? null : canCancel ? 'cancel' : 'request')) }}
           className="mt-4 block mx-auto text-sm text-pink-100 underline hover:text-white">Need to cancel?</button>
-      </div>
+      </VisitHero>
 
       {details && <BookingSummary summary={booking} />}
 
