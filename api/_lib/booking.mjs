@@ -860,16 +860,17 @@ const actions = {
     const brand = publicBrand(settings.brand)
     const tracking = { gtmId: settings.gtmId, currency: settings.currency }
     const googleEnabled = googleOn(settings)
-    if (!settings.enabled) return { enabled: false, salonName: settings.salonName, brand, tracking, googleEnabled }
+    // "Directions" on a client's next visit (same link as the confirmation email); also when booking
+    // is off, since clients can still have bookings the salon made for them.
+    const place = { directionsUrl: salonLinks({ address: settings.address, mapsUrl: settings.mapsUrl }).directionsUrl || null, address: settings.address || null }
+    if (!settings.enabled) return { enabled: false, salonName: settings.salonName, brand, tracking, googleEnabled, ...place }
     const catalog = await loadCatalog(admin)
     const w = bookingWindow(settings)
     return {
       enabled: true,
       googleEnabled,
       salonName: settings.salonName,
-      // "Directions" on a client's next visit (same link as the confirmation email)
-      directionsUrl: salonLinks({ address: settings.address, mapsUrl: settings.mapsUrl }).directions || null,
-      address: settings.address || null,
+      ...place,
       brand,
       tracking,
       maxGroup: settings.maxGroup,
