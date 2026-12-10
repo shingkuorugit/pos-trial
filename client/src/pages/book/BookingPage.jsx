@@ -11,6 +11,7 @@ import BookShell from './BookShell.jsx'
 import { AccentText } from './BookTheme.jsx'
 import { pushBookingComplete } from './gtm.js'
 import DateTimePicker from './DateTimePicker.jsx'
+import { parseRebook } from '../../utils/rebook.mjs'
 
 // Professionals are chosen on the time step (solo and groups), so the slots update live.
 const STEPS = ['services', 'time', 'details', 'done']
@@ -86,12 +87,27 @@ export default function BookingPage() {
   const [result, setResult] = useState(null)
   const [accountOffer, setAccountOffer] = useState(null) // { token, email } → "create an account" after booking
 
+  // "Book again" / "Book with <tech>" links from My Appointments (utils/rebook.mjs): applied once.
+  const linkApplied = useRef(false)
+  const [pendingSlot, setPendingSlot] = useState(null)
+  function applyLink(c) {
+    if (linkApplied.current || draft) return
+    linkApplied.current = true
+    const link = parseRebook(window.location.search, c.services, c.techs)
+    if (!link) return
+    setSoloTechId(link.techId)
+    if (!link.items.length) return
+    setGuests([{ ...newGuest(), items: link.items }])
+    setStep('time')
+    if (link.slot) setPendingSlot(link.slot)
+  }
+
   function loadConfig() {
     bookingApi('config')
-      .then(c => { setConfig(c); setLoadError('') })
+      .then(c => { setConfig(c); setLoadError(''); applyLink(c) })
       .catch(err => setLoadError(err.message))
   }
-  useEffect(loadConfig, [])
+  useEffect(loadConfig, []) // eslint-disable-line react-hooks/exhaustive-deps -- load once on open
 
   useEffect(() => { window.scrollTo(0, 0) }, [step])
 
@@ -148,6 +164,11 @@ export default function BookingPage() {
 
   // Back from Google: ask the server for the exact schedule of the time they had chosen
   useEffect(() => { if (draft?.slot) queueMicrotask(() => selectSlot(draft.slot)) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // A time picked on My Appointments ("Vina's next openings"): check it once the services are in place
+  useEffect(() => {
+    if (!pendingSlot || !config) return
+    queueMicrotask(() => { setPendingSlot(null); selectSlot(pendingSlot) })
+  }, [pendingSlot, config]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function saveDraft() {
     try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), guests, soloTechId: effectiveSoloTechId, maxStay, slot })) } catch { /* ignore */ }
@@ -419,6 +440,13 @@ export default function BookingPage() {
             const g = guests[activeGuest]
             return (
               <div className={config.maxGroup > 1 ? 'mt-6' : ''}>
+                {guests.length === 1 && soloTechId && techMap.get(soloTechId) && (
+                  <div className="flex items-center gap-3 bg-pink-50 rounded-2xl px-3 py-2.5 mb-4">
+                    <TechAvatar name={techMap.get(soloTechId).name} photoUrl={techMap.get(soloTechId).photoUrl} color={techMap.get(soloTechId).color} size="w-9 h-9" />
+                    <p className="flex-1 min-w-0 text-sm text-gray-800">Booking with <strong>{techMap.get(soloTechId).name}</strong>. Choose your services.</p>
+                    <button type="button" onClick={() => setSoloTechId(null)} className="text-xs font-semibold text-pink-700 hover:underline shrink-0">Anyone</button>
+                  </div>
+                )}
                 <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{config.maxGroup > 1 ? (activeGuest === 0 ? 'Services for yourself' : `Services for guest ${activeGuest + 1}`) : 'Services'}</p>
                 {g.items.length > 0 && (
                   <div className="bg-white rounded-2xl border border-gray-200 p-3 mb-4 flex flex-col gap-2">

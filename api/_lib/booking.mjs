@@ -161,6 +161,7 @@ async function loadSettings(admin) {
     // Loyalty balance on My Appointments (only while the salon's loyalty program is on)
     loyaltyOn: String(s.loyalty_enabled ?? '').toLowerCase() === 'true',
     loyaltyValue: Math.max(0, Number.parseFloat(s.loyalty_credit_value) || 0),
+    loyaltySpend: Math.max(0, Number.parseFloat(s.loyalty_spend_threshold) || 0),
     // Per-email switches (default all OFF) — utils/emailPrefs.mjs
     emailPrefs: parseEmailPrefs(s.email_prefs),
     // Shown in client emails (Admin → Settings → Client Confirmation Emails → Set up)
@@ -1182,7 +1183,7 @@ const actions = {
     const [appts, slips, techs] = await Promise.all([
       admin.from('appointments').select('*, items:appointment_items(*)').eq('client_id', clientId)
         .in('status', ACTIVE_STATUSES).order('created_at', { ascending: false }).limit(50),
-      admin.from('slips').select('id, date, total, items:slip_line_items(service_name, tech_name, sort_order)')
+      admin.from('slips').select('id, date, total, items:slip_line_items(service_id, tech_id, service_name, tech_name, sort_order)')
         .eq('client_id', clientId).eq('is_voided', false).order('date', { ascending: false }).limit(100),
       allTechNames(admin),
     ])
@@ -1198,12 +1199,12 @@ const actions = {
       date: s.date,
       total: Number(s.total) || 0,
       services: [...(s.items ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-        .map(it => ({ name: it.service_name || 'Service', tech: it.tech_name || '' })),
+        .map(it => ({ name: it.service_name || 'Service', tech: it.tech_name || '', serviceId: it.service_id, techId: it.tech_id })),
     }))
     const catalog = await loadCatalog(admin)
     return {
       profile: profileOf(acct), upcoming, history, historyLocked, emailEnabled, cutoffHours: settings.cutoffHours,
-      loyalty: settings.loyaltyOn ? { credits: Math.max(0, Number(acct.client.referral_credits) || 0), value: settings.loyaltyValue } : null,
+      loyalty: settings.loyaltyOn ? { credits: Math.max(0, Number(acct.client.referral_credits) || 0), value: settings.loyaltyValue, spend: settings.loyaltySpend } : null,
       // Techs a client can pick as "preferred" (the ones bookable online)
       techs: catalog.techs.map(t => ({ id: t.id, name: t.name, color: techColor(t), photoUrl: techPhoto(t) })),
     }
