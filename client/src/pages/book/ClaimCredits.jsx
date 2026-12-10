@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Check, Loader2 } from 'lucide-react'
 import BookShell from './BookShell.jsx'
 import { bookingApi, saveSession } from './bookingApi.js'
-import { GoogleButton, PasswordInput, PASSWORD_MIN } from './AccountForms.jsx'
+import { GoogleButton, MarketingCheckbox, PasswordInput, PASSWORD_MIN } from './AccountForms.jsx'
 import { formatDateLabel } from '../../utils/schedule.mjs'
 
 /**
@@ -19,6 +19,7 @@ export default function ClaimCredits() {
   const [info, setInfo] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [password, setPassword] = useState('')
+  const [optIn, setOptIn] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -34,7 +35,7 @@ export default function ClaimCredits() {
     if (password.length < PASSWORD_MIN) return setError(`Please use at least ${PASSWORD_MIN} characters.`)
     setBusy(true)
     try {
-      const res = await bookingApi('account-create', { token, code, password, remember: true })
+      const res = await bookingApi('account-create', { token, code, password, remember: true, marketingOptIn: optIn })
       saveSession(res.session, res.remember)
       navigate('/book/account')
     } catch (err) {
@@ -53,6 +54,17 @@ export default function ClaimCredits() {
         </div>
       ) : !info ? (
         <div className="flex items-center justify-center gap-2 py-20 text-gray-400"><Loader2 className="animate-spin" size={18} /> Loading…</div>
+      ) : info.mismatch && !info.hasAccount ? (
+        <div className="bg-white rounded-3xl border border-gray-200 p-6 text-center">
+          <h1 className="book-heading text-3xl font-semibold text-gray-900">Ask the salon for an invite</h1>
+          <p className="text-gray-600 mt-2">You may already be a client here with a different email. Ask the salon to send you an invite to create your account.</p>
+        </div>
+      ) : info.expired && !info.hasAccount ? (
+        <div className="bg-white rounded-3xl border border-gray-200 p-6 text-center">
+          <h1 className="book-heading text-3xl font-semibold text-gray-900">This link has expired</h1>
+          <p className="text-gray-600 mt-2">Links from a booking email work until 30 days after the visit. Ask the salon to send you an invite, or create an account with your next booking.</p>
+          <Link to="/book" className="mt-5 inline-flex min-h-12 items-center justify-center rounded-full bg-pink-600 px-8 font-semibold text-white hover:bg-pink-700">Book a visit</Link>
+        </div>
       ) : info.hasAccount ? (
         <div className="bg-white rounded-3xl border border-gray-200 p-6 text-center">
           <h1 className="book-heading text-3xl font-semibold text-gray-900">You already have an account</h1>
@@ -63,6 +75,7 @@ export default function ClaimCredits() {
         <div className="flex flex-col gap-5">
           <div className="text-center px-2">
             {credits > 0 && <p className="book-heading text-6xl font-semibold text-pink-800 leading-none">+{credits}</p>}
+            {credits > 0 && <p className="text-sm text-gray-500 mt-1">credits to earn with this visit</p>}
             <h1 className="book-heading text-3xl font-semibold text-gray-900 mt-3">
               {credits > 0 ? `Claim your credits${first ? `, ${first}` : ''}` : `Create your account${first ? `, ${first}` : ''}`}
             </h1>
@@ -81,6 +94,7 @@ export default function ClaimCredits() {
                 <span className="text-sm font-semibold text-gray-800">Create a password</span>
                 <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" placeholder={`${PASSWORD_MIN}+ characters`} />
               </label>
+              <MarketingCheckbox checked={optIn} onChange={setOptIn} salonName={info.salonName} />
               {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
               <button type="submit" disabled={busy}
                 className="w-full min-h-12 rounded-full bg-pink-600 text-white font-semibold hover:bg-pink-700 disabled:opacity-60 flex items-center justify-center gap-2">
@@ -96,7 +110,7 @@ export default function ClaimCredits() {
           </div>
 
           <ul className="flex flex-col gap-2 px-1 text-gray-700">
-            {credits > 0 && <li className="flex gap-2"><Check size={18} className="text-pink-700 shrink-0 mt-0.5" /> Credits on every visit{info.goalText ? `: ${info.goalText.replace(/\.$/, '').replace(/^Reach/, 'reach')}` : ''}</li>}
+            {credits > 0 && <li className="flex gap-2"><Check size={18} className="text-pink-700 shrink-0 mt-0.5" /> Credits on every visit, added when you pay{info.goalText ? `: ${info.goalText.replace(/\.$/, '').replace(/^Reach/, 'reach')}` : ''}</li>}
             <li className="flex gap-2"><Check size={18} className="text-pink-700 shrink-0 mt-0.5" /> Change or cancel bookings in a tap</li>
             <li className="flex gap-2"><Check size={18} className="text-pink-700 shrink-0 mt-0.5" /> Your details filled in next time you book</li>
           </ul>

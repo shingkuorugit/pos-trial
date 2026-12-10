@@ -59,9 +59,9 @@ export function CreditsCard({ loyalty, subtotal }) {
       <Star size={22} className="text-pink-700 shrink-0" />
       <div className="min-w-0">
         <p className="font-semibold text-gray-900">
-          {earn > 0 ? `+${earn} credit${earn === 1 ? '' : 's'} with this visit` : `Earn 1 credit for every ${fmt(loyalty.spend)} you spend`}
+          {earn > 0 ? `Earn +${earn} credit${earn === 1 ? '' : 's'} with this visit` : `Earn 1 credit for every ${fmt(loyalty.spend)} you spend`}
         </p>
-        <p className="text-sm text-gray-600">You have {have} credit{have === 1 ? '' : 's'}{earn > 0 ? ' · added after your visit' : ''}</p>
+        <p className="text-sm text-gray-600">You have {have} credit{have === 1 ? '' : 's'}{earn > 0 ? ' · added when you pay, based on your final bill' : ''}</p>
       </div>
     </div>
   )

@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
-import { Settings2, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin, Image as ImageIcon, Globe, Loader2 } from 'lucide-react'
+import { Settings2, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin, Phone, Image as ImageIcon, Globe, Loader2 } from 'lucide-react'
+import PhoneField from '../../components/PhoneField.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { useAuth } from '../../context/AuthContext'
 import { isLoyaltyOn, notifyLoyaltyChanged } from '../../hooks/useLoyalty.js'
@@ -37,6 +38,7 @@ function emailSetupFrom(s) {
   return {
     address: s?.salon_address ?? '',
     mapsUrl: s?.salon_maps_url ?? '',
+    phone: s?.salon_phone ?? '',
     extra: s?.client_email_extra ?? '',
     websiteUrl: s?.salon_website_url ?? '',
     websiteLabel: s?.salon_website_label ?? '',
@@ -208,7 +210,7 @@ export default function AdminSettings({ section = 'salon' }) {
     const websiteUrl = emailSetup.websiteUrl.trim()
     if (websiteUrl && !/^https?:\/\/\S+$/i.test(websiteUrl)) { setEmailSetupOpen(true); throw new Error(t.ad_ceWebBad) }
     const patch = {
-      salon_address: emailSetup.address.trim(), salon_maps_url: mapsUrl, client_email_extra: emailSetup.extra,
+      salon_address: emailSetup.address.trim(), salon_maps_url: mapsUrl, salon_phone: emailSetup.phone.trim(), client_email_extra: emailSetup.extra,
       salon_website_url: websiteUrl, salon_website_label: emailSetup.websiteLabel.trim(),
     }
     await db.updateSettings(patch)
@@ -342,6 +344,12 @@ export default function AdminSettings({ section = 'salon' }) {
                 placeholder="https://maps.app.goo.gl/..."
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
               <p className="text-xs text-gray-400 mt-1">{t.ad_ceMapsHint}</p>
+            </div>
+            <div>
+              <label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-1"><Phone size={14} /> {t.ad_salonPhone}</label>
+              <PhoneField value={emailSetup.phone} onChange={v => setEmailSetup(s => ({ ...s, phone: v }))} placeholder="416-555-0100"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+              <p className="text-xs text-gray-400 mt-1">{t.ad_salonPhoneHint}</p>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_taxRate}</label>

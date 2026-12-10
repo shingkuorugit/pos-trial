@@ -302,6 +302,12 @@ export const db = {
       const { data: card } = await supabase.from('gift_cards').select('remaining_balance').eq('code', slip.gift_card_number).maybeSingle()
       if (card) await supabase.from('gift_cards').update({ remaining_balance: Math.round((Number(card.remaining_balance) + gc) * 100) / 100 }).eq('code', slip.gift_card_number)
     }
+    // Take back the loyalty credits this sale earned
+    const earned = Number(slip.loyalty_credits_earned) || 0
+    if (earned > 0 && slip.clientId) {
+      const { data: c } = await supabase.from('clients').select('referral_credits').eq('id', slip.clientId).maybeSingle()
+      if (c) await supabase.from('clients').update({ referral_credits: Math.max(0, (c.referral_credits || 0) - earned) }).eq('id', slip.clientId)
+    }
     // A sale that paid a calendar appointment: put the appointment back in the chair.
     if (appointmentId) {
       await supabase.from('appointments').update({ status: 'started', slip_id: null }).eq('id', appointmentId)

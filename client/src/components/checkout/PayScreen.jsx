@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { isLoyaltyOn } from '../../hooks/useLoyalty.js'
 import { X, CheckCircle2, Banknote, CreditCard, Gift, Send, Split } from 'lucide-react'
 import { db } from '../../lib/db.js'
 import { useAuth } from '../../context/AuthContext'
@@ -99,11 +100,13 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
       const slipData = buildSlip({
         cart, techs, services, sale, taxRate, userId: user.id, date: torontoToday(), collectedBy: collector,
         tipByTech: splitTip(cardTipTotal, cart.lines), cashTipByTech: splitTip(sale.cashTips, cart.lines), giftCardNumber: giftNumber, discountReason: 'Discount',
+        loyaltySpend: isLoyaltyOn(settings) ? parseFloat(settings?.loyalty_spend_threshold) || 0 : 0,
       })
       const d = steps.current
       if (!d.slip) { d.slip = await db.addSlip(slipData); setSlipSaved(true) }
       if (!d.gift && sale.payment.gift_card > 0 && giftNumber) { await db.redeemGiftCard(giftNumber, sale.payment.gift_card); d.gift = true }
       if (!d.visit && slipData.clientId) { await db.incrementVisit(slipData.clientId).catch(() => {}); d.visit = true }
+      if (!d.credits && slipData.loyalty_credits_earned > 0) { await db.awardLoyaltyCredits(slipData.clientId, slipData.loyalty_credits_earned).catch(() => {}); d.credits = true }
       if (!d.appt && cart.appointmentId) {
         await db.completeAppointment(cart.appointmentId, d.slip.id)
         if (slipData.clientId) await db.updateAppointment(cart.appointmentId, { client_id: slipData.clientId }).catch(() => {})

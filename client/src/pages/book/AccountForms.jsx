@@ -173,8 +173,9 @@ export function CreateAccountForm({ token, code, email, onCreated, title = 'Crea
 }
 
 /** One-box version for the booking confirmation: password + Save, login = the booking email. */
-export function QuickAccountForm({ token, code, onCreated }) {
+export function QuickAccountForm({ token, code, onCreated, salonName, showMarketing = false, googleHint = false }) {
   const [password, setPassword] = useState('')
+  const [optIn, setOptIn] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function submit(e) {
@@ -183,7 +184,7 @@ export function QuickAccountForm({ token, code, onCreated }) {
     if (password.length < PASSWORD_MIN) return setError(`Please use at least ${PASSWORD_MIN} characters.`)
     setBusy(true)
     try {
-      const res = await bookingApi('account-create', { token, code, password, remember: true })
+      const res = await bookingApi('account-create', { token, code, password, remember: true, marketingOptIn: showMarketing && optIn })
       saveSession(res.session, res.remember)
       onCreated?.(res)
     } catch (err) {
@@ -201,6 +202,8 @@ export function QuickAccountForm({ token, code, onCreated }) {
           {busy && <Loader2 size={16} className="animate-spin" />} Save
         </button>
       </div>
+      {googleHint && <p className="text-xs text-gray-500">Not your email? Use <b>Save with Google</b> above instead: your Google email replaces it.</p>}
+      {showMarketing && <MarketingCheckbox checked={optIn} onChange={setOptIn} salonName={salonName} />}
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
     </form>
   )

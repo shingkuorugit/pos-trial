@@ -145,8 +145,8 @@ export function buildClientEmail({ kind, summary, appt, salon, baseUrl = '', cla
 ${richToText(extra)}`,
     icsUrl && `\nAdd to calendar: ${icsUrl}`,
     manageUrl && `${icsUrl ? '' : '\n'}Manage your booking: ${manageUrl}`,
-    claimUrl && `\nYour credits are waiting: +${claim.credits} with this visit. Create your free account to keep track of them: ${claimUrl}${claim.goalText ? `\n${claim.goalText}` : ''}`,
-    live && salon?.phone && `\nRunning late? Call us at ${salon.phone} and we'll hold your spot if we can.`,
+    claimUrl && `\nYour credits are waiting: earn +${claim.credits} with this visit (added when you pay, based on your final bill). Create your free account to keep track of them: ${claimUrl}${claim.goalText ? `\n${claim.goalText}` : ''}`,
+    live && salon?.phone && `\nRunning late? Call us at ${String(salon.phone).replace(/^1 /, "")} and we'll hold your spot if we can.`,
     '',
     `— ${salonName}`,
     websiteUrl && `${websiteLabel}: ${websiteUrl}`,
@@ -211,14 +211,14 @@ ${richToText(extra)}`,
         <tr><td style="padding:24px 20px">
           <p style="${F};margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${soft}">Your credits are waiting</p>
           <p style="${SERIF};margin:0 0 12px;font-size:40px;line-height:1.1;font-weight:700;color:#ffffff">+${esc(claim.credits)} credit${claim.credits === 1 ? '' : 's'}</p>
-          <p style="${F};margin:0 0 18px;font-size:15px;line-height:1.45;color:#ffffff">You'll earn ${claim.credits === 1 ? 'it' : 'them'} with this visit. Create your free account in a few seconds to keep track of your credits and manage visits in a tap. Your booking details are already saved, so all you add is a password.</p>
+          <p style="${F};margin:0 0 18px;font-size:15px;line-height:1.45;color:#ffffff">Earn ${claim.credits === 1 ? 'it' : 'them'} with this visit: credits are added when you pay, based on your final bill. Create your free account in a few seconds to keep track of them and manage visits in a tap. Your booking details are already saved, so all you add is a password.</p>
           <a href="${esc(claimUrl)}" style="display:block;${F};font-size:16px;font-weight:700;text-align:center;text-decoration:none;padding:15px 8px;border-radius:999px;background:#ffffff;color:${deep}">Claim my credits</a>
           ${claim.goalText ? `<p style="${F};margin:12px 0 0;font-size:13px;color:${soft};text-align:center">${esc(claim.goalText)}</p>` : ''}
         </td></tr>
       </table>
     </td></tr>` : ''
 
-  const phone = String(salon?.phone ?? '').trim()
+  const phone = String(salon?.phone ?? '').trim().replace(/^1 /, '')
   const telHref = phone.replace(/[^\d+]/g, '')
   const lateCard = live && phone ? card(`
       ${P('<strong>Before your visit</strong>')}

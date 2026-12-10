@@ -14,10 +14,10 @@ const totalText = (total, varies) => (!varies ? fmt(total) : total > 0 ? `${fmt(
  * and a "save it to a free account" card (Google or a password), pushed with the loyalty
  * credits this visit earns while the salon's program is on.
  */
-export default function GuestDone({ result, config, offer, emailed, onAnother }) {
+export default function GuestDone({ result, config, offer, emailed, onAnother, optedIn = false, hasAccount = false, mismatch = false }) {
   const [copied, setCopied] = useState(false)
   const [offerOpen, setOfferOpen] = useState(true)
-  const [saved, setSaved] = useState(false)
+  const [saved, setSaved] = useState(null) // account-create result once saved
   const pending = result.status === 'pending'
   const group = result.guests.length > 1
   const varies = result.guests.some(g => g.services.some(x => !(x.price > 0)))
@@ -82,18 +82,18 @@ export default function GuestDone({ result, config, offer, emailed, onAnother })
       {offer && offerOpen && (saved ? (
         <div className="bg-green-50 border border-green-200 rounded-3xl p-5 text-green-900 flex items-start gap-3">
           <UserCheck size={20} className="mt-0.5 shrink-0" />
-          <p>Your account is ready. See your visits{config.loyalty ? ', credits' : ''} and change bookings under <Link to="/book/account" className="font-semibold underline">My Appointments</Link>.</p>
+          <p>Your account is ready. See your visits{config.loyalty ? ', credits' : ''} and change bookings under <Link to="/book/account" className="font-semibold underline">My Appointments</Link>.{saved.verifyEmailSent && <> We emailed you a 6-digit code: enter it there to confirm your email.</>}</p>
         </div>
       ) : (
         <div className="rounded-3xl border-2 border-pink-800 overflow-hidden bg-white">
           <div className="bg-pink-800 text-white px-5 py-5">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-pink-100">{earn > 0 ? "Don't leave credits behind" : 'Save your booking'}</p>
             <p className="book-heading text-2xl sm:text-3xl font-semibold leading-tight mt-1">
-              {earn > 0 ? `+${earn} credit${earn === 1 ? '' : 's'} with this visit` : 'Manage your visits in a tap'}
+              {earn > 0 ? `Earn +${earn} credit${earn === 1 ? '' : 's'} with this visit` : 'Manage your visits in a tap'}
             </p>
             <p className="text-sm text-pink-50 mt-2">
               {earn > 0
-                ? 'Save your booking to a free account to keep track of your credits, and manage visits in a tap.'
+                ? 'Credits are added when you pay, based on your final bill. Save your booking to a free account to keep track of them, and manage visits in a tap.'
                 : 'Save your booking to a free account to change or cancel easily, see past visits and book faster next time.'}
             </p>
           </div>
@@ -105,13 +105,32 @@ export default function GuestDone({ result, config, offer, emailed, onAnother })
               </>
             )}
             <p className="text-sm font-semibold text-gray-800">Or create a password for <span className="break-words">{offer.email}</span></p>
-            <QuickAccountForm token={offer.token} code={offer.code} onCreated={() => setSaved(true)} />
+            <QuickAccountForm token={offer.token} code={offer.code} googleHint={config.googleEnabled} salonName={config.salonName} showMarketing={!optedIn} onCreated={res => setSaved(res ?? {})} />
             <button type="button" onClick={() => setOfferOpen(false)} className="min-h-10 text-sm font-semibold text-gray-600 hover:text-gray-900">
               {emailed ? "Not now. I'll find it in my email." : 'Not now'}
             </button>
           </div>
         </div>
       ))}
+
+      {/* Already has an online account (booked without signing in): point them to it instead */}
+      {!offer && (
+        <div className="rounded-3xl bg-pink-50 p-5 flex flex-col gap-3">
+          <div>
+            <p className="font-semibold text-gray-900">{hasAccount ? 'You already have an online account' : mismatch ? 'Want an online account?' : 'See this booking in your account'}</p>
+            <p className="text-sm text-gray-600 mt-0.5">
+              {hasAccount
+                ? `Log in to see this booking${config.loyalty ? ', your credits' : ''} and your past visits, and to change or cancel in a tap.`
+                : mismatch
+                  ? 'You may already be a client here. Ask the salon to send you an invite to create your account.'
+                  : 'This booking is saved under My Appointments.'}
+            </p>
+          </div>
+          {!mismatch && <Link to="/book/account" className="min-h-12 rounded-full bg-pink-600 text-white font-semibold hover:bg-pink-700 flex items-center justify-center">
+            {hasAccount ? 'Log in' : 'My Appointments'}
+          </Link>}
+        </div>
+      )}
 
       {/* What it costs */}
       <div className="bg-white rounded-3xl border border-gray-200 p-5">
@@ -136,6 +155,7 @@ export default function GuestDone({ result, config, offer, emailed, onAnother })
       </div>
 
       <div className="text-center text-sm text-gray-600">
+        {config.phone && <p className="mb-1">Questions or running late? Call <a href={`tel:${config.phone.replace(/[^\d+]/g, '')}`} className="font-semibold text-pink-700">{config.phone.replace(/^1 /, '')}</a></p>}
         <p>{config.cutoffHours > 0 ? `Free to cancel or reschedule up to ${config.cutoffHours} hour${config.cutoffHours === 1 ? '' : 's'} before.` : 'Free to cancel or reschedule any time before your visit.'}</p>
         <button type="button" onClick={onAnother} className="mt-1 min-h-10 font-semibold text-pink-700 underline">Book another appointment</button>
       </div>

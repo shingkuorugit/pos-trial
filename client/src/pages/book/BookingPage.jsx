@@ -99,6 +99,8 @@ export default function BookingPage() {
   const [submitError, setSubmitError] = useState('')
   const [result, setResult] = useState(null)
   const [emailed, setEmailed] = useState(false) // a confirmation email went out (book response)
+  const [hasAcct, setHasAcct] = useState(false) // this client already has an online account (book response)
+  const [mismatch, setMismatch] = useState(false) // matched an existing client whose email on file differs: no account offer
   const [accountOffer, setAccountOffer] = useState(null) // { token, email } → "create an account" after booking
   // Signed-in client (client account): their details fill the form and the last step becomes "Review & confirm".
   const [account, setAccount] = useState(null) // { profile, loyalty }
@@ -355,9 +357,11 @@ export default function BookingPage() {
       setRemembered(true)
       setResult(res.summary)
       setEmailed(!!res.emailed)
+      setHasAcct(!!res.hasAccount)
       // Conversion tracking: only now that the server has saved the booking
       pushBookingComplete(res.summary, config.tracking?.currency)
-      setAccountOffer(res.hasAccount || getSession() ? null : { token: res.token, code: res.summary.code, email: res.email })
+      setAccountOffer(res.hasAccount || res.canClaim === false || getSession() ? null : { token: res.token, code: res.summary.code, email: res.email })
+      setMismatch(res.canClaim === false && !res.hasAccount)
       setStep('done')
     } catch (err) {
       if (err.code === 'TAKEN') {
@@ -407,7 +411,8 @@ export default function BookingPage() {
         <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center">
           <CalendarCheck className="mx-auto text-pink-500 mb-3" size={36} />
           <p className="font-semibold text-gray-900">Online booking isn't available right now</p>
-          <p className="text-sm text-gray-500 mt-1">Please call the salon to book your appointment.</p>
+          <p className="text-sm text-gray-500 mt-1">Please call the salon to book your appointment{config.phone ? ':' : '.'}</p>
+          {config.phone && <a href={`tel:${config.phone.replace(/[^\d+]/g, '')}`} className="inline-block mt-2 text-lg font-semibold text-pink-700">{config.phone.replace(/^1 /, '')}</a>}
         </div>
       </BookShell>
     )
@@ -835,7 +840,7 @@ export default function BookingPage() {
 
       {/* ── 5. Done ── */}
       {step === 'done' && result && !account && (
-        <GuestDone result={result} config={config} offer={accountOffer} emailed={emailed} onAnother={startOver} />
+        <GuestDone result={result} config={config} offer={accountOffer} emailed={emailed} hasAccount={hasAcct} mismatch={mismatch} optedIn={marketingOptIn} onAnother={startOver} />
       )}
       {step === 'done' && result && account && (
         <div className="flex flex-col gap-4">
