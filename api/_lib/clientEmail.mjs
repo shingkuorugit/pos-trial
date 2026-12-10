@@ -14,6 +14,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { formatTime, fromMinutes, formatDateLabel } from '../../client/src/utils/schedule.mjs'
 import { richToEmailHtml, richToText, richIsEmpty } from '../../client/src/utils/richText.mjs'
+import { brandPalette, normalizeHex } from '../../client/src/utils/branding.mjs'
 
 const HEADINGS = {
   confirmed: 'Appointment Confirmed',
@@ -94,19 +95,31 @@ const pct = r => `${+(Number(r || 0) * 100).toFixed(3)}%`
  * @param baseUrl   siteBaseUrl(req) — '' leaves out the Manage booking button
  * @returns { subject, text, html }
  */
-export function buildClientEmail({ kind, summary, appt, salon, baseUrl = '' }) {
-  const heading = HEADINGS[kind] ?? HEADINGS.confirmed
+export function buildClientEmail({ kind, summary, appt, salon, baseUrl = '', claim = null }) {
+  const first = String(appt?.customer_name ?? '').trim().split(/\s+/)[0] || ''
+  const weekday = (() => { try { return summary?.date ? formatDateLabel(summary.date, { weekday: 'long' }) : '' } catch { return '' } })()
+  const friendly = weekday ? `See you ${weekday}${first ? `, ${first}` : ''}!` : ''
+  const heading = (kind === 'confirmed' || kind === 'rescheduled') && friendly ? friendly
+    : kind === 'pending' ? `Request received${first ? `, ${first}` : ''}`
+      : (HEADINGS[kind] ?? HEADINGS.confirmed)
   const salonName = salon?.name || 'Nail Salon'
   // Booking and request emails open with a plain thank-you
-  const intro = kind === 'confirmed' ? `Thanks for booking with ${salonName}! Your appointment is confirmed and we look forward to seeing you.`
-    : kind === 'pending' ? `Thanks for booking with ${salonName}! We received your request and will confirm it shortly.`
+  const intro = kind === 'confirmed' ? `Thanks for booking with ${salonName}! Your appointment is confirmed.`
+    : kind === 'pending' ? `Thanks for booking with ${salonName}! We'll confirm your request shortly.`
+    : kind === 'rescheduled' ? 'Your appointment has moved. Here are the new details.'
     : (INTROS[kind] ?? '')
   const name = appt?.customer_name || 'there'
   const code = summary?.code ?? appt?.booking_code ?? ''
   const when = [dateLabel(summary?.date), timeRange(summary)].filter(Boolean).join(' · ')
+  const shortWhen = (() => { try { return [summary?.date ? formatDateLabel(summary.date, { weekday: 'long', month: 'short', day: 'numeric' }) : '', timeRange(summary)].filter(Boolean).join(' · ') } catch { return when } })()
   const links = salonLinks(salon ?? {})
   const live = !['cancelled', 'cancelled_salon', 'declined'].includes(kind)
   const manageUrl = live && baseUrl && code ? `${baseUrl}/book/manage?code=${encodeURIComponent(code)}` : ''
+  // "Add to calendar": a one-event .ics served by the booking API (GET ?ics=<manage token>)
+  // "Claim my credits" -> /book/claim (same proof as creating an account after booking: manage token + booking ID)
+  const claimUrl = live && claim?.credits > 0 && baseUrl && code && /^[a-f0-9]{32,128}$/i.test(String(appt?.manage_token ?? ''))
+    ? `${baseUrl}/book/claim?t=${appt.manage_token}&code=${encodeURIComponent(code)}` : ''
+  const icsUrl = live && baseUrl && /^[a-f0-9]{32,128}$/i.test(String(appt?.manage_token ?? '')) ? `${baseUrl}/api/booking?ics=${appt.manage_token}` : ''
   const extra = live && !richIsEmpty(salon?.extraHtml) ? salon.extraHtml : ''
   const logoUrl = safeUrl(salon?.logoUrl)
   const websiteUrl = safeUrl(salon?.websiteUrl)
@@ -116,9 +129,7 @@ export function buildClientEmail({ kind, summary, appt, salon, baseUrl = '' }) {
 
   // ── Plain text (fallback for clients that don't show HTML) ──
   const text = [
-    heading.toUpperCase(),
-    '',
-    `Hi ${name},`,
+    heading,
     '',
     intro,
     '',
@@ -132,95 +143,110 @@ export function buildClientEmail({ kind, summary, appt, salon, baseUrl = '' }) {
     live && links.directionsUrl && `Directions: ${links.directionsUrl}`,
     extra && `
 ${richToText(extra)}`,
-    manageUrl && `\nManage your booking: ${manageUrl}`,
+    icsUrl && `\nAdd to calendar: ${icsUrl}`,
+    manageUrl && `${icsUrl ? '' : '\n'}Manage your booking: ${manageUrl}`,
+    claimUrl && `\nYour credits are waiting: earn +${claim.credits} with this visit (added when you pay, based on your final bill). Create your free account to keep track of them: ${claimUrl}${claim.goalText ? `\n${claim.goalText}` : ''}`,
+    live && salon?.phone && `\nRunning late? Call us at ${String(salon.phone).replace(/^1 /, "")} and we'll hold your spot if we can.`,
     '',
     `— ${salonName}`,
     websiteUrl && `${websiteLabel}: ${websiteUrl}`,
   ].filter(x => typeof x === 'string').join('\n').replace(/\n{3,}/g, '\n\n')
 
-  // ── HTML ──
+  // ── HTML (phone-first, same look as the booking confirmation page) ──
   const F = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
-  const button = (href, label, primary) => `
-    <td style="padding:6px">
-      <a href="${esc(href)}" style="display:inline-block;${F};font-size:15px;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:10px;${primary ? 'background:#db2777;color:#ffffff;border:1px solid #db2777' : 'background:#ffffff;color:#db2777;border:1px solid #f9a8d4'}">${esc(label)}</a>
-    </td>`
-  const buttons = [
-    live && links.directionsUrl && button(links.directionsUrl, 'Directions', false),
-    manageUrl && button(manageUrl, 'Manage booking', true),
-  ].filter(Boolean).join('')
-  const row = (label, value) => value ? `
-    <tr>
-      <td style="${F};font-size:14px;color:#6b7280;padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap">${esc(label)}</td>
-      <td style="${F};font-size:14px;color:#111827;padding:4px 0">${value}</td>
-    </tr>` : ''
-  const serviceRows = services.map(s => `
-    <tr>
-      <td style="${F};font-size:14px;color:#111827;padding:6px 0;border-top:1px solid #f3f4f6">${s.guest ? `<span style="color:#6b7280">${esc(s.guest)}: </span>` : ''}${esc(s.name)}${s.flexible ? '' : `<br><span style="font-size:12px;color:#6b7280">with ${esc(s.tech)}</span>`}</td>
-      <td align="right" style="${F};font-size:14px;color:#111827;padding:6px 0;border-top:1px solid #f3f4f6;white-space:nowrap">${esc(money(s.price))}</td>
-    </tr>`).join('')
-  const addressHtml = links.address
-    ? (links.mapUrl ? `<a href="${esc(links.mapUrl)}" style="color:#db2777;text-decoration:underline">${esc(links.address)}</a>` : esc(links.address))
-    : ''
+  const SERIF = "font-family:Georgia,'Times New Roman',serif"
+  const pal = (() => { const h = normalizeHex(salon?.brandColor); return h ? brandPalette(h)?.shades : null })()
+  const accent = pal?.[700] || '#be185d'
+  const deep = pal?.[800] || '#831843'
+  const soft = pal?.[100] || '#fce7f3'
+  const card = inner => `
+    <tr><td style="padding:0 0 12px">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:18px">
+        <tr><td style="padding:22px 20px">${inner}</td></tr>
+      </table>
+    </td></tr>`
+  const P = (txt, style = '') => `<p style="${F};margin:0;font-size:15px;line-height:1.45;color:#1f2937;${style}">${txt}</p>`
 
-  // Footer: the logo IS the website link when there's a logo; otherwise the
-  // owner's link text is shown instead.
-  const logoImg = logoUrl ? `<img src="${esc(logoUrl)}" alt="${esc(salonName)}" width="160" style="display:block;margin:0 auto;max-width:160px;max-height:90px;width:auto;height:auto;border:0">` : ''
+  const visitLines = live ? (summary?.guests ?? []).map(g => {
+    const techs = [...new Set(g.services.filter(x => !x.flexible).map(x => x.tech))]
+    const anyone = g.services.some(x => x.flexible)
+    const who = techs.length ? `, with ${techs.join(' & ')}` : anyone ? ', with any available professional' : ''
+    return P(`${summary.guests.length > 1 ? `<span style="color:${accent};font-weight:700">${esc(g.name)}:</span> ` : ''}${esc(g.services.map(x => x.name).join(' + '))}${esc(who)}`, 'margin-top:4px')
+  }).join('') : ''
+  const whereHtml = links.address
+    ? P(`${esc(links.address)}${live && links.directionsUrl ? ` · <a href="${esc(links.directionsUrl)}" style="color:${accent};font-weight:700;text-decoration:underline">Directions</a>` : ''}`, 'margin-top:4px;color:#4b5563')
+    : ''
+  const idBox = code ? `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px;background:#f3f4f6;border-radius:12px">
+        <tr>
+          <td style="${F};padding:14px 16px;font-size:14px;color:#6b7280">Booking ID</td>
+          <td align="right" style="padding:14px 16px;font-family:Menlo,Consolas,monospace;font-size:16px;font-weight:700;letter-spacing:.08em;color:#111827">${esc(code)}</td>
+        </tr>
+      </table>` : ''
+  const pill = (href, label, dark) => `<a href="${esc(href)}" style="display:block;${F};font-size:15px;font-weight:700;text-align:center;text-decoration:none;padding:14px 8px;border-radius:999px;${dark ? 'background:#111827;color:#ffffff;border:1px solid #111827' : 'background:#ffffff;color:#111827;border:1px solid #d1d5db'}">${esc(label)}</a>`
+  const btns = [icsUrl && pill(icsUrl, 'Add to calendar', true), manageUrl && pill(manageUrl, 'Manage booking', !icsUrl)].filter(Boolean)
+  const buttonsHtml = btns.length ? `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px"><tr>
+        ${btns.map((b, i) => `<td width="${btns.length === 2 ? '50%' : '100%'}" style="padding:0 ${i === 0 && btns.length === 2 ? '5px' : '0'} 0 ${i === 1 ? '5px' : '0'}">${b}</td>`).join('')}
+      </tr></table>` : ''
+  const cutoff = Number(salon?.cutoffHours)
+  const smallPrint = live && summary ? P(
+    `Total ${esc(money(summary.total))}${showTax ? ' incl. tax' : ''}, paid at the salon.${Number.isFinite(cutoff) && cutoff > 0 ? ` Free to cancel or reschedule up to ${cutoff} hour${cutoff === 1 ? '' : 's'} before.` : ''}`,
+    'margin-top:14px;font-size:13px;color:#6b7280') : ''
+
+  const mainCard = card(`
+      <p style="${F};margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${accent}">${esc(salonName)}${kind === 'rescheduled' ? ' · Rescheduled' : ''}</p>
+      <h1 style="${SERIF};margin:0 0 14px;font-size:30px;line-height:1.15;font-weight:700;color:#111827">${esc(heading)}</h1>
+      ${intro ? P(esc(intro), 'margin-bottom:12px;color:#4b5563') : ''}
+      ${shortWhen ? P(`<strong>${esc(shortWhen)}</strong>`) : ''}
+      ${visitLines}
+      ${whereHtml}
+      ${idBox}
+      ${buttonsHtml}
+      ${smallPrint}`)
+
+  const claimCard = claimUrl ? `
+    <tr><td style="padding:0 0 12px">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${deep};border-radius:18px">
+        <tr><td style="padding:24px 20px">
+          <p style="${F};margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${soft}">Your credits are waiting</p>
+          <p style="${SERIF};margin:0 0 12px;font-size:40px;line-height:1.1;font-weight:700;color:#ffffff">+${esc(claim.credits)} credit${claim.credits === 1 ? '' : 's'}</p>
+          <p style="${F};margin:0 0 18px;font-size:15px;line-height:1.45;color:#ffffff">Earn ${claim.credits === 1 ? 'it' : 'them'} with this visit: credits are added when you pay, based on your final bill. Create your free account in a few seconds to keep track of them and manage visits in a tap. Your booking details are already saved, so all you add is a password.</p>
+          <a href="${esc(claimUrl)}" style="display:block;${F};font-size:16px;font-weight:700;text-align:center;text-decoration:none;padding:15px 8px;border-radius:999px;background:#ffffff;color:${deep}">Claim my credits</a>
+          ${claim.goalText ? `<p style="${F};margin:12px 0 0;font-size:13px;color:${soft};text-align:center">${esc(claim.goalText)}</p>` : ''}
+        </td></tr>
+      </table>
+    </td></tr>` : ''
+
+  const phone = String(salon?.phone ?? '').trim().replace(/^1 /, '')
+  const telHref = phone.replace(/[^\d+]/g, '')
+  const lateCard = live && phone ? card(`
+      ${P('<strong>Before your visit</strong>')}
+      ${P(`Running late? Call us at <a href="tel:${esc(telHref)}" style="color:${accent};font-weight:700;text-decoration:none">${esc(phone)}</a> and we'll hold your spot if we can.`, 'margin-top:6px')}`) : ''
+
+  const extraCard = extra ? card(`<div style="${F};font-size:15px;line-height:1.5;color:#374151">${richToEmailHtml(extra, `${F};font-size:15px;line-height:1.5;color:#374151`)}</div>`) : ''
+
+  // Footer: the logo IS the website link when there's a logo; otherwise the owner's link text is shown.
+  const logoImg = logoUrl ? `<img src="${esc(logoUrl)}" alt="${esc(salonName)}" width="140" style="display:block;margin:0 auto;max-width:140px;max-height:80px;width:auto;height:auto;border:0">` : ''
   const logoHtml = logoImg
     ? `<div style="margin:0 0 12px">${websiteUrl ? `<a href="${esc(websiteUrl)}" style="display:inline-block;text-decoration:none">${logoImg}</a>` : logoImg}</div>`
     : ''
 
   const html = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(heading)}</title></head>
-<body style="margin:0;padding:0;background:#f9fafb">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f9fafb">
-<tr><td align="center" style="padding:24px 12px">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px">
-    <tr><td style="padding:28px 24px 8px">
-      <p style="${F};margin:0 0 6px;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#db2777">${esc(salonName)}</p>
-      <h1 style="${F};margin:0;font-size:32px;line-height:1.2;font-weight:800;color:#111827">${esc(heading)}</h1>
-    </td></tr>
-    <tr><td style="padding:12px 24px 0">
-      <p style="${F};margin:0 0 6px;font-size:14px;color:#111827">Hi ${esc(name)},</p>
-      <p style="${F};margin:0;font-size:14px;color:#374151">${esc(intro)}</p>
-    </td></tr>
-    <tr><td style="padding:16px 24px 0">
-      <table role="presentation" cellpadding="0" cellspacing="0">
-        ${row('When', esc(when))}
-        ${row('Where', addressHtml)}
-        ${row('Booking ID', code ? `<span style="font-family:Menlo,Consolas,monospace;letter-spacing:.08em;font-weight:700">${esc(code)}</span>` : '')}
-      </table>
-    </td></tr>
-    ${services.length ? `
-    <tr><td style="padding:16px 24px 0">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-        ${serviceRows}
-        ${showTax ? `
-        <tr>
-          <td style="${F};font-size:12px;color:#6b7280;padding:8px 0 2px;border-top:1px solid #e5e7eb">Subtotal</td>
-          <td align="right" style="${F};font-size:12px;color:#6b7280;padding:8px 0 2px;border-top:1px solid #e5e7eb">${esc(money(summary.subtotal))}</td>
-        </tr>
-        <tr>
-          <td style="${F};font-size:12px;color:#6b7280;padding:2px 0 6px">Tax (${esc(pct(summary.taxRate))})</td>
-          <td align="right" style="${F};font-size:12px;color:#6b7280;padding:2px 0 6px">${esc(money(summary.taxAmount))}</td>
-        </tr>` : ''}
-        <tr>
-          <td style="${F};font-size:14px;font-weight:700;color:#111827;padding:8px 0;border-top:1px solid #e5e7eb">Total</td>
-          <td align="right" style="${F};font-size:14px;font-weight:700;color:#111827;padding:8px 0;border-top:1px solid #e5e7eb">${esc(money(summary.total))}</td>
-        </tr>
-      </table>
-    </td></tr>` : ''}
-    ${extra ? `
-    <tr><td style="padding:20px 24px 0">
-      <div style="border-top:1px solid #e5e7eb;padding-top:16px;${F};font-size:14px;line-height:1.5;color:#374151">${richToEmailHtml(extra, `${F};font-size:14px;line-height:1.5;color:#374151`)}</div>
-    </td></tr>` : ''}
-    ${buttons ? `
-    <tr><td align="center" style="padding:20px 18px 4px">
-      <table role="presentation" cellpadding="0" cellspacing="0"><tr>${buttons}</tr></table>
-    </td></tr>` : ''}
-    <tr><td align="center" style="padding:24px 24px 28px">
+<body style="margin:0;padding:0;background:#f1eef2">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1eef2">
+<tr><td align="center" style="padding:20px 12px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px">
+    ${mainCard}
+    ${claimCard}
+    ${extraCard}
+    ${lateCard}
+    <tr><td align="center" style="padding:12px 12px 24px">
       ${logoHtml}
-      <p style="${F};margin:0;font-size:13px;color:#6b7280">— ${esc(salonName)}</p>
-      ${websiteUrl && !logoUrl ? `<p style="${F};margin:6px 0 0;font-size:13px"><a href="${esc(websiteUrl)}" style="color:#db2777;text-decoration:underline">${esc(websiteLabel)}</a></p>` : ''}
+      <p style="${F};margin:0;font-size:13px;line-height:1.5;color:#6b7280">${esc([salonName, links.address].filter(Boolean).join(' · '))}</p>
+      ${websiteUrl && !logoUrl ? `<p style="${F};margin:4px 0 0;font-size:13px"><a href="${esc(websiteUrl)}" style="color:${accent};text-decoration:underline">${esc(websiteLabel)}</a></p>` : ''}
+      <p style="${F};margin:4px 0 0;font-size:13px;color:#6b7280">You're getting this because you booked an appointment.</p>
     </td></tr>
   </table>
 </td></tr>

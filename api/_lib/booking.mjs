@@ -16,6 +16,7 @@
 //   legal  (Privacy Policy / Terms, utils/legal.mjs)
 // ─────────────────────────────────────────────────────────────────────────────
 import { addDays, salonToUtc, utcToSalon, techColor, formatTime, fromMinutes } from '../../client/src/utils/schedule.mjs'
+import { buildIcs } from '../../client/src/utils/icsFile.mjs'
 import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
 import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
 import { planMoves } from '../../client/src/utils/flexMove.mjs'
@@ -25,11 +26,12 @@ import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 import { parseEmailPrefs } from '../../client/src/utils/emailPrefs.mjs'
 import { brandFromSettings } from '../../client/src/utils/branding.mjs'
 import { normalizeGtmId } from '../../client/src/utils/tracking.mjs'
+import { normalizePhone } from '../../client/src/utils/phone.mjs'
 import { legalInfoFromSettings, legalDocument } from '../../client/src/utils/legal.mjs'
 import { sendStaffNotification, sendClientEmail, emailConfigured } from './email.mjs'
 import { randomUUID } from 'node:crypto'
 import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, alertEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
-import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
+import { buildClientEmail, siteBaseUrl, salonLinks } from './clientEmail.mjs'
 import {
   googleConfigured, newState, buildAuthUrl, redirectUri, stateCookie, clearStateCookie, readStateCookie, readIdToken, landingUrl, failUrl, GOOGLE_TOKEN_URL,
   cleanCtx, ctxCookie, clearCtxCookie, readCtxCookie,
@@ -66,11 +68,6 @@ const num = (v, d) => (v == null || v === '' || isNaN(Number(v)) ? d : Number(v)
 
 function phoneDigits(p) { return String(p ?? '').replace(/\D/g, '').slice(-10) }
 
-function formatPhone(p) {
-  const d = String(p ?? '').replace(/\D/g, '')
-  const full = d.length === 10 ? '1' + d : d.slice(0, 11)
-  return `${full[0]} ${full.slice(1, 4)}-${full.slice(4, 7)}-${full.slice(7)}`
-}
 
 function normName(s) {
   return String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd')
@@ -165,11 +162,15 @@ async function loadSettings(admin) {
     // Loyalty balance on My Appointments (only while the salon's loyalty program is on)
     loyaltyOn: String(s.loyalty_enabled ?? '').toLowerCase() === 'true',
     loyaltyValue: Math.max(0, Number.parseFloat(s.loyalty_credit_value) || 0),
+    loyaltySpend: Math.max(0, Number.parseFloat(s.loyalty_spend_threshold) || 0),
+    loyaltyGoal: Math.max(0, Math.floor(Number(s.loyalty_reward_goal) || 0)),
     // Per-email switches (default all OFF) — utils/emailPrefs.mjs
     emailPrefs: parseEmailPrefs(s.email_prefs),
     // Shown in client emails (Admin → Settings → Client Confirmation Emails → Set up)
     address: String(s.salon_address ?? '').trim().slice(0, 200),
     mapsUrl: String(s.salon_maps_url ?? '').trim().slice(0, 500),
+    // Salon phone (Settings -> Salon & payments), else the Privacy & terms contact phone
+    phone: String(s.salon_phone || s.legal_contact_phone || '').trim().slice(0, 40),
     emailExtra: String(s.client_email_extra ?? '').slice(0, 20000),
     logoUrl: String(s.salon_logo_url ?? '').trim(),
     websiteUrl: String(s.salon_website_url ?? '').trim(),
@@ -195,10 +196,48 @@ async function notifyStaff(settings, type, { subject, text, replyTo }) {
 }
 
 // Everything buildClientEmail needs about the salon, from loadSettings().
+// Loyalty credits a booking will earn (floor(subtotal / spend), the same rule as at checkout) + the owner's reward goal.
+// A booking can be used to create an online account until 30 days after the visit (and never once cancelled),
+// so an old forwarded confirmation email can't be used to take over the account later.
+const CLAIM_DAYS = 30
+function claimable(appt) {
+  if (!appt || ['cancelled', 'no_show'].includes(appt.status)) return false
+  const starts = (appt.items ?? []).map(i => Date.parse(i.start_at)).filter(Number.isFinite)
+  if (!starts.length) return true
+  return Math.min(...starts) > Date.now() - CLAIM_DAYS * 86400000
+}
+
+// A booking is linked to an existing client by name + phone OR email, so a stranger who knows a client's
+// name and phone could book with their own email. Creating an online account from a booking is therefore
+// only allowed when the booking's email is the client's email on file (or the client had none).
+export async function bookingEmailMatchesClient(admin, appt) {
+  if (!appt?.client_id) return false
+  const { data: c } = await admin.from('clients').select('email').eq('id', appt.client_id).maybeSingle()
+  const onFile = normEmail(c?.email ?? '')
+  // No email on file: fine for a brand-new client, not for one with visit history to protect
+  if (!onFile) return !(await hasVisits(admin, appt.client_id))
+  return onFile === normEmail(appt.customer_email ?? '')
+}
+
+// Any checked-out visit (a non-voided slip)
+async function hasVisits(admin, clientId) {
+  const { count } = await admin.from('slips').select('id', { count: 'exact', head: true }).eq('client_id', clientId).eq('is_voided', false)
+  return (count ?? 0) > 0
+}
+
+export function claimFor(settings, summary) {
+  if (!settings.loyaltyOn || !(settings.loyaltySpend > 0)) return { credits: 0, goalText: '' }
+  const credits = Math.floor((Number(summary?.subtotal) || 0) / settings.loyaltySpend)
+  const goal = settings.loyaltyGoal
+  const goalText = goal > 0 && settings.loyaltyValue > 0 ? `Reach ${goal} credits for $${(goal * settings.loyaltyValue).toFixed(2).replace(/\.00$/, '')} off a visit.` : ''
+  return { credits, goalText, value: settings.loyaltyValue }
+}
+
 function salonFor(settings) {
   return {
     name: settings.salonName, address: settings.address, mapsUrl: settings.mapsUrl, extraHtml: settings.emailExtra,
     logoUrl: settings.logoUrl, websiteUrl: settings.websiteUrl, websiteLabel: settings.websiteLabel,
+    brandColor: settings.brand?.color || '', phone: settings.phone, cutoffHours: settings.cutoffHours,
   }
 }
 
@@ -432,12 +471,12 @@ function validCustomer(c) {
   const firstName = String(c?.firstName ?? '').trim().slice(0, 60)
   const lastName = String(c?.lastName ?? '').trim().slice(0, 60)
   const email = String(c?.email ?? '').trim().toLowerCase().slice(0, 120)
-  const digits = String(c?.phone ?? '').replace(/\D/g, '')
+  const phone = normalizePhone(c?.phone)
   const notes = String(c?.notes ?? '').trim().slice(0, 500)
   if (!firstName || !lastName) throw new PublicError(400, 'Please enter your first and last name.')
-  if (!(digits.length === 10 || (digits.length === 11 && digits[0] === '1'))) throw new PublicError(400, 'Please enter a valid 10-digit phone number.')
+  if (!phone) throw new PublicError(400, 'Please enter a valid phone number.')
   if (!EMAIL_RE.test(email)) throw new PublicError(400, 'Please enter a valid email address.')
-  return { firstName, lastName, email, phone: formatPhone(digits), notes }
+  return { firstName, lastName, email, phone, notes }
 }
 
 // ── Clients ─────────────────────────────────────────────────────────────────
@@ -468,7 +507,9 @@ async function findOrCreateClient(admin, { name, phone, email }) {
     check(byPhone, 'clients').find(c => phoneDigits(c.phone) === digits && sameName(c.name, name)) ??
     check(byEmail, 'clients').find(c => sameName(c.name, name))
   if (match) {
-    if (!match.email && email) await admin.from('clients').update({ email }).eq('id', match.id)
+    // Fill a blank email only for a client with no visits yet: on a client with history, an email typed by
+    // whoever knows their name + phone must not become "theirs" (it would unlock an online account).
+    if (!match.email && email && !(await hasVisits(admin, match.id))) await admin.from('clients').update({ email }).eq('id', match.id)
     return match.id
   }
   return insertClient(admin, { name, phone, email })
@@ -862,18 +903,24 @@ const actions = {
     const brand = publicBrand(settings.brand)
     const tracking = { gtmId: settings.gtmId, currency: settings.currency }
     const googleEnabled = googleOn(settings)
-    if (!settings.enabled) return { enabled: false, salonName: settings.salonName, brand, tracking, googleEnabled }
+    // "Directions" on a client's next visit (same link as the confirmation email); also when booking
+    // is off, since clients can still have bookings the salon made for them.
+    const place = { directionsUrl: salonLinks({ address: settings.address, mapsUrl: settings.mapsUrl }).directionsUrl || null, address: settings.address || null, phone: settings.phone || null }
+    if (!settings.enabled) return { enabled: false, salonName: settings.salonName, brand, tracking, googleEnabled, ...place }
     const catalog = await loadCatalog(admin)
     const w = bookingWindow(settings)
     return {
       enabled: true,
       googleEnabled,
       salonName: settings.salonName,
+      ...place,
       brand,
       tracking,
       maxGroup: settings.maxGroup,
       cutoffHours: settings.cutoffHours,
       taxRate: settings.taxRate,
+      // "+N credits with this visit" on the confirmation (only while the loyalty program is on)
+      loyalty: settings.loyaltyOn && settings.loyaltySpend > 0 ? { spend: settings.loyaltySpend, value: settings.loyaltyValue } : null,
       today: w.today,
       lastDate: w.lastDate,
       services: sortServices(catalog.services, settings.categoryOrder).map(s => ({
@@ -975,16 +1022,23 @@ const actions = {
       text: emailBodyFor(summary, appt),
       replyTo: customer.email || undefined,
     })
+    const accountExists = await hasAccount(admin, clientId)
+    const canClaim = !accountExists && await bookingEmailMatchesClient(admin, { ...appt, client_id: clientId })
     await notifyClient(settings, 'client_confirm', customer.email, buildClientEmail({
       kind: status === 'pending' ? 'pending' : 'confirmed',
       summary, appt, salon: salonFor(settings), baseUrl: siteBaseUrl(req),
+      claim: canClaim ? claimFor(settings, summary) : null,
     }))
     return {
       summary,
       // For "create an account" on the confirmation screen
       token: appt.manage_token,
-      hasAccount: await hasAccount(admin, clientId),
+      hasAccount: accountExists,
+      // false = an existing client with a different email on file: no account offer (ask the salon for an invite)
+      canClaim,
       email: customer.email,
+      // Whether a confirmation email went out (the client confirmation switch + "confirmed" type on, Resend set up)
+      emailed: !settings.clientEmailsBlocked && !!customer.email && settings.emailPrefs?.client_confirm === true && emailConfigured(),
     }
   },
 
@@ -1013,7 +1067,7 @@ const actions = {
     } else {
       const digits = phoneDigits(body.phone)
       const last = normName(body.lastName)
-      if (digits.length < 10 || !last) throw new PublicError(400, 'Enter your phone number and last name.')
+      if (digits.length < 6 || !last) throw new PublicError(400, 'Enter your phone number and last name.')
 
       const rows = check(await admin.from('appointments').select('*, items:appointment_items(*)')
         .ilike('customer_phone', `%${digits.slice(-4)}`).order('created_at', { ascending: false }).limit(300), 'lookup')
@@ -1046,7 +1100,8 @@ const actions = {
       upcoming, past: [], cutoffHours: settings.cutoffHours,
       // Offer "create an account" using one of their own bookings as proof
       // Only after a booking-ID lookup: phone + last name are too easy to know
-      canCreateAccount: body.code != null && !!clientId && upcoming.length > 0 && !(await hasAccount(admin, clientId)),
+      canCreateAccount: body.code != null && !!clientId && upcoming.length > 0 && !(await hasAccount(admin, clientId))
+        && await bookingEmailMatchesClient(admin, mine.find(a => a.manage_token === upcoming[0]?.token) ?? mine.find(a => a.client_id)),
       accountToken: upcoming[0]?.token ?? null,
     }
   },
@@ -1056,6 +1111,27 @@ const actions = {
   // The booking ID is only shown to the client (confirmation screen) and staff —
   // a phone + last name lookup is NOT enough, or anyone knowing those could
   // claim someone's visit history. Login name = the booking email.
+  /** "Claim my credits" page (/book/claim?t=<manage token>&code=<booking ID>, linked from the confirmation email). */
+  async 'claim-info'(admin, body) {
+    const settings = await loadSettings(admin)
+    const appt = await loadByToken(admin, body.token)
+    const code = String(body.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+    if (!code || code !== appt.booking_code) throw new PublicError(404, 'Booking not found.')
+    const summary = summarize(appt, new Map(), await allTechNames(admin), settings.taxRate)
+    return {
+      salonName: settings.salonName, brand: publicBrand(settings.brand),
+      tracking: { gtmId: settings.gtmId, currency: settings.currency },
+      googleEnabled: googleOn(settings),
+      firstName: String(appt.customer_name ?? '').trim().split(/\s+/)[0] || '',
+      email: appt.customer_email || '',
+      date: summary.date, start: summary.start,
+      hasAccount: appt.client_id ? await hasAccount(admin, appt.client_id) : false,
+      expired: !claimable(appt),
+      mismatch: !(await bookingEmailMatchesClient(admin, appt)),
+      ...claimFor(settings, summary),
+    }
+  },
+
   async 'account-create'(admin, body, req) {
     const ipKey = `account:${clientIp(req)}`
     if (await overLimit(admin, ipKey, ACCOUNT_LIMIT)) throw new PublicError(429, 'Too many attempts. Please try again later.')
@@ -1066,6 +1142,8 @@ const actions = {
       throw new PublicError(403, 'To create an account, look up your booking with its booking ID.', 'NEED_CODE')
     }
     if (!appt.client_id) throw new PublicError(400, 'We could not link this booking to a client. Please call the salon.')
+    if (!claimable(appt)) throw new PublicError(410, 'This link has expired. Please log in, or ask the salon to send you an invite.', 'EXPIRED')
+    if (!(await bookingEmailMatchesClient(admin, appt))) throw new PublicError(403, 'You may already be a client here. Please ask the salon to send you an invite to create your account.', 'MISMATCH')
     const password = String(body.password ?? '')
     if (password.length < PASSWORD_MIN) throw new PublicError(400, `Please use at least ${PASSWORD_MIN} characters.`)
     if (password.length > 200) throw new PublicError(400, 'That password is too long.')
@@ -1186,7 +1264,7 @@ const actions = {
     const [appts, slips, techs] = await Promise.all([
       admin.from('appointments').select('*, items:appointment_items(*)').eq('client_id', clientId)
         .in('status', ACTIVE_STATUSES).order('created_at', { ascending: false }).limit(50),
-      admin.from('slips').select('id, date, total, items:slip_line_items(service_name, tech_name, sort_order)')
+      admin.from('slips').select('id, date, total, items:slip_line_items(service_id, tech_id, service_name, tech_name, sort_order)')
         .eq('client_id', clientId).eq('is_voided', false).order('date', { ascending: false }).limit(100),
       allTechNames(admin),
     ])
@@ -1202,12 +1280,12 @@ const actions = {
       date: s.date,
       total: Number(s.total) || 0,
       services: [...(s.items ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-        .map(it => ({ name: it.service_name || 'Service', tech: it.tech_name || '' })),
+        .map(it => ({ name: it.service_name || 'Service', tech: it.tech_name || '', serviceId: it.service_id, techId: it.tech_id })),
     }))
     const catalog = await loadCatalog(admin)
     return {
       profile: profileOf(acct), upcoming, history, historyLocked, emailEnabled, cutoffHours: settings.cutoffHours,
-      loyalty: settings.loyaltyOn ? { credits: Math.max(0, Number(acct.client.referral_credits) || 0), value: settings.loyaltyValue } : null,
+      loyalty: settings.loyaltyOn ? { credits: Math.max(0, Number(acct.client.referral_credits) || 0), value: settings.loyaltyValue, spend: settings.loyaltySpend, goal: settings.loyaltyGoal } : null,
       // Techs a client can pick as "preferred" (the ones bookable online)
       techs: catalog.techs.map(t => ({ id: t.id, name: t.name, color: techColor(t), photoUrl: techPhoto(t) })),
     }
@@ -1521,6 +1599,7 @@ const actions = {
     })
     await notifyClient(settings, 'client_reschedule', appt.customer_email, buildClientEmail({
       kind: 'rescheduled', summary, appt, salon: salonFor(settings), baseUrl: siteBaseUrl(req),
+      claim: appt.client_id && !(await hasAccount(admin, appt.client_id)) && await bookingEmailMatchesClient(admin, appt) ? claimFor(settings, summary) : null,
     }))
     // The caller already proved the booking ID (loadForChange), so it's fine to return it
     return { token: appt.manage_token, canChange: true, canCancel: true, ...summary }
@@ -1542,6 +1621,18 @@ async function slotsResponse(admin, catalog, settings, guests, body, excludeAppt
 
 // ── Entry point ─────────────────────────────────────────────────────────────
 // ── Continue with Google (browser redirects, so GET): ?google=start → Google → /api/booking?code&state ──
+// Signed up with Google from a booking: Google has proved this inbox is theirs, so it replaces the (unchecked)
+// email typed when booking, on the client record and their upcoming bookings. A changed address switches
+// marketing consent off (consent was given for the old one), like a staff email change.
+async function useGoogleEmail(admin, clientId, email) {
+  try {
+    const { data: c } = await admin.from('clients').select('email').eq('id', clientId).maybeSingle()
+    if (!c || normEmail(c.email ?? '') === normEmail(email)) return
+    await admin.from('clients').update({ email, marketing_opt_in: false }).eq('id', clientId)
+    await admin.from('appointments').update({ customer_email: email }).eq('client_id', clientId).in('status', ['pending', 'booked'])
+  } catch (err) { console.error('[google] email update', err) }
+}
+
 async function googleAccountFor(admin, g, hintClientId = null) {
   const now = new Date().toISOString()
   const verifiedPatch = { google_sub: g.sub, email_verified_at: now }
@@ -1629,10 +1720,12 @@ async function googleRedirect(admin, req, res) {
       if (ctx.link) {
         const appt = await loadByToken(admin, ctx.link.token).catch(() => null)
         const code = String(appt?.booking_code ?? '').toUpperCase()
-        if (appt?.client_id && code === ctx.link.code && !(await hasAccount(admin, appt.client_id))) hint = appt.client_id
+        if (appt?.client_id && code === ctx.link.code && claimable(appt) && !(await hasAccount(admin, appt.client_id))
+          && await bookingEmailMatchesClient(admin, appt)) hint = appt.client_id
       }
       const accountId = await googleAccountFor(admin, g, hint)
       if (!accountId) return go(failUrl(base, 'taken'))
+      if (hint) await useGoogleEmail(admin, hint, g.email)
       await admin.from('client_accounts').update({ last_login_at: new Date().toISOString() }).eq('id', accountId)
       return go(landingUrl(base, { ...(await startSession(admin, accountId, saved.remember)), back: ctx.back }))
     }
@@ -1643,10 +1736,41 @@ async function googleRedirect(admin, req, res) {
   }
 }
 
+// "Add to calendar" from the confirmation email: GET /api/booking?ics=<manage token> -> one-event .ics
+async function icsFile(admin, token, res) {
+  try {
+    const appt = await loadByToken(admin, String(token))
+    if (['cancelled', 'declined'].includes(appt.status) || !(appt.items ?? []).length) return res.status(404).send('This booking is no longer active.')
+    const settings = await loadSettings(admin)
+    const items = [...appt.items].sort((a, b) => a.start_at.localeCompare(b.start_at))
+    const techs = await allTechNames(admin)
+    const who = [...new Set(items.filter(i => !i.flexible).map(i => techs.get(i.tech_id)?.name).filter(Boolean))]
+    const text = buildIcs({
+      uid: `${appt.booking_code || appt.id}@booking`,
+      title: `${[...new Set(items.map(i => i.service_name))].join(', ')}${who.length ? ` with ${who.join(', ')}` : ''} - ${settings.salonName}`,
+      start: new Date(items[0].start_at),
+      end: new Date(items.reduce((m, i) => (i.end_at > m ? i.end_at : m), items[0].end_at)),
+      location: [settings.salonName, settings.address].filter(Boolean).join(', '),
+      description: appt.booking_code ? `Booking ID: ${appt.booking_code}` : '',
+    })
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8')
+    res.setHeader('Content-Disposition', 'attachment; filename="appointment.ics"')
+    return res.status(200).send(text)
+  } catch (err) {
+    if (err instanceof PublicError) return res.status(404).send('Booking not found.')
+    console.error('[booking] ics', err)
+    return res.status(500).send('Something went wrong.')
+  }
+}
+
 export function createBookingHandler(getAdmin) {
   return async function bookingHandler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
-    if (req.method === 'GET') return googleRedirect(getAdmin(), req, res)
+    if (req.method === 'GET') {
+      const ics = req.query?.ics ?? new URL(req.url ?? '/', 'http://x').searchParams.get('ics')
+      if (ics) return icsFile(getAdmin(), ics, res)
+      return googleRedirect(getAdmin(), req, res)
+    }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
     // RFC 8058 one-click unsubscribe: the mail app POSTs to ?unsubscribe=<token>
     const oneClick = req.query?.unsubscribe ?? new URL(req.url ?? '/', 'http://x').searchParams.get('unsubscribe')

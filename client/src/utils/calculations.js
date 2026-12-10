@@ -1,3 +1,5 @@
+import { displayPhone } from './phone.mjs'
+
 export function calcSubtotal(lineItems) {
   return lineItems.reduce((sum, item) => sum + (parseFloat(item.price) || 0), 0)
 }
@@ -67,7 +69,9 @@ export function calcCashDiscount(settings, serviceTotal, payment) {
 
 // Format a phone number as "# ###-###-####".
 // Strips non-digits, caps at 11. Auto-prepend happens on blur (see PhoneInput).
+// Numbers with another country code ("+44 7911123456") are shown as stored.
 export function formatPhone(raw) {
+  if (String(raw ?? '').trim().startsWith('+')) return displayPhone(raw)
   const digits = raw.replace(/\D/g, '').slice(0, 11)
   if (!digits) return ''
   let out = digits[0]

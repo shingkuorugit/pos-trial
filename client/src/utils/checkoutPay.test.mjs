@@ -162,3 +162,14 @@ test('buildSlip: records who collected the payment only when given', () => {
   assert.equal(withC.collected_by_name, 'Lan')
   assert.equal('collected_by_tech_id' in buildSlip(base), false)
 })
+
+test('buildSlip: loyalty credits like the slip form (subtotal before discount, known client only)', () => {
+  const lines = [{ id: 'l1', techId: 't1', serviceId: 's1', price: 45 }, { id: 'l2', techId: 't1', serviceId: 's2', price: 20 }]
+  const techs = [{ id: 't1', name: 'Lan', commission_pct: 0.5 }]
+  const services = [{ id: 's1', name: 'Gel', price: 45 }, { id: 's2', name: 'Art', price: 20 }]
+  const sale = computeSale({ subtotal: 65, discount: 10, taxRate: 0, settings: S, pays: [{ method: 'cash', base: 55 }] })
+  const base = { techs, services, sale, taxRate: 0, userId: 'u', date: 'd', loyaltySpend: 25 }
+  assert.equal(buildSlip({ ...base, cart: { lines, client: { id: 'c1', name: 'Hoa' } } }).loyalty_credits_earned, 2)
+  assert.equal(buildSlip({ ...base, cart: { lines } }).loyalty_credits_earned, 0)
+  assert.equal(buildSlip({ ...base, loyaltySpend: 0, cart: { lines, client: { id: 'c1' } } }).loyalty_credits_earned, 0)
+})

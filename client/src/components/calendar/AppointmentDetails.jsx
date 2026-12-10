@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, AlertTriangle, MessageSquare, UserRound } from 'lucide-react'
+import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, AlertTriangle, MessageSquare, UserRound, Scissors } from 'lucide-react'
 import ClientProfile from '../ClientProfile.jsx'
+import SplitGuestDialog from './SplitGuestDialog.jsx'
 import { useContactHidden } from '../../hooks/useSecurity.js'
 import { maskPhone, maskEmailAddress } from '../../utils/security.mjs'
 import { db, hasOpenChangeRequest } from '../../lib/db.js'
@@ -14,13 +15,14 @@ const MANUAL_STATUSES = ['booked', 'arrived', 'started', 'no_show']
 
 export default function AppointmentDetails({
   t, appt, techs, canEdit, isManager, isNewClient = false, onClose, onEdit, onStatus, onApprove, onDecline, onCancelAppt, onCheckout, onSetPrice,
-  quickPricesFor = () => [], onChangeRequestHandled = null, hoursIssues = null,
+  quickPricesFor = () => [], onChangeRequestHandled = null, hoursIssues = null, onSplit = null,
 }) {
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
+  const [splitGuest, setSplitGuest] = useState(null) // the guest being split off into their own booking
   const [clientRec, setClientRec] = useState(null) // the client's profile row (its Staff notes + the notes they sent in)
   useEffect(() => {
     let alive = true
@@ -49,6 +51,8 @@ export default function AppointmentDetails({
   }
 
   const statusLabel = s => t[`cal_status_${s}`] ?? s
+  // Split Booking: front desk, group bookings, before checkout; never the person who booked.
+  const canSplit = !!onSplit && guests.length > 1 && ['pending', 'booked', 'arrived', 'started'].includes(appt.status)
 
   return (
     <div className="flex flex-col h-full">
@@ -165,7 +169,17 @@ export default function AppointmentDetails({
 
         {guests.map(g => (
           <div key={g.index}>
-            {guests.length > 1 && <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{g.name}</p>}
+            {guests.length > 1 && (
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide truncate">{g.name}</p>
+                {canSplit && g.index > 0 && (
+                  <button type="button" onClick={() => setSplitGuest(g)} title={t.cal_splitT}
+                    className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs font-semibold text-gray-700 hover:border-pink-400 hover:text-pink-700">
+                    <Scissors size={13} /> {t.cal_split}
+                  </button>
+                )}
+              </div>
+            )}
             <div className="flex flex-col gap-2">
               {g.items.map(it => {
                 const s = utcToSalon(it.start_at)
@@ -248,6 +262,13 @@ export default function AppointmentDetails({
             <NoteBlock title={t.cal_profileStaffNotes} hint={t.cal_hintProfile} text={clientRec?.notes} empty={appt.client_id ? t.cal_noNote : t.cal_noClientRecord} />
           </div>
         </div>
+      )}
+
+      {splitGuest && (
+        <SplitGuestDialog t={t} guestName={splitGuest.name}
+          defaultName={splitGuest.items[0]?.guest_name ?? ''}
+          onClose={() => setSplitGuest(null)}
+          onSplit={async who => { await onSplit(splitGuest.index, who); setSplitGuest(null) }} />
       )}
 
       {profileOpen && appt.client_id && <ClientProfile clientId={appt.client_id} onClose={() => setProfileOpen(false)} />}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Loader2, Search, CalendarX, History, MessageSquare, PhoneCall } from 'lucide-react'
-import { formatPhone } from '../../utils/calculations.js'
+import PhoneField from '../../components/PhoneField.jsx'
 import { formatDateLabel } from '../../utils/schedule.mjs'
 import { bookingApi, loadSavedContact, getSession } from './bookingApi.js'
 import { CreateAccountForm } from './AccountForms.jsx'
@@ -83,10 +83,8 @@ export default function ManageBooking() {
           ) : (
             <>
               <p className="text-sm text-gray-600">Enter the phone number and last name you booked with.</p>
-              <input required type="tel" autoComplete="tel" placeholder="Mobile number" value={form.phone}
-                onChange={e => setForm(f => ({ ...f, phone: formatPhone(e.target.value) }))}
-                onBlur={e => { const d = e.target.value.replace(/\D/g, ''); if (d.length === 10) setForm(f => ({ ...f, phone: formatPhone('1' + d) })) }}
-                className={INPUT} />
+              <PhoneField required placeholder="Mobile number" value={form.phone}
+                onChange={v => setForm(f => ({ ...f, phone: v }))} className={INPUT} />
               <input required autoComplete="family-name" placeholder="Last name" value={form.lastName}
                 onChange={e => setForm(f => ({ ...f, lastName: e.target.value }))} className={INPUT} />
             </>
@@ -163,7 +161,7 @@ export default function ManageBooking() {
  * Inside the cancel cutoff the client can't change the booking online, but can
  * send a request; the front desk sees it in the bell and calls them back.
  */
-function ChangeRequest({ booking, cutoffHours, needsCode = false }) {
+export function ChangeRequest({ booking, cutoffHours, needsCode = false }) {
   const [sent, setSent] = useState(booking.changeRequest) // { message, at } | null
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')

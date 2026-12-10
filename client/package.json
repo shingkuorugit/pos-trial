@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "test": "node --test src/utils/addons.test.mjs src/utils/walkin.test.mjs src/utils/checkout.test.mjs src/utils/checkoutPay.test.mjs src/utils/startService.test.mjs src/utils/hoursProblems.test.mjs src/utils/serviceImport.test.mjs src/utils/viewSize.test.mjs src/utils/clientMatch.test.mjs src/utils/bookLater.test.mjs src/utils/inProgress.test.mjs src/utils/dailyCloseExport.test.mjs src/utils/payrollSummary.test.mjs src/utils/accountEmail.test.mjs src/utils/googleSignin.test.mjs src/utils/security.test.mjs src/utils/staffReview.test.mjs src/utils/loginEvent.test.mjs src/utils/waitTime.test.mjs src/utils/rotationTranslations.test.mjs src/utils/nextBooking.test.mjs src/utils/flexMove.test.mjs src/utils/earlyFinishReport.test.mjs src/utils/visitTimes.test.mjs",
+    "test": "node --test src/utils/icsFile.test.mjs src/utils/clientEmail.test.mjs src/utils/rebook.test.mjs src/utils/phone.test.mjs src/utils/addons.test.mjs src/utils/walkin.test.mjs src/utils/checkout.test.mjs src/utils/checkoutPay.test.mjs src/utils/startService.test.mjs src/utils/hoursProblems.test.mjs src/utils/serviceImport.test.mjs src/utils/viewSize.test.mjs src/utils/clientMatch.test.mjs src/utils/bookLater.test.mjs src/utils/inProgress.test.mjs src/utils/dailyCloseExport.test.mjs src/utils/payrollSummary.test.mjs src/utils/accountEmail.test.mjs src/utils/googleSignin.test.mjs src/utils/security.test.mjs src/utils/staffReview.test.mjs src/utils/loginEvent.test.mjs src/utils/waitTime.test.mjs src/utils/rotationTranslations.test.mjs src/utils/nextBooking.test.mjs src/utils/flexMove.test.mjs src/utils/earlyFinishReport.test.mjs src/utils/visitTimes.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

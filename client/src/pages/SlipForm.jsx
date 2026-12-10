@@ -16,6 +16,7 @@ import SearchableSelect from '../components/SearchableSelect.jsx'
 import { utcToSalon, salonNowMinutes } from '../utils/schedule.mjs'
 import { quickPricesOf } from '../utils/fairDay.js'
 import RebookPrompt from '../components/RebookPrompt.jsx'
+import PhoneField from '../components/PhoneField.jsx'
 import { isLoyaltyOn } from '../hooks/useLoyalty.js'
 
 function uid() {
@@ -590,16 +591,10 @@ export default function SlipForm() {
                     onChange={e => setNewClient(c => ({ ...c, name: e.target.value }))}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                   />
-                  <input
-                    type="tel"
-                    placeholder="1 416-555-0101"
+                  <PhoneField
                     value={newClient.phone}
-                    onChange={e => setNewClient(c => ({ ...c, phone: formatPhone(e.target.value) }))}
-                    onBlur={e => {
-                      const d = e.target.value.replace(/\D/g, '')
-                      if (d.length === 10) setNewClient(c => ({ ...c, phone: formatPhone('1' + d) }))
-                    }}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                    onChange={v => setNewClient(c => ({ ...c, phone: v }))}
+                    className="w-full border border-gray-300 rounded-lg text-sm bg-white"
                   />
                   <input
                     type="email"

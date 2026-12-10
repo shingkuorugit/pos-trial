@@ -15,6 +15,7 @@ import StarterMenuModal from '../../components/StarterMenuModal.jsx'
 import SaveBar from '../../components/SaveBar.jsx'
 import ServiceTechsModal from '../../components/ServiceTechsModal.jsx'
 import { toast } from '../../components/Toast.jsx'
+import AllTechsSwitch from '../../components/AllTechsSwitch.jsx'
 
 const EMPTY = { name: '', category: '', price: '', is_active: true, is_addon: false, exclusive_group: '', description: '', duration_min: 30 }
 const DURATIONS = Array.from({ length: 60 }, (_, i) => (i + 1) * 5) // 5min … 5h
@@ -371,6 +372,8 @@ export default function Services() {
   const groups = [...new Set(servicesView.map(s => s.exclusive_group).filter(Boolean))].sort()
   const dirtyCount = Object.keys(drafts).length + (catOrderDraft ? 1 : 0)
 
+  const techsNoServices = techs.filter(x => !techServices.some(r => r.tech_id === x.id))
+
   if (loading) {
     return <div className="text-center py-16 text-sm text-gray-400">{t.loading}</div>
   }
@@ -378,6 +381,13 @@ export default function Services() {
   return (
     <div>
       <SetupReviewBanner area="services" />
+      <AllTechsSwitch onChanged={async () => setTechServices(await db.getTechServices())} />
+      {techsNoServices.length > 0 && services.length > 0 && (
+        <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+          <span>{fill(t.at_warn, { names: techsNoServices.map(x => x.name).join(', ') })}</span>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3 flex-wrap mb-2">
         <h1 className="text-2xl font-bold text-gray-900">{t.services_title}</h1>
         <div className="flex items-center gap-2">

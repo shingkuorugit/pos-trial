@@ -20,7 +20,7 @@ export const SLIP_HEADERS = [
   'Cash', 'Credit', 'Debit', 'E-Transfer', 'Gift Card', 'Gift Card #',
   'Notes',
 ]
-export const DAY_DETAIL_HEADERS = ['', 'Services', 'HST', 'Card Tips', 'Discounts/Surcharge', 'Total', 'Clover Credit', 'Clover Debit', 'E-Transfer', 'Gift Card', 'Cash', 'Total Received', 'Variance']
+export const DAY_DETAIL_HEADERS = ['', 'Services', 'HST', 'Card Tips', 'Discounts/Surcharge', 'Total', 'Card Credit', 'Card Debit', 'E-Transfer', 'Gift Card', 'Cash', 'Total Received', 'Variance']
 
 function styleRow(row, { bold = false, fill = false, top = false, bottom = false, from = 1, to } = {}) {
   const last = to ?? row.cellCount

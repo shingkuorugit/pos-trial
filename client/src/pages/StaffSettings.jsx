@@ -12,6 +12,7 @@ import SearchableSelect from '../components/SearchableSelect.jsx'
 import { useAuth } from '../context/AuthContext'
 import ArchiveTechDialog from '../components/ArchiveTechDialog.jsx'
 import Switch from '../components/Switch.jsx'
+import AllTechsSwitch from '../components/AllTechsSwitch.jsx'
 import { toast } from '../components/Toast.jsx'
 import { useDragSort, moveItem, DragHandle, OrderArrows } from '../components/DragSort.jsx'
 
@@ -391,6 +392,7 @@ export default function StaffSettings({ section = 'techs' }) {
     <div className="max-w-xl mx-auto">
       {section === 'techs' && <>
       <SetupReviewBanner area="techs" />
+      <AllTechsSwitch />
 
       {/* ── Tech Profiles ─────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between gap-3 mb-6">

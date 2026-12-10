@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Plus, Trash2, X, UserPlus, Scale, Check } from 'lucide-react'
 import { db } from '../../lib/db.js'
-import { fmt, formatPhone } from '../../utils/calculations.js'
+import { fmt } from '../../utils/calculations.js'
+import PhoneField from '../PhoneField.jsx'
+import { displayPhone } from '../../utils/phone.mjs'
 import { formatMinutes, formatDuration, salonToUtc, utcToSalon } from '../../utils/schedule.mjs'
 import { suggestTech } from '../../utils/availability.mjs'
 import { buildFairDay, quickPricesOf } from '../../utils/fairDay.js'
@@ -295,8 +297,7 @@ export default function AppointmentForm({
                 <button type="button" onClick={() => setClient(null)} className="text-xs text-gray-500 hover:underline">{t.cal_cancel}</button>
               </div>
               <input placeholder={t.cal_name} value={client.name} onChange={e => setClient(c => ({ ...c, name: e.target.value }))} className={INPUT} autoFocus />
-              <input type="tel" placeholder={t.cal_phone} value={client.phone} onChange={e => setClient(c => ({ ...c, phone: formatPhone(e.target.value) }))}
-                onBlur={e => { const d = e.target.value.replace(/\D/g, ''); if (d.length === 10) setClient(c => ({ ...c, phone: formatPhone('1' + d) })) }} className={INPUT} />
+              <PhoneField placeholder={t.cal_phone} value={client.phone} onChange={v => setClient(c => ({ ...c, phone: v }))} className={INPUT} />
               <input type="email" placeholder={t.cal_email} value={client.email} onChange={e => setClient(c => ({ ...c, email: e.target.value }))} className={INPUT} />
             </div>
           ) : (
@@ -321,7 +322,7 @@ export default function AppointmentForm({
                   onClick={() => {
                     const q = clientSearch.trim()
                     const isPhone = /^[\d\s()+-]+$/.test(q) && q.replace(/\D/g, '').length >= 3
-                    setClient({ mode: 'new', name: isPhone ? '' : q, phone: isPhone ? formatPhone(q) : '', email: '' })
+                    setClient({ mode: 'new', name: isPhone ? '' : q, phone: isPhone ? displayPhone(q) : '', email: '' })
                     setClientSearch('')
                   }}>
                   {t.cal_newClient}

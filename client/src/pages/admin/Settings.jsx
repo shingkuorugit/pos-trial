@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
-import { Settings2, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin, Image as ImageIcon, Globe, Loader2 } from 'lucide-react'
+import { Settings2, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin, Phone, Image as ImageIcon, Globe, Loader2 } from 'lucide-react'
+import PhoneField from '../../components/PhoneField.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { useAuth } from '../../context/AuthContext'
 import { isLoyaltyOn, notifyLoyaltyChanged } from '../../hooks/useLoyalty.js'
@@ -38,6 +39,7 @@ function emailSetupFrom(s) {
   return {
     address: s?.salon_address ?? '',
     mapsUrl: s?.salon_maps_url ?? '',
+    phone: s?.salon_phone ?? '',
     extra: s?.client_email_extra ?? '',
     websiteUrl: s?.salon_website_url ?? '',
     websiteLabel: s?.salon_website_label ?? '',
@@ -51,6 +53,9 @@ function emailSetupFrom(s) {
  *   section 'loyalty' → Loyalty (/admin/loyalty)
  * They share loading and the floating Save bar; each page only shows its own cards.
  */
+// Settings typed into number boxes: held as text while typing, so clearing the box doesn't snap back to 0
+const NUMBER_KEYS = ['till_float', 'credit_surcharge_value', 'cash_discount_pct']
+
 export default function AdminSettings({ section = 'salon' }) {
   const { t } = useLanguage()
   const [settings, setSettings] = useState(null)
@@ -206,7 +211,7 @@ export default function AdminSettings({ section = 'salon' }) {
     const websiteUrl = emailSetup.websiteUrl.trim()
     if (websiteUrl && !/^https?:\/\/\S+$/i.test(websiteUrl)) { setEmailSetupOpen(true); throw new Error(t.ad_ceWebBad) }
     const patch = {
-      salon_address: emailSetup.address.trim(), salon_maps_url: mapsUrl, client_email_extra: emailSetup.extra,
+      salon_address: emailSetup.address.trim(), salon_maps_url: mapsUrl, salon_phone: emailSetup.phone.trim(), client_email_extra: emailSetup.extra,
       salon_website_url: websiteUrl, salon_website_label: emailSetup.websiteLabel.trim(),
     }
     await db.updateSettings(patch)
@@ -278,7 +283,8 @@ export default function AdminSettings({ section = 'salon' }) {
     if (!dirty) return
     return runSave(async () => {
       if (changedKeys.length) {
-        const patch = Object.fromEntries(changedKeys.map(k => [k, settings[k]]))
+        // number boxes keep what is being typed as text; save them as numbers (empty = 0)
+        const patch = Object.fromEntries(changedKeys.map(k => [k, NUMBER_KEYS.includes(k) ? (parseFloat(settings[k]) || 0) : settings[k]]))
         try { await db.updateSettings(patch) } catch (err) { throw new Error(err.message || t.ad_saveFailed, { cause: err }) }
         setBaseline(b => ({ ...b, ...patch }))
         notifyLoyaltyChanged()
@@ -326,6 +332,27 @@ export default function AdminSettings({ section = 'salon' }) {
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </div>
+            {/* Same fields as Emails -> email details (salon_address / salon_maps_url): Directions on the client's account page + emails */}
+            <div>
+              <label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-1"><MapPin size={14} /> {t.ad_ceAddress}</label>
+              <input value={emailSetup.address} maxLength={200} onChange={e => setEmailSetup(s => ({ ...s, address: e.target.value }))}
+                placeholder="859 Example St, Toronto, ON M1M 1M1"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+              <p className="text-xs text-gray-400 mt-1">{t.ad_salonAddressHint}</p>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t.ad_ceMaps}</label>
+              <input value={emailSetup.mapsUrl} maxLength={500} inputMode="url" onChange={e => setEmailSetup(s => ({ ...s, mapsUrl: e.target.value }))}
+                placeholder="https://maps.app.goo.gl/..."
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+              <p className="text-xs text-gray-400 mt-1">{t.ad_ceMapsHint}</p>
+            </div>
+            <div>
+              <label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-1"><Phone size={14} /> {t.ad_salonPhone}</label>
+              <PhoneField value={emailSetup.phone} onChange={v => setEmailSetup(s => ({ ...s, phone: v }))} placeholder="416-555-0100"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+              <p className="text-xs text-gray-400 mt-1">{t.ad_salonPhoneHint}</p>
+            </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_taxRate}</label>
               <input
@@ -342,7 +369,7 @@ export default function AdminSettings({ section = 'salon' }) {
               <input
                 type="number" step="1" min="0"
                 value={settings.till_float ?? 150}
-                onChange={e => set('till_float', parseFloat(e.target.value) || 0)}
+                onChange={e => set('till_float', e.target.value)} onBlur={e => set('till_float', parseFloat(e.target.value) || 0)} onFocus={e => e.target.select()}
                 placeholder={fill(t.ad_eg, { x: 150 })}
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
@@ -403,7 +430,7 @@ export default function AdminSettings({ section = 'salon' }) {
                 min="0"
                 max={(settings.credit_surcharge_mode ?? 'percent') === 'percent' ? 100 : undefined}
                 value={settings.credit_surcharge_value ?? ''}
-                onChange={e => set('credit_surcharge_value', parseFloat(e.target.value) || 0)}
+                onChange={e => set('credit_surcharge_value', e.target.value)} onBlur={e => set('credit_surcharge_value', parseFloat(e.target.value) || 0)} onFocus={e => e.target.select()}
                 placeholder={t.ad_zeroOff}
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
@@ -433,7 +460,7 @@ export default function AdminSettings({ section = 'salon' }) {
               min="0"
               max="100"
               value={settings.cash_discount_pct ?? ''}
-              onChange={e => set('cash_discount_pct', parseFloat(e.target.value) || 0)}
+              onChange={e => set('cash_discount_pct', e.target.value)} onBlur={e => set('cash_discount_pct', parseFloat(e.target.value) || 0)} onFocus={e => e.target.select()}
               placeholder={t.ad_zeroOff}
               className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
             />
@@ -476,6 +503,15 @@ export default function AdminSettings({ section = 'salon' }) {
                 value={settings.loyalty_credit_value ?? ''}
                 onChange={e => set('loyalty_credit_value', parseFloat(e.target.value) || 0)}
                 placeholder={fill(t.ad_eg, { x: '10.00' })}
+                className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+            </SettingRow>
+            <SettingRow label={t.ad_rewardGoal} hint={t.ad_rewardGoalH}>
+              <input
+                type="number" step="1" min="0"
+                value={settings.loyalty_reward_goal ?? ''}
+                onChange={e => set('loyalty_reward_goal', Math.max(0, parseInt(e.target.value, 10) || 0))}
+                placeholder={t.ad_zeroOff}
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </SettingRow>

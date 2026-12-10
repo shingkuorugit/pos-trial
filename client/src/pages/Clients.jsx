@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
 import { torontoToday, formatPhone, phoneDigits } from '../utils/calculations.js'
+import PhoneField from '../components/PhoneField.jsx'
 import { Search, UserPlus, X, ChevronDown, Download, Upload, AlertCircle } from 'lucide-react'
 import ExportButton from '../components/ExportButton.jsx'
 import { ClientTabs } from '../components/SectionTabs.jsx'
@@ -616,16 +617,10 @@ export default function Clients() {
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_phone}</label>
-              <input
-                type="tel"
-                placeholder="1 416-555-0101"
+              <PhoneField
                 value={form.phone}
-                onChange={e => setForm(f => ({ ...f, phone: formatPhone(e.target.value) }))}
-                onBlur={e => {
-                  const d = e.target.value.replace(/\D/g, '')
-                  if (d.length === 10) setForm(f => ({ ...f, phone: formatPhone('1' + d) }))
-                }}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+                onChange={v => setForm(f => ({ ...f, phone: v }))}
+                className="w-full border border-gray-300 rounded-lg text-sm bg-white"
               />
             </div>
             <div>

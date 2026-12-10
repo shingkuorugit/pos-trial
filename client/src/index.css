@@ -28,7 +28,7 @@ body {
 .book-themed h1, .book-themed .book-heading { font-family: var(--book-heading-font, inherit); font-weight: var(--book-heading-weight, 700); }
 /* Bars that stick under the header (category chips) take the page background */
 /* Solid (never see-through), so scrolling content can't show behind their text */
-.book-themed .book-sticky { background-color: transparent; top: var(--book-header-h, 3.5rem); scrollbar-width: thin; transition: background-color .15s, box-shadow .15s; }
+.book-themed .book-sticky { background-color: transparent; top: var(--book-header-h, 3.5rem); transition: background-color .15s, box-shadow .15s; }
 /* Pinned under the header (BookingPage useStuck): frosted, so services scrolling underneath stay out of the way */
 .book-themed .book-sticky[data-stuck] {
   background-color: color-mix(in srgb, var(--book-bg, #f9fafb) 78%, transparent);
@@ -58,6 +58,12 @@ body {
 
 /* Date boxes open their calendar on any click (utils/datePickerClick.js) */
 input:is([type="date"], [type="month"], [type="week"], [type="datetime-local"]):not(:disabled):not([readonly]) { cursor: pointer; }
+
+/* Sideways rows with arrow buttons instead of a scrollbar (pages/book/ScrollRow.jsx) */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
 
 /* Short screens (iPad landscape, small laptops): the walk-in checkout uses `short:` to tighten up. */
 @custom-variant short (@media (max-height: 820px));

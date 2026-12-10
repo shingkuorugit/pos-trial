@@ -11,7 +11,7 @@
 // only ever SENDS the email; it never touches appointment data itself.
 // ─────────────────────────────────────────────────────────────────────────────
 import { sendClientEmail } from './email.mjs'
-import { summarize } from './booking.mjs'
+import { summarize, claimFor, bookingEmailMatchesClient } from './booking.mjs'
 import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 import { parseEmailPrefs, STAFF_ACTION_EMAIL } from '../../client/src/utils/emailPrefs.mjs'
@@ -76,11 +76,25 @@ export function createNotifyHandler(getAdmin) {
       const summary = summarize(appt, techMap, new Map(), taxRate)
       const notifyEmails = parseNotifyEmails(s.notify_emails)
 
+      // "Your credits are waiting" card: loyalty on and the client has no online account yet
+      let claim = null
+      if (['confirmed', 'rescheduled'].includes(action.kind) && appt.client_id) {
+        const { data: acct } = await admin.from('client_accounts').select('id').eq('client_id', appt.client_id).maybeSingle()
+        if (!acct && await bookingEmailMatchesClient(admin, appt)) {
+          claim = claimFor({
+            loyaltyOn: String(s.loyalty_enabled ?? '').toLowerCase() === 'true',
+            loyaltySpend: Math.max(0, Number.parseFloat(s.loyalty_spend_threshold) || 0),
+            loyaltyValue: Math.max(0, Number.parseFloat(s.loyalty_credit_value) || 0),
+            loyaltyGoal: Math.max(0, Math.floor(Number(s.loyalty_reward_goal) || 0)),
+          }, summary)
+        }
+      }
       const email = buildClientEmail({
-        kind: action.kind, summary, appt, baseUrl: siteBaseUrl(req),
+        kind: action.kind, summary, appt, baseUrl: siteBaseUrl(req), claim,
         salon: {
           name: salonName, address: s.salon_address, mapsUrl: s.salon_maps_url, extraHtml: s.client_email_extra,
           logoUrl: s.salon_logo_url, websiteUrl: s.salon_website_url, websiteLabel: s.salon_website_label,
+          brandColor: s.brand_color || '', phone: s.salon_phone || s.legal_contact_phone || '', cutoffHours: Number(s.booking_cancel_cutoff_hours ?? 24),
         },
       })
       await sendClientEmail({ to: appt.customer_email, salonName, ...email, replyTo: notifyEmails[0] })

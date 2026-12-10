@@ -19,6 +19,7 @@ import { BlockTimeModal, ConfirmDialog } from '../components/calendar/Dialogs.js
 import WalkInModal from '../components/calendar/WalkInModal.jsx'
 import AppointmentImportModal from '../components/calendar/AppointmentImportModal.jsx'
 import { isFrontDesk } from '../utils/roles.js'
+import { toast } from '../components/Toast.jsx'
 import { quickPricesOf } from '../utils/fairDay.js'
 
 const POLL_MS = 60000
@@ -614,6 +615,11 @@ export default function Calendar() {
                 onChangeRequestHandled={isManager ? async () => { await db.markChangeRequestHandled(panelAppt.id); notifyBookingAlertsChanged(); reload() } : null}
                 quickPricesFor={serviceId => quickPricesOf(services.find(s => s.id === serviceId))}
                 hoursIssues={problemByItem}
+                onSplit={isManager ? async (guestIndex, who) => {
+                  await db.splitBookingGuest(panelAppt.id, guestIndex, who)
+                  toast(t.cal_splitDone.replace('{name}', who.name || t.cal_walkIn))
+                  reload()
+                } : null}
               />
             )}
             {panel.mode === 'view' && !panelAppt && (

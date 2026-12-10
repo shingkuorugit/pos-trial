@@ -11,6 +11,7 @@ import LegalDocument from '../../components/LegalDocument.jsx'
 import { legalInfoFromSettings, privacyPolicy, termsOfService } from '../../utils/legal.mjs'
 import { sanitizeRich, richIsEmpty } from '../../utils/richText.mjs'
 import { isValidEmail } from '../../utils/notifyEmails.mjs'
+import PhoneField from '../../components/PhoneField.jsx'
 
 // Settings → Privacy & terms. The documents themselves are built by
 // utils/legal.mjs (shared with the booking API); this page only stores the
@@ -117,8 +118,8 @@ export default function LegalSettings() {
             </label>
             <label className="text-sm">
               <span className="block font-medium text-gray-700 mb-1">{t.lg_phone}</span>
-              <input type="tel" value={draft.legal_contact_phone} onChange={e => set('legal_contact_phone', e.target.value)}
-                className={`${INPUT} w-full`} placeholder="416-555-0123" />
+              <PhoneField value={draft.legal_contact_phone} onChange={v => set('legal_contact_phone', v)}
+                className={`${INPUT} w-full`} />
             </label>
           </div>
           {!emailOk && <p className="text-xs text-red-600 mt-1">{t.lg_badEmail}</p>}

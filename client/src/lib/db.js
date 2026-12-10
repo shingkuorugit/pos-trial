@@ -302,6 +302,12 @@ export const db = {
       const { data: card } = await supabase.from('gift_cards').select('remaining_balance').eq('code', slip.gift_card_number).maybeSingle()
       if (card) await supabase.from('gift_cards').update({ remaining_balance: Math.round((Number(card.remaining_balance) + gc) * 100) / 100 }).eq('code', slip.gift_card_number)
     }
+    // Take back the loyalty credits this sale earned
+    const earned = Number(slip.loyalty_credits_earned) || 0
+    if (earned > 0 && slip.clientId) {
+      const { data: c } = await supabase.from('clients').select('referral_credits').eq('id', slip.clientId).maybeSingle()
+      if (c) await supabase.from('clients').update({ referral_credits: Math.max(0, (c.referral_credits || 0) - earned) }).eq('id', slip.clientId)
+    }
     // A sale that paid a calendar appointment: put the appointment back in the chair.
     if (appointmentId) {
       await supabase.from('appointments').update({ status: 'started', slip_id: null }).eq('id', appointmentId)
@@ -1299,6 +1305,19 @@ export const db = {
     return data
   },
 
+  /** Split Booking (migration 065): move one guest (guest_index >= 1) of a group booking into a
+   * booking of their own, so they check out on their own slip. Returns the new appointment id. */
+  async splitBookingGuest(apptId, guestIndex, { clientId = null, name = '', phone = '', email = '' } = {}) {
+    const { data, error } = await supabase.rpc('split_appointment_guest', {
+      p_appt: apptId, p_guest: guestIndex, p_client: clientId, p_name: name || null, p_phone: phone || null, p_email: email || null,
+    })
+    if (error) {
+      if (/split_appointment_guest/.test(error.message) && /function|schema cache/i.test(error.message)) throw new Error('Run migration 065 first (Split Booking).')
+      throw new Error(error.message)
+    }
+    return data
+  },
+
   /** Fill in a TBD price on one booked service and keep the appointment total in step. */
   async setAppointmentItemPrice(apptId, itemId, price) {
     const { error } = await supabase.from('appointment_items').update({ price }).eq('id', itemId)
@@ -1429,6 +1448,18 @@ export const db = {
       const { error } = await supabase.from('tech_services')
         .upsert(pairs.slice(i, i + 500), { onConflict: 'tech_id,service_id', ignoreDuplicates: true })
       if (error) throw new Error(error.message)
+    }
+  },
+
+  /** Owner switch "All techs do all services" (migration 064). On = save the
+   * switch and link every active tech to every active service; the DB then links
+   * new techs/services automatically. Off = only the switch; pairs are kept. */
+  async setAllTechsAllServices(on) {
+    if (!on) return this.updateSettings({ all_techs_all_services: 'false' })
+    const { error } = await supabase.rpc('apply_all_techs_all_services')
+    if (error) {
+      if (/function|schema cache/i.test(error.message)) throw new Error('Run migration 064 first (Supabase SQL editor).')
+      throw new Error(error.message)
     }
   },
 
