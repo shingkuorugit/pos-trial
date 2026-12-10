@@ -161,7 +161,7 @@ export default function ManageBooking() {
  * Inside the cancel cutoff the client can't change the booking online, but can
  * send a request; the front desk sees it in the bell and calls them back.
  */
-function ChangeRequest({ booking, cutoffHours, needsCode = false }) {
+export function ChangeRequest({ booking, cutoffHours, needsCode = false }) {
   const [sent, setSent] = useState(booking.changeRequest) // { message, at } | null
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')

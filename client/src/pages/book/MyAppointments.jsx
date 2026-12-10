@@ -4,7 +4,7 @@ import { Loader2, CalendarPlus, KeyRound, Check, ChevronRight } from 'lucide-rea
 import { bookingApi, getSession, clearSession, saveContact, saveFavouriteTechs } from './bookingApi.js'
 import BookShell from './BookShell.jsx'
 import { LoginForm, PasswordInput, PASSWORD_MIN } from './AccountForms.jsx'
-import { RefreshCard, WelcomeCard, RewardsCard, TechsCard, RecentVisits } from './AccountHome.jsx'
+import { RefreshCard, WelcomeCard, RewardsCard, RecentVisits, NextVisitCard } from './AccountHome.jsx'
 
 /** Notes for staff, offers by email (instant) and the rarely needed account settings. */
 function Preferences({ data, onProfile, onSignedOut }) {
@@ -239,10 +239,21 @@ export default function MyAppointments() {
             )}
 
             {data.upcoming.length > 0 && (
+              <NextVisitCard
+                key={data.upcoming[0].token + data.upcoming[0].date + data.upcoming[0].start}
+                booking={data.upcoming[0]}
+                salon={salon}
+                cutoffHours={data.cutoffHours}
+                onRescheduled={next => { replaceUpcoming(data.upcoming[0].token, next); setNotice('Your booking has been moved.') }}
+                onCancelled={() => { replaceUpcoming(data.upcoming[0].token, null); setNotice('Your booking has been cancelled.') }}
+              />
+            )}
+
+            {data.upcoming.length > 1 && (
               <section>
-                <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2 px-1">Upcoming</h2>
+                <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2 px-1">Also coming up</h2>
                 <div className="flex flex-col gap-3">
-                  {data.upcoming.map(b => (
+                  {data.upcoming.slice(1).map(b => (
                     <UpcomingCard
                       key={b.token}
                       booking={b}
@@ -261,7 +272,6 @@ export default function MyAppointments() {
 
             {welcome ? <WelcomeCard loyalty={data.loyalty} /> : data.upcoming.length === 0 && <RefreshCard data={data} salon={salon} />}
             <RewardsCard loyalty={data.loyalty} salonName={salon?.salonName} />
-            <TechsCard data={data} onProfile={onProfile} welcome={welcome} />
             <RecentVisits data={data} salon={salon} />
             <Preferences data={data} onSignedOut={() => { clearSession(); setSession(null); setData(null) }} onProfile={onProfile} />
 

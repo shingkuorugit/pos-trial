@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Gift, Plus, Loader2 } from 'lucide-react'
+import { Gift, Loader2, CalendarPlus, Clock, MapPin, CalendarX } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
-import { formatDateLabel, formatMinutes } from '../../utils/schedule.mjs'
+import { formatDateLabel, formatMinutes, salonToUtc } from '../../utils/schedule.mjs'
+import { buildIcs } from '../../utils/icsFile.mjs'
+import DateTimePicker from './DateTimePicker.jsx'
+import { ChangeRequest } from './ManageBooking.jsx'
 import { lastRebookable, visitToItems, visitTech, rebookLink, sinceText, firstOpenings } from '../../utils/rebook.mjs'
-import { bookingApi, getSession } from './bookingApi.js'
+import { bookingApi } from './bookingApi.js'
 import TechAvatar from './TechAvatar.jsx'
 
 // Cards for the signed-in client's home (My Appointments). `salon` = booking API config
@@ -12,7 +15,6 @@ import TechAvatar from './TechAvatar.jsx'
 
 const CARD = 'bg-white rounded-2xl border border-gray-200'
 const EYEBROW = 'text-xs font-semibold uppercase tracking-[0.12em]'
-export const MAX_FAVOURITES = 3
 
 const lineFor = (items, techId) => items.flatMap(it => [
   { serviceId: it.mainId, techId, asAddon: false },
@@ -88,7 +90,8 @@ export function WelcomeCard({ loyalty }) {
 export function RewardsCard({ loyalty, salonName }) {
   const [how, setHow] = useState(false)
   if (!loyalty) return null
-  const { credits, value, spend } = loyalty
+  const { credits, value, spend, goal = 0 } = loyalty
+  const left = Math.max(0, goal - credits)
   return (
     <div className={`${CARD} p-5`}>
       <div className="flex items-center justify-between gap-3">
@@ -96,97 +99,30 @@ export function RewardsCard({ loyalty, salonName }) {
         <button type="button" onClick={() => setHow(h => !h)} className="text-sm text-pink-700 underline">{how ? 'Close' : 'How it works'}</button>
       </div>
       <p className="mt-3"><span className="text-4xl font-bold text-gray-900">{credits}</span> <span className="text-gray-500">credit{credits === 1 ? '' : 's'}</span></p>
-      {value > 0 && (
+      {goal > 0 ? (
+        <>
+          {/* Progress to the owner's reward goal (Admin -> Loyalty -> Reward goal); credits can still be used any time */}
+          <div className="mt-3 h-2.5 rounded-full bg-pink-100 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={Math.min(credits, goal)}>
+            <div className="h-full rounded-full bg-pink-700 transition-all" style={{ width: `${Math.max(credits > 0 ? 4 : 0, Math.min(100, (credits / goal) * 100))}%` }} />
+          </div>
+          <p className="text-sm text-gray-700 mt-2">
+            {left === 0
+              ? <>Goal reached{value > 0 ? <>: <strong>{fmt(credits * value)} off</strong></> : ''}. Just ask at checkout.</>
+              : <><strong>{left} more credit{left === 1 ? '' : 's'}</strong>{value > 0 ? ` to ${fmt(goal * value)} off` : ' to your goal'}{spend > 0 ? ` (about $${(left * spend).toFixed(0)} more in services)` : ''}.</>}
+          </p>
+        </>
+      ) : value > 0 && (
         <p className="text-sm text-gray-700 mt-1">
-          {credits > 0 ? <>Worth <strong>{fmt(credits * value)} off</strong> — just ask at checkout.</> : `Each credit is worth ${fmt(value)} off a visit.`}
+          {credits > 0 ? <>Worth <strong>{fmt(credits * value)} off</strong>. Just ask at checkout.</> : `Each credit is worth ${fmt(value)} off a visit.`}
         </p>
       )}
       {how && (
         <p className="text-sm text-gray-600 bg-gray-50 rounded-xl px-3 py-2.5 mt-3">
           {spend > 0 ? `You earn 1 credit for every $${spend.toFixed(0)} you spend on services. ` : 'The salon adds credits to your account. '}
-          {value > 0 ? `Each credit takes ${fmt(value)} off a visit; tell us at checkout when you'd like to use them.` : 'Ask at checkout to use them.'}
+          {value > 0 ? `Each credit takes ${fmt(value)} off a visit; tell us at checkout when you'd like to use them` : 'Ask at checkout to use them'}
+          {goal > 0 ? ', any time. You don\'t have to wait for the goal.' : '.'}
         </p>
       )}
-    </div>
-  )
-}
-
-/**
- * Favourite professionals (max 3, shown first when booking) with a Book button each.
- * Edits save immediately. `welcome` = new account: open the picker straight away, with Skip.
- */
-export function TechsCard({ data, onProfile, welcome }) {
-  const techs = data.techs ?? []
-  const favIds = (data.profile.preferredTechIds ?? []).filter(id => techs.some(t => t.id === id))
-  const [skipped, setSkipped] = useState(() => { try { return localStorage.getItem('fav_skip') === '1' } catch { return false } })
-  const [editing, setEditing] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  if (!techs.length) return null
-  if (welcome && skipped && !favIds.length) return null
-  const picking = editing || (welcome && !favIds.length)
-
-  async function toggle(id) {
-    setError('')
-    const next = favIds.includes(id) ? favIds.filter(x => x !== id) : [...favIds, id]
-    if (next.length > MAX_FAVOURITES) { setError(`You can pick up to ${MAX_FAVOURITES}.`); return }
-    setBusy(true)
-    try {
-      const res = await bookingApi('account-update', { session: getSession(), preferredTechIds: next })
-      onProfile(res.profile)
-    } catch (err) { setError(err.message) } finally { setBusy(false) }
-  }
-  function skip() {
-    try { localStorage.setItem('fav_skip', '1') } catch { /* ignore */ }
-    setSkipped(true)
-  }
-
-  return (
-    <div className={`${CARD} p-5`}>
-      <div className="flex items-center justify-between gap-3">
-        <p className="font-semibold text-gray-900">Your professionals</p>
-        {picking
-          ? (welcome && !favIds.length ? <button type="button" onClick={skip} className="text-sm text-pink-700 underline">Skip</button>
-            : <button type="button" onClick={() => setEditing(false)} className="text-sm text-pink-700 underline">Done</button>)
-          : <button type="button" onClick={() => setEditing(true)} className="text-sm text-pink-700 underline">Edit</button>}
-      </div>
-      {picking ? (
-        <>
-          <p className="text-sm text-gray-500 mt-1 mb-3">Pick up to {MAX_FAVOURITES}. They'll show first when you book.</p>
-          <div className="flex flex-wrap gap-2">
-            {techs.map(t => {
-              const on = favIds.includes(t.id)
-              return (
-                <button key={t.id} type="button" disabled={busy} onClick={() => toggle(t.id)} aria-pressed={on}
-                  className={`flex items-center gap-2 rounded-full border pl-1 pr-4 py-1 text-sm disabled:opacity-60 ${on ? 'border-pink-600 bg-pink-50 text-pink-800 font-semibold' : 'border-gray-200 text-gray-800 hover:border-gray-300'}`}>
-                  <TechAvatar name={t.name} photoUrl={t.photoUrl} color={t.color} size="w-8 h-8 text-xs" />
-                  {t.name}
-                </button>
-              )
-            })}
-          </div>
-        </>
-      ) : (
-        <div className="grid grid-cols-3 gap-3 mt-4">
-          {favIds.map(id => {
-            const t = techs.find(x => x.id === id)
-            return (
-              <div key={id} className="flex flex-col items-center gap-2 min-w-0">
-                <TechAvatar name={t.name} photoUrl={t.photoUrl} color={t.color} size="w-16 h-16 text-xl" />
-                <p className="text-sm font-medium text-gray-900 truncate max-w-full">{t.name}</p>
-                <Link to={rebookLink({ techId: id })} className="w-full text-center rounded-xl border border-pink-200 bg-pink-50/60 py-2 text-sm font-semibold text-pink-700 hover:border-pink-400">Book</Link>
-              </div>
-            )
-          })}
-          {favIds.length < MAX_FAVOURITES && (
-            <button type="button" onClick={() => setEditing(true)} className="flex flex-col items-center gap-2 text-gray-500 hover:text-pink-700">
-              <span className="w-16 h-16 rounded-full border-2 border-dashed border-pink-200 flex items-center justify-center text-pink-700"><Plus size={20} /></span>
-              <span className="text-sm">Add</span>
-            </button>
-          )}
-        </div>
-      )}
-      {error && <p className="text-sm text-red-600 mt-2">{error}</p>}
     </div>
   )
 }
@@ -225,6 +161,153 @@ export function RecentVisits({ data, salon }) {
           )
         })}
       </div>
+    </div>
+  )
+}
+
+/** One row per guest: their services joined with "+", and who is doing them. */
+function visitRows(booking) {
+  return (booking.guests ?? []).map(g => {
+    const techs = [...new Set(g.services.map(x => x.tech).filter(Boolean))]
+    return { key: g.index, guest: booking.guests.length > 1 ? g.name : null, title: g.services.map(x => x.name).join(' + '), techs }
+  })
+}
+
+function downloadIcs(booking, salon) {
+  const rows = visitRows(booking)
+  const what = rows.map(r => r.title).join(', ')
+  const who = [...new Set(rows.flatMap(r => r.techs))].filter(x => x !== 'Any professional')
+  const text = buildIcs({
+    uid: `${booking.code || booking.token}@booking`,
+    title: `${what}${who.length ? ` with ${who.join(', ')}` : ''}${salon?.salonName ? ` — ${salon.salonName}` : ''}`,
+    start: salonToUtc(booking.date, booking.start),
+    end: salonToUtc(booking.date, booking.end),
+    location: [salon?.salonName, salon?.address].filter(Boolean).join(', '),
+    description: booking.code ? `Booking ID: ${booking.code}` : '',
+  })
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `appointment-${booking.date}.ics`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/**
+ * The client's next booking, big: date, time + length, services with their tech,
+ * then Add to calendar / Reschedule / Directions and "Need to cancel?".
+ * Reschedule and cancel work like Manage booking (booking ID needed; inside the
+ * cutoff they become a change request to the salon).
+ */
+export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCancelled }) {
+  const [mode, setMode] = useState(null) // 'reschedule' | 'cancel' | 'request' | null
+  const [slot, setSlot] = useState(null)
+  const [refresh, setRefresh] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const techByName = new Map((salon?.techs ?? []).map(t => [t.name, t]))
+  const canReschedule = booking.canChange && booking.code && salon?.today
+  const canCancel = booking.canCancel && booking.code
+  const minutes = (booking.end ?? booking.start) - booking.start
+
+  async function cancel() {
+    setBusy(true); setError('')
+    try { await bookingApi('cancel', { token: booking.token, code: booking.code }); onCancelled() } catch (err) { setError(err.message); setBusy(false) }
+  }
+  async function reschedule() {
+    setBusy(true); setError('')
+    try {
+      const next = await bookingApi('reschedule', { token: booking.token, code: booking.code, date: slot.date, start: slot.start })
+      setMode(null); setSlot(null); setBusy(false)
+      onRescheduled(next)
+    } catch (err) {
+      setError(err.message)
+      if (err.code === 'TAKEN') { setSlot(null); setRefresh(k => k + 1) }
+      setBusy(false)
+    }
+  }
+
+  const btn = 'flex flex-col items-center justify-center gap-1.5 rounded-2xl bg-white px-2 py-3 text-sm font-semibold text-pink-800 hover:bg-pink-50 text-center leading-tight'
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="rounded-2xl bg-pink-800 text-white p-5">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-pink-100">Your next visit</p>
+          {booking.status === 'pending' && <span className="text-[11px] font-semibold rounded-full bg-amber-100 text-amber-900 px-2.5 py-1">Waiting for the salon to confirm</span>}
+        </div>
+        <h2 className="book-heading text-3xl font-semibold mt-3">{formatDateLabel(booking.date, { weekday: 'short', month: 'short', day: 'numeric' })}</h2>
+        <p className="text-lg font-semibold mt-1">{formatMinutes(booking.start)}{minutes > 0 ? ` · ${minutes} min` : ''}</p>
+
+        <div className="mt-4 flex flex-col gap-2">
+          {visitRows(booking).map(r => {
+            const tech = r.techs.length === 1 ? techByName.get(r.techs[0]) : null
+            return (
+              <div key={r.key} className="flex items-center gap-3 rounded-2xl bg-white/15 px-3 py-3">
+                {tech
+                  ? <TechAvatar name={tech.name} photoUrl={tech.photoUrl} color={tech.color} size="w-11 h-11 text-base" />
+                  : <span className="w-11 h-11 rounded-full bg-white/25 flex items-center justify-center text-base font-semibold shrink-0">{(r.techs[0] ?? '?').slice(0, 1)}</span>}
+                <div className="min-w-0">
+                  <p className="font-semibold leading-snug">{r.guest ? `${r.guest}: ` : ''}{r.title}</p>
+                  {r.techs.length > 0 && <p className="text-sm text-pink-100">with {r.techs.join(', ')}</p>}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          <button type="button" onClick={() => downloadIcs(booking, salon)} className={btn}><CalendarPlus size={20} /> Add to calendar</button>
+          <button type="button" onClick={() => { setError(''); setMode(m => (m === (canReschedule ? 'reschedule' : 'request') ? null : canReschedule ? 'reschedule' : 'request')) }} className={btn}><Clock size={20} /> Reschedule</button>
+          {salon?.directionsUrl
+            ? <a href={salon.directionsUrl} target="_blank" rel="noopener noreferrer" className={btn}><MapPin size={20} /> Directions</a>
+            : <span className={`${btn} opacity-50`} title="The salon hasn't added its address yet"><MapPin size={20} /> Directions</span>}
+        </div>
+        <button type="button" onClick={() => { setError(''); setMode(m => (m === 'cancel' || m === 'request' ? null : canCancel ? 'cancel' : 'request')) }}
+          className="mt-4 block mx-auto text-sm text-pink-100 underline hover:text-white">Need to cancel?</button>
+      </div>
+
+      {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
+
+      {mode === 'cancel' && (
+        <div className="bg-white rounded-2xl border border-gray-200 p-4">
+          <p className="text-sm font-medium text-red-800 flex items-center gap-1.5"><CalendarX size={16} /> Cancel this appointment?</p>
+          <div className="flex gap-2 mt-3">
+            <button type="button" onClick={() => setMode(null)} className="flex-1 bg-white border border-gray-300 rounded-xl py-2.5 text-sm font-medium text-gray-700">Keep it</button>
+            <button type="button" onClick={cancel} disabled={busy} className="flex-1 bg-red-600 text-white rounded-xl py-2.5 text-sm font-semibold hover:bg-red-700 disabled:opacity-60">
+              {busy ? 'Cancelling…' : 'Yes, cancel'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mode === 'request' && (
+        <div className="bg-white rounded-2xl border border-gray-200 p-4">
+          <ChangeRequest booking={booking} cutoffHours={cutoffHours} needsCode={booking.canChange && !booking.code} />
+        </div>
+      )}
+
+      {mode === 'reschedule' && (
+        <div className="bg-white rounded-2xl border border-gray-200 p-4">
+          <p className="font-semibold text-gray-900 mb-3">Pick a new time</p>
+          <DateTimePicker
+            today={salon.today}
+            lastDate={salon.lastDate}
+            refreshKey={refresh}
+            selected={slot}
+            onSelect={setSlot}
+            fetchSlots={(from, days) => bookingApi('reschedule-availability', { token: booking.token, code: booking.code, from, days })}
+          />
+          <div className="flex gap-2 mt-4">
+            <button type="button" onClick={() => setMode(null)} className="flex-1 border border-gray-300 rounded-xl py-2.5 text-sm font-medium text-gray-700">Back</button>
+            <button type="button" onClick={reschedule} disabled={!slot || busy}
+              className="flex-1 bg-pink-600 text-white rounded-xl py-2.5 text-sm font-semibold hover:bg-pink-700 disabled:opacity-40">
+              {busy ? 'Saving…' : 'Confirm new time'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

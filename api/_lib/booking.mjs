@@ -30,7 +30,7 @@ import { legalInfoFromSettings, legalDocument } from '../../client/src/utils/leg
 import { sendStaffNotification, sendClientEmail, emailConfigured } from './email.mjs'
 import { randomUUID } from 'node:crypto'
 import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, alertEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
-import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
+import { buildClientEmail, siteBaseUrl, salonLinks } from './clientEmail.mjs'
 import {
   googleConfigured, newState, buildAuthUrl, redirectUri, stateCookie, clearStateCookie, readStateCookie, readIdToken, landingUrl, failUrl, GOOGLE_TOKEN_URL,
   cleanCtx, ctxCookie, clearCtxCookie, readCtxCookie,
@@ -162,6 +162,7 @@ async function loadSettings(admin) {
     loyaltyOn: String(s.loyalty_enabled ?? '').toLowerCase() === 'true',
     loyaltyValue: Math.max(0, Number.parseFloat(s.loyalty_credit_value) || 0),
     loyaltySpend: Math.max(0, Number.parseFloat(s.loyalty_spend_threshold) || 0),
+    loyaltyGoal: Math.max(0, Math.floor(Number(s.loyalty_reward_goal) || 0)),
     // Per-email switches (default all OFF) — utils/emailPrefs.mjs
     emailPrefs: parseEmailPrefs(s.email_prefs),
     // Shown in client emails (Admin → Settings → Client Confirmation Emails → Set up)
@@ -866,6 +867,9 @@ const actions = {
       enabled: true,
       googleEnabled,
       salonName: settings.salonName,
+      // "Directions" on a client's next visit (same link as the confirmation email)
+      directionsUrl: salonLinks({ address: settings.address, mapsUrl: settings.mapsUrl }).directions || null,
+      address: settings.address || null,
       brand,
       tracking,
       maxGroup: settings.maxGroup,
@@ -1204,7 +1208,7 @@ const actions = {
     const catalog = await loadCatalog(admin)
     return {
       profile: profileOf(acct), upcoming, history, historyLocked, emailEnabled, cutoffHours: settings.cutoffHours,
-      loyalty: settings.loyaltyOn ? { credits: Math.max(0, Number(acct.client.referral_credits) || 0), value: settings.loyaltyValue, spend: settings.loyaltySpend } : null,
+      loyalty: settings.loyaltyOn ? { credits: Math.max(0, Number(acct.client.referral_credits) || 0), value: settings.loyaltyValue, spend: settings.loyaltySpend, goal: settings.loyaltyGoal } : null,
       // Techs a client can pick as "preferred" (the ones bookable online)
       techs: catalog.techs.map(t => ({ id: t.id, name: t.name, color: techColor(t), photoUrl: techPhoto(t) })),
     }

@@ -481,6 +481,15 @@ export default function AdminSettings({ section = 'salon' }) {
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </SettingRow>
+            <SettingRow label={t.ad_rewardGoal} hint={t.ad_rewardGoalH}>
+              <input
+                type="number" step="1" min="0"
+                value={settings.loyalty_reward_goal ?? ''}
+                onChange={e => set('loyalty_reward_goal', Math.max(0, parseInt(e.target.value, 10) || 0))}
+                placeholder={t.ad_zeroOff}
+                className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+            </SettingRow>
             {parseFloat(settings.loyalty_spend_threshold) > 0 && parseFloat(settings.loyalty_credit_value) > 0 && (
               <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2">
                 {fill(t.ad_loyaltyN, { a: parseFloat(settings.loyalty_spend_threshold).toFixed(0), b: parseFloat(settings.loyalty_credit_value).toFixed(2) })}
