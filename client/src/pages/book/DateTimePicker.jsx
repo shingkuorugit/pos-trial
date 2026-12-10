@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import { addDays, formatDateLabel, formatMinutes } from '../../utils/schedule.mjs'
+import ScrollRow from './ScrollRow.jsx'
 
 const WINDOW = 14
 
@@ -65,7 +66,7 @@ export default function DateTimePicker({ today, lastDate, fetchSlots, selected, 
         </div>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto pb-2 -mx-4 px-4 snap-x">
+      <ScrollRow className="-mx-4" innerClassName="gap-2 px-4 py-0.5 snap-x scroll-px-4">
         {days.map(d => {
           const has = data?.slots[d]?.length > 0
           const active = d === date
@@ -86,7 +87,7 @@ export default function DateTimePicker({ today, lastDate, fetchSlots, selected, 
             </button>
           )
         })}
-      </div>
+      </ScrollRow>
 
       {afterDates && <div className="mt-6">{afterDates}</div>}
 

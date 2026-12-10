@@ -1299,6 +1299,19 @@ export const db = {
     return data
   },
 
+  /** Split Booking (migration 065): move one guest (guest_index >= 1) of a group booking into a
+   * booking of their own, so they check out on their own slip. Returns the new appointment id. */
+  async splitBookingGuest(apptId, guestIndex, { clientId = null, name = '', phone = '', email = '' } = {}) {
+    const { data, error } = await supabase.rpc('split_appointment_guest', {
+      p_appt: apptId, p_guest: guestIndex, p_client: clientId, p_name: name || null, p_phone: phone || null, p_email: email || null,
+    })
+    if (error) {
+      if (/split_appointment_guest/.test(error.message) && /function|schema cache/i.test(error.message)) throw new Error('Run migration 065 first (Split Booking).')
+      throw new Error(error.message)
+    }
+    return data
+  },
+
   /** Fill in a TBD price on one booked service and keep the appointment total in step. */
   async setAppointmentItemPrice(apptId, itemId, price) {
     const { error } = await supabase.from('appointment_items').update({ price }).eq('id', itemId)

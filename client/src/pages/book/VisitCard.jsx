@@ -1,3 +1,4 @@
+import { Sparkles } from 'lucide-react'
 import { formatDateLabel, formatMinutes } from '../../utils/schedule.mjs'
 import { visitRows } from './visitParts.js'
 import TechAvatar from './TechAvatar.jsx'
@@ -29,10 +30,12 @@ export function VisitHero({ eyebrow, booking, salon, corner = null, onToggle, ex
             <div key={r.key} className="flex items-center gap-3 rounded-2xl bg-white/15 px-3 py-3">
               {tech
                 ? <TechAvatar name={tech.name} photoUrl={tech.photoUrl} color={tech.color} size="w-11 h-11 text-base" />
-                : <span className="w-11 h-11 rounded-full bg-white/25 flex items-center justify-center text-base font-semibold shrink-0">{(r.techs[0] ?? '?').slice(0, 1)}</span>}
+                : <span className="w-11 h-11 rounded-full bg-white/25 flex items-center justify-center text-base font-semibold shrink-0">
+                  {r.techs.length === 1 && r.techs[0] !== 'Any professional' ? r.techs[0].slice(0, 1) : <Sparkles size={18} />}
+                </span>}
               <div className="min-w-0">
                 <p className="font-semibold leading-snug">{r.guest ? `${r.guest}: ` : ''}{r.title}</p>
-                {r.techs.length > 0 && <p className="text-sm text-pink-100">with {r.techs.join(', ')}</p>}
+                {r.techs.length > 0 && <p className="text-sm text-pink-100">{r.techs.every(x => x === 'Any professional') ? 'Any available professional' : `with ${r.techs.join(', ')}`}</p>}
               </div>
             </div>
           )

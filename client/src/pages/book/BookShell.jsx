@@ -54,13 +54,13 @@ export default function BookShell({ salonName, title, onBack, children, footer, 
               <ChevronLeft size={22} />
             </button>
           ) : <span className="w-2" />}
-          {brand?.logoUrl && (
-            <img src={brand.logoUrl} alt={bigLogo ? salonName || '' : ''} className={`object-contain shrink-0 ${bigLogo ? 'h-11 max-w-[170px]' : 'h-9 max-w-[96px]'}`} />
-          )}
-          <div className="min-w-0 flex-1">
-            {/* A big logo already shows the salon's name */}
-            {!bigLogo && <p className="text-[11px] font-semibold text-pink-600 uppercase tracking-wide truncate">{salonName || ' '}</p>}
-            <p className={`book-heading font-bold text-gray-900 truncate ${bigLogo ? 'text-sm' : 'text-base -mt-0.5'}`}>{title}</p>
+          {/* Top-left: only the salon's logo (fitted to the corner), or nothing. The page itself says where you are. */}
+          <div className="min-w-0 flex-1 flex items-center">
+            {brand?.logoUrl && (
+              <Link to="/book" className="block min-w-0" aria-label={salonName ? `${salonName} – book online` : 'Book online'}>
+                <img src={brand.logoUrl} alt={salonName || ''} className={`block object-contain object-left w-auto max-w-full ${bigLogo ? 'h-12' : 'h-10'}`} />
+              </Link>
+            )}
           </div>
           <nav className="flex items-center gap-3 shrink-0">
             <Link to="/book/manage" className="text-xs font-medium text-gray-500 hover:text-pink-600 whitespace-nowrap">Manage booking</Link>
