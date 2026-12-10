@@ -25,6 +25,7 @@ import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 import { parseEmailPrefs } from '../../client/src/utils/emailPrefs.mjs'
 import { brandFromSettings } from '../../client/src/utils/branding.mjs'
 import { normalizeGtmId } from '../../client/src/utils/tracking.mjs'
+import { normalizePhone } from '../../client/src/utils/phone.mjs'
 import { legalInfoFromSettings, legalDocument } from '../../client/src/utils/legal.mjs'
 import { sendStaffNotification, sendClientEmail, emailConfigured } from './email.mjs'
 import { randomUUID } from 'node:crypto'
@@ -66,11 +67,6 @@ const num = (v, d) => (v == null || v === '' || isNaN(Number(v)) ? d : Number(v)
 
 function phoneDigits(p) { return String(p ?? '').replace(/\D/g, '').slice(-10) }
 
-function formatPhone(p) {
-  const d = String(p ?? '').replace(/\D/g, '')
-  const full = d.length === 10 ? '1' + d : d.slice(0, 11)
-  return `${full[0]} ${full.slice(1, 4)}-${full.slice(4, 7)}-${full.slice(7)}`
-}
 
 function normName(s) {
   return String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd')
@@ -432,12 +428,12 @@ function validCustomer(c) {
   const firstName = String(c?.firstName ?? '').trim().slice(0, 60)
   const lastName = String(c?.lastName ?? '').trim().slice(0, 60)
   const email = String(c?.email ?? '').trim().toLowerCase().slice(0, 120)
-  const digits = String(c?.phone ?? '').replace(/\D/g, '')
+  const phone = normalizePhone(c?.phone)
   const notes = String(c?.notes ?? '').trim().slice(0, 500)
   if (!firstName || !lastName) throw new PublicError(400, 'Please enter your first and last name.')
-  if (!(digits.length === 10 || (digits.length === 11 && digits[0] === '1'))) throw new PublicError(400, 'Please enter a valid 10-digit phone number.')
+  if (!phone) throw new PublicError(400, 'Please enter a valid phone number.')
   if (!EMAIL_RE.test(email)) throw new PublicError(400, 'Please enter a valid email address.')
-  return { firstName, lastName, email, phone: formatPhone(digits), notes }
+  return { firstName, lastName, email, phone, notes }
 }
 
 // ── Clients ─────────────────────────────────────────────────────────────────
@@ -1013,7 +1009,7 @@ const actions = {
     } else {
       const digits = phoneDigits(body.phone)
       const last = normName(body.lastName)
-      if (digits.length < 10 || !last) throw new PublicError(400, 'Enter your phone number and last name.')
+      if (digits.length < 6 || !last) throw new PublicError(400, 'Enter your phone number and last name.')
 
       const rows = check(await admin.from('appointments').select('*, items:appointment_items(*)')
         .ilike('customer_phone', `%${digits.slice(-4)}`).order('created_at', { ascending: false }).limit(300), 'lookup')

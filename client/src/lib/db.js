@@ -1432,6 +1432,18 @@ export const db = {
     }
   },
 
+  /** Owner switch "All techs do all services" (migration 064). On = save the
+   * switch and link every active tech to every active service; the DB then links
+   * new techs/services automatically. Off = only the switch; pairs are kept. */
+  async setAllTechsAllServices(on) {
+    if (!on) return this.updateSettings({ all_techs_all_services: 'false' })
+    const { error } = await supabase.rpc('apply_all_techs_all_services')
+    if (error) {
+      if (/function|schema cache/i.test(error.message)) throw new Error('Run migration 064 first (Supabase SQL editor).')
+      throw new Error(error.message)
+    }
+  },
+
   /** Things to check after an import: { techs: [...], services: [...], shifts: [...], booking: [...] } */
   async getSetupReview() {
     const { data, error } = await supabase.from('setup_review').select('area, items')

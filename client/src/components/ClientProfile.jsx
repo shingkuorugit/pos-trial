@@ -4,6 +4,7 @@ import { X, ChevronDown, ChevronUp, Check } from 'lucide-react'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt, formatPhone } from '../utils/calculations.js'
+import PhoneField from './PhoneField.jsx'
 import { formatMinutes, utcToSalon } from '../utils/schedule.mjs'
 import { formatDate, formatClientId } from '../utils/clientFormat.js'
 import { useLoyaltyOn } from '../hooks/useLoyalty.js'
@@ -311,9 +312,9 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
               {!hide && <>
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_phone}</label>
-                <input type="tel" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
-                  placeholder="1 416-555-0101" disabled={!!client.phone && !unlocked.phone}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-100 disabled:text-gray-500" />
+                <PhoneField value={form.phone} onChange={v => setForm(f => ({ ...f, phone: v }))}
+                  disabled={!!client.phone && !unlocked.phone}
+                  className="w-full border border-gray-300 rounded-lg text-sm bg-white" />
                 {client.phone && !unlocked.phone && (
                   <p className="text-xs text-gray-500 mt-1">
                     {isOwner

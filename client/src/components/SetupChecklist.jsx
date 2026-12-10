@@ -26,6 +26,7 @@ export function buildSteps(d, t) {
   const bookable = activeServices.filter(x => (x.bookable_online ?? true) && !pureAddon(x))
   const servedBy = id => (d.techServices ?? []).some(r => r.service_id === id && techIds.has(r.tech_id))
   const noTech = d.techServices == null ? [] : bookable.filter(x => !servedBy(x.id))
+  const techNoSvc = d.techServices == null ? [] : activeTechs.filter(x => !d.techServices.some(r => r.tech_id === x.id))
   const missingHours = d.patterns == null ? [] : activeTechs.filter(x => !withHours.has(x.id))
   const unknown = v => v == null
 
@@ -35,8 +36,8 @@ export function buildSteps(d, t) {
     { key: 'techs', to: '/admin/techs', done: activeTechs.length > 0, n: activeTechs.length },
     { key: 'hours', to: '/staff-hours', done: !unknown(d.patterns) && activeTechs.length > 0 && missingHours.length === 0,
       left: missingHours.map(x => x.name) },
-    { key: 'whoDoes', to: '/admin/services', done: !unknown(d.techServices) && bookable.length > 0 && noTech.length === 0,
-      left: noTech.map(x => x.name) },
+    { key: 'whoDoes', to: '/admin/services', done: !unknown(d.techServices) && bookable.length > 0 && noTech.length === 0 && techNoSvc.length === 0,
+      left: [...noTech.map(x => x.name), ...techNoSvc.map(x => x.name + ' (no services)')] },
     { key: 'logins', to: '/admin/logins', done: (d.logins ?? 0) >= 2 },
   ]
   const optional = [

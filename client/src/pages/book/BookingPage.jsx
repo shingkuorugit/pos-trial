@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, Clock, Sparkles, Users, ArrowDownUp, AlertTriangle, Image as ImageIcon, Trash2 } from 'lucide-react'
-import { fmt, formatPhone } from '../../utils/calculations.js'
+import { fmt } from '../../utils/calculations.js'
+import PhoneField from '../../components/PhoneField.jsx'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
 import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession, loadFavouriteTechs } from './bookingApi.js'
 import { CreateAccountForm, MarketingCheckbox, GoogleButton, OrDivider } from './AccountForms.jsx'
@@ -11,8 +12,9 @@ import { AccentText } from './BookTheme.jsx'
 import { pushBookingComplete } from './gtm.js'
 import DateTimePicker from './DateTimePicker.jsx'
 
-const STEPS = ['services', 'techs', 'time', 'details', 'done']
-const TITLES = { services: 'Select services', techs: 'Select professional', time: 'Select time', details: 'Review & confirm', done: 'Booking confirmed' }
+// Professionals are chosen on the time step (solo and groups), so the slots update live.
+const STEPS = ['services', 'time', 'details', 'done']
+const TITLES = { services: 'Select services', time: 'Professional & time', details: 'Review & confirm', done: 'Booking confirmed' }
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
 // A guest's picks are a list of items: each a main service + its chosen add-ons.
@@ -138,16 +140,7 @@ export default function BookingPage() {
   const stay = guests.length > 1 ? maxStay : 0
 
   // Same professional requested for more than one person → they can't all start together.
-  const sharedTech = useMemo(() => {
-    const seen = new Map()
-    for (const [gi, g] of guests.entries()) {
-      for (const id of new Set(Object.values(g.techs).filter(Boolean))) {
-        if (seen.has(id) && seen.get(id) !== gi) return id
-        seen.set(id, gi)
-      }
-    }
-    return null
-  }, [guests])
+  const sharedTech = useMemo(() => findSharedTech(guests), [guests])
 
   const planReady = Boolean(slot && plan && plan.date === slot.date && plan.start === slot.start)
   const planData = planReady ? plan.data : null
@@ -269,13 +262,18 @@ export default function BookingPage() {
     setSoloTechId(null)
   }
 
+  // Group: one tech per guest's service, chosen on the time step; the times reload at once.
   function setTech(gi, mainId, techId) {
+    const next = guests.map((g, i) => (i === gi ? { ...g, techs: { ...g.techs, [mainId]: techId } } : g))
+    setGuests(next)
+    // Same person for two guests can't start together → switch on "take turns" (once).
+    if (maxStay === 0 && findSharedTech(next) && !findSharedTech(guests)) setMaxStay(DEFAULT_STAY)
     setSlot(null)
-    setGuests(gs => gs.map((g, i) => (i === gi ? { ...g, techs: { ...g.techs, [mainId]: techId } } : g)))
+    setTimeError('')
+    setSlotRefresh(k => k + 1)
   }
 
-  // Solo skips the separate Professionals step — tech is chosen on the time step instead.
-  const activeSteps = guests.length > 1 ? STEPS : STEPS.filter(s => s !== 'techs')
+  const activeSteps = STEPS
 
   function back() {
     const i = activeSteps.indexOf(step)
@@ -361,12 +359,10 @@ export default function BookingPage() {
       <FooterBar
         left={serviceCount ? <><span className="font-bold text-gray-900">{totalText(total, priceVaries)}</span><span className="text-xs text-gray-500 block">{serviceCount} service{serviceCount === 1 ? '' : 's'}{guests.length > 1 ? ` · ${guests.length} people` : ''}</span></> : <span className="text-sm text-gray-500">Choose a service</span>}
         disabled={!allGuestsHaveServices}
-        onClick={() => (guests.length > 1 ? setStep('techs') : goToTime())}
+        onClick={goToTime}
         label="Continue"
       />
     )
-  } else if (step === 'techs') {
-    footer = <FooterBar left={<span className="font-bold text-gray-900">{totalText(total, priceVaries)}</span>} onClick={goToTime} label="Continue" />
   } else if (step === 'time') {
     footer = (
       <FooterBar
@@ -436,6 +432,7 @@ export default function BookingPage() {
                             {it.addonIds.length > 0 && (
                               <p className="text-xs text-gray-500">+ {it.addonIds.map(id => serviceMap.get(id)?.name).filter(Boolean).join(', ')}</p>
                             )}
+                            <p className="text-xs text-gray-400">{lengthText([it.mainId, ...it.addonIds], serviceMap)}</p>
                           </button>
                           <button type="button" onClick={() => removeItem(m.id)} className="text-gray-400 hover:text-red-500 shrink-0" aria-label="Remove">
                             <X size={16} />
@@ -502,43 +499,6 @@ export default function BookingPage() {
         />
       )}
 
-      {/* ── 2. Professionals ── */}
-      {step === 'techs' && (
-        <div className="flex flex-col gap-6">
-          {guests.map((g, gi) => (
-            <div key={gi}>
-              {guests.length > 1 && <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{gi === 0 ? 'Yourself' : `Guest ${gi + 1}`}</p>}
-              <div className="flex flex-col gap-4">
-                {g.items.map(it => {
-                  const svc = serviceMap.get(it.mainId)
-                  // Signed-in client's favourites first
-                  const favs = getSession() ? loadFavouriteTechs() : []
-                  const options = (config.techs ?? []).filter(t => t.serviceIds.includes(it.mainId))
-                    .sort((a, b) => (favs.includes(b.id) ? 1 : 0) - (favs.includes(a.id) ? 1 : 0))
-                  const chosen = g.techs[it.mainId] ?? null
-                  const addonNames = it.addonIds.map(id => serviceMap.get(id)?.name).filter(Boolean)
-                  return (
-                    <div key={it.mainId} className="bg-white rounded-2xl border border-gray-200 p-4">
-                      <p className="font-semibold text-gray-900">{svc?.name}</p>
-                      <p className="text-xs text-gray-500 mb-3">
-                        {formatDuration(svc?.duration ?? 30)}
-                        {addonNames.length > 0 && <span className="text-gray-400"> · with {addonNames.join(', ')} (same professional)</span>}
-                      </p>
-                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                        <TechChoice active={chosen === null} onClick={() => setTech(gi, it.mainId, null)} name="Any" sub="Most availability" icon={<Sparkles size={18} />} />
-                        {options.map(t => (
-                          <TechChoice key={t.id} active={chosen === t.id} onClick={() => setTech(gi, it.mainId, t.id)} name={t.name} sub={favs.includes(t.id) ? '★ Your favourite' : t.bio} color={t.color} photoUrl={t.photoUrl} />
-                        ))}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
       {/* ── 3. Time ── */}
       {step === 'time' && (
         <div className="flex flex-col gap-4">
@@ -553,7 +513,7 @@ export default function BookingPage() {
                   const itemPrice = [it.mainId, ...it.addonIds].reduce((x, id) => x + (serviceMap.get(id)?.price ?? 0), 0)
                   return (
                     <div key={it.mainId} className="flex justify-between gap-3 text-sm text-gray-800">
-                      <span>{m.name}{addonNames.length > 0 && <span className="text-gray-400"> + {addonNames.join(', ')}</span>}</span>
+                      <span>{m.name}{addonNames.length > 0 && <span className="text-gray-400"> + {addonNames.join(', ')}</span>}<span className="block text-xs text-gray-400">{lengthText([it.mainId, ...it.addonIds], serviceMap)}</span></span>
                       <span className="text-gray-900 font-medium whitespace-nowrap">{priceText(itemPrice)}</span>
                     </div>
                   )
@@ -594,22 +554,32 @@ export default function BookingPage() {
               selected={slot}
               onSelect={selectSlot}
               fetchSlots={(from, days) => bookingApi('availability', { guests: payloadGuests, from, days, maxStay: stay })}
-              afterDates={guests.length === 1 && (
+              afterDates={guests.length === 1 ? (
                 <div>
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Professional</p>
-                  <div className="flex gap-2 overflow-x-auto pb-1">
-                    <button type="button" onClick={() => chooseSoloTech(null)} aria-pressed={effectiveSoloTechId === null}
-                      className={`shrink-0 flex items-center gap-1.5 rounded-full px-3 py-1 min-h-9 text-sm font-medium border ${effectiveSoloTechId === null ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
-                      <Sparkles size={13} /> Any
-                    </button>
-                    {soloTechOptions.map(t => (
-                      <button key={t.id} type="button" onClick={() => chooseSoloTech(t.id)} aria-pressed={effectiveSoloTechId === t.id}
-                        className={`shrink-0 flex items-center gap-1.5 rounded-full ${t.photoUrl ? 'pl-1' : 'pl-3'} pr-3 py-1 min-h-9 text-sm font-medium border ${effectiveSoloTechId === t.id ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
-                        {t.photoUrl && <TechAvatar name={t.name} photoUrl={t.photoUrl} size="w-7 h-7" />}
-                        {t.name}
-                      </button>
-                    ))}
+                  <TechChips options={soloTechOptions} chosen={effectiveSoloTechId} onChoose={chooseSoloTech} />
+                  {effectiveSoloTechId && <p className="text-xs text-gray-500 mt-2">Choosing a professional shows only their times. Choose <strong>Any</strong> to see every available time.</p>}
+                </div>
+              ) : (
+                <div>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Professionals</p>
+                  <div className="flex flex-col divide-y divide-gray-100">
+                    {guests.map((g, gi) => g.items.map(it => {
+                      const favs = getSession() ? loadFavouriteTechs() : []
+                      const options = (config.techs ?? []).filter(t => t.serviceIds.includes(it.mainId))
+                        .sort((a, b) => (favs.includes(b.id) ? 1 : 0) - (favs.includes(a.id) ? 1 : 0))
+                      const who = gi === 0 ? 'You' : (g.name.trim() || `Guest ${gi + 1}`)
+                      return (
+                        <div key={`${gi}-${it.mainId}`} className="py-2 first:pt-0">
+                          <p className="text-xs text-gray-600 mb-1 truncate"><span className="font-semibold text-gray-900">{who}</span> · {serviceMap.get(it.mainId)?.name}</p>
+                          <TechChips options={options} chosen={g.techs[it.mainId] ?? null} onChoose={id => setTech(gi, it.mainId, id)} />
+                        </div>
+                      )
+                    }))}
                   </div>
+                  {guests.some(g => Object.values(g.techs).some(Boolean)) && (
+                    <p className="text-xs text-gray-500 mt-2">Choosing a professional shows only their times. Choose <strong>Any</strong> for more times.</p>
+                  )}
                 </div>
               )}
             />
@@ -669,10 +639,8 @@ export default function BookingPage() {
               <input required autoComplete="family-name" placeholder="Last name" value={customer.lastName}
                 onChange={e => setCustomer(c => ({ ...c, lastName: e.target.value }))} className={INPUT} />
             </div>
-            <input required type="tel" autoComplete="tel" placeholder="Mobile number" value={customer.phone}
-              onChange={e => setCustomer(c => ({ ...c, phone: formatPhone(e.target.value) }))}
-              onBlur={e => { const d = e.target.value.replace(/\D/g, ''); if (d.length === 10) setCustomer(c => ({ ...c, phone: formatPhone('1' + d) })) }}
-              className={INPUT} />
+            <PhoneField required placeholder="Mobile number" value={customer.phone}
+              onChange={v => setCustomer(c => ({ ...c, phone: v }))} className={INPUT} />
             <input required type="email" autoComplete="email" placeholder="Email" value={customer.email}
               onChange={e => setCustomer(c => ({ ...c, email: e.target.value }))} className={INPUT} />
             {guests.length > 1 && guests.slice(1).map((g, i) => (
@@ -913,17 +881,35 @@ function ScheduleBreakdown({ plan, staggered }) {
   )
 }
 
-function TechChoice({ active, onClick, name, sub, color, icon, photoUrl }) {
+/** One row of tech chips: "Any" + each tech (scrolls sideways, stays one line tall). */
+function TechChips({ options, chosen, onChoose }) {
   return (
-    <button type="button" onClick={onClick}
-      className={`rounded-2xl border p-2.5 text-center transition-colors ${active ? 'border-pink-500 ring-1 ring-pink-500 bg-pink-50' : 'border-gray-200 hover:border-gray-300 bg-white'}`}>
-      <span className="flex justify-center mb-1.5">
-        <TechAvatar name={name} photoUrl={photoUrl} color={color} size="w-14 h-14 text-lg">{icon}</TechAvatar>
-      </span>
-      <span className="block text-sm font-semibold text-gray-900 truncate">{name}</span>
-      {sub && <span className="block text-[11px] text-gray-500 leading-tight line-clamp-2">{sub}</span>}
-    </button>
+    <div className="flex gap-2 overflow-x-auto pb-1">
+      <button type="button" onClick={() => onChoose(null)} aria-pressed={chosen === null}
+        className={`shrink-0 flex items-center gap-1.5 rounded-full px-3 py-1 min-h-9 text-sm font-medium border ${chosen === null ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
+        <Sparkles size={13} /> Any
+      </button>
+      {options.map(t => (
+        <button key={t.id} type="button" onClick={() => onChoose(t.id)} aria-pressed={chosen === t.id}
+          className={`shrink-0 flex items-center gap-1.5 rounded-full ${t.photoUrl ? 'pl-1' : 'pl-3'} pr-3 py-1 min-h-9 text-sm font-medium border ${chosen === t.id ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-pink-300'}`}>
+          {t.photoUrl && <TechAvatar name={t.name} photoUrl={t.photoUrl} size="w-7 h-7" />}
+          {t.name}
+        </button>
+      ))}
+    </div>
   )
+}
+
+/** The professional asked for by more than one guest (they can't all start together), or null. */
+function findSharedTech(guests) {
+  const seen = new Map()
+  for (const [gi, g] of guests.entries()) {
+    for (const id of new Set(Object.values(g.techs).filter(Boolean))) {
+      if (seen.has(id) && seen.get(id) !== gi) return id
+      seen.set(id, gi)
+    }
+  }
+  return null
 }
 
 /**
@@ -989,6 +975,11 @@ function ServicePreviewModal({ main, preview, serviceMap, onToggleAddon, onCance
         </div>
 
         <div className="sticky bottom-0 bg-white border-t border-gray-100 p-4 flex flex-col gap-2">
+          {n > 0 && (
+            <p className="text-sm text-gray-700 text-center">
+              Total time: <span className="font-semibold text-gray-900">{lengthText([main.id, ...preview.draftAddonIds], serviceMap)}</span>
+            </p>
+          )}
           <button type="button" onClick={onConfirm}
             className="w-full bg-pink-600 text-white rounded-xl py-3 text-sm font-semibold hover:bg-pink-700">
             Continue{n > 0 ? ` · ${n} add-on${n === 1 ? '' : 's'}` : ''}
@@ -1002,6 +993,16 @@ function ServicePreviewModal({ main, preview, serviceMap, onToggleAddon, onCance
       </div>
     </div>
   )
+}
+
+/**
+ * Length of a main service plus its add-ons: "1h 30min (1h + 30min)".
+ * Just the length when there are no add-ons.
+ */
+function lengthText(ids, serviceMap) {
+  const parts = ids.map(id => serviceMap.get(id)?.duration ?? 30)
+  const sum = parts.reduce((a, b) => a + b, 0)
+  return parts.length > 1 ? `${formatDuration(sum)} (${parts.map(formatDuration).join(' + ')})` : formatDuration(sum)
 }
 
 /** Small photo-on-demand for an add-on row: click or hover to peek at its picture. */
@@ -1042,7 +1043,7 @@ export function BookingSummary({ summary, children }) {
       </div>
       {summary.guests.map(g => (
         <div key={g.index} className="pt-3">
-          {summary.guests.length > 1 && <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{g.name}</p>}
+          {summary.guests.length > 1 && <p className="text-xs font-bold text-pink-600 uppercase tracking-wide mb-1">{g.name}</p>}
           {g.services.map((s, i) => (
             <div key={i} className="flex justify-between gap-3 py-1 text-sm">
               <span className="text-gray-800">{s.name}<span className="text-gray-400"> · {s.tech} · {formatMinutes(s.start)}</span></span>

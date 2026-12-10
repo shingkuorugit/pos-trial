@@ -518,7 +518,7 @@ export default function DailyClose() {
           </div>
         </div>
 
-        {/* ── Clover Batch Summary ── */}
+        {/* ── Non-Cash Summary (card terminal totals) ── */}
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-5">
           <div className="px-5 py-3 border-b border-gray-100 bg-gray-50">
             <h2 className="font-semibold text-gray-800 text-sm">{t.close_cloverTitle}</h2>
@@ -526,7 +526,7 @@ export default function DailyClose() {
           </div>
           <div className="px-5 py-4 grid grid-cols-2 gap-3">
             {[
-              { key: 'tips',    label: 'Tips',    hint: 'Total card tips on Clover report' },
+              { key: 'tips',    label: 'Tips',    hint: 'Total card tips on the card terminal report' },
               { key: 'visa',    label: 'VISA',    hint: 'VISA total → goes to Credit' },
               { key: 'mc',      label: 'MC',      hint: 'Mastercard total → goes to Credit' },
               { key: 'amex',    label: 'AMEX',    hint: 'American Express total → goes to Credit' },

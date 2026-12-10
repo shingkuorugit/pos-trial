@@ -50,6 +50,9 @@ function emailSetupFrom(s) {
  *   section 'loyalty' → Loyalty (/admin/loyalty)
  * They share loading and the floating Save bar; each page only shows its own cards.
  */
+// Settings typed into number boxes: held as text while typing, so clearing the box doesn't snap back to 0
+const NUMBER_KEYS = ['till_float', 'credit_surcharge_value', 'cash_discount_pct']
+
 export default function AdminSettings({ section = 'salon' }) {
   const { t } = useLanguage()
   const [settings, setSettings] = useState(null)
@@ -277,7 +280,8 @@ export default function AdminSettings({ section = 'salon' }) {
     if (!dirty) return
     return runSave(async () => {
       if (changedKeys.length) {
-        const patch = Object.fromEntries(changedKeys.map(k => [k, settings[k]]))
+        // number boxes keep what is being typed as text; save them as numbers (empty = 0)
+        const patch = Object.fromEntries(changedKeys.map(k => [k, NUMBER_KEYS.includes(k) ? (parseFloat(settings[k]) || 0) : settings[k]]))
         try { await db.updateSettings(patch) } catch (err) { throw new Error(err.message || t.ad_saveFailed, { cause: err }) }
         setBaseline(b => ({ ...b, ...patch }))
         notifyLoyaltyChanged()
@@ -340,7 +344,7 @@ export default function AdminSettings({ section = 'salon' }) {
               <input
                 type="number" step="1" min="0"
                 value={settings.till_float ?? 150}
-                onChange={e => set('till_float', parseFloat(e.target.value) || 0)}
+                onChange={e => set('till_float', e.target.value)} onBlur={e => set('till_float', parseFloat(e.target.value) || 0)} onFocus={e => e.target.select()}
                 placeholder={fill(t.ad_eg, { x: 150 })}
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
@@ -401,7 +405,7 @@ export default function AdminSettings({ section = 'salon' }) {
                 min="0"
                 max={(settings.credit_surcharge_mode ?? 'percent') === 'percent' ? 100 : undefined}
                 value={settings.credit_surcharge_value ?? ''}
-                onChange={e => set('credit_surcharge_value', parseFloat(e.target.value) || 0)}
+                onChange={e => set('credit_surcharge_value', e.target.value)} onBlur={e => set('credit_surcharge_value', parseFloat(e.target.value) || 0)} onFocus={e => e.target.select()}
                 placeholder={t.ad_zeroOff}
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
@@ -431,7 +435,7 @@ export default function AdminSettings({ section = 'salon' }) {
               min="0"
               max="100"
               value={settings.cash_discount_pct ?? ''}
-              onChange={e => set('cash_discount_pct', parseFloat(e.target.value) || 0)}
+              onChange={e => set('cash_discount_pct', e.target.value)} onBlur={e => set('cash_discount_pct', parseFloat(e.target.value) || 0)} onFocus={e => e.target.select()}
               placeholder={t.ad_zeroOff}
               className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
             />
