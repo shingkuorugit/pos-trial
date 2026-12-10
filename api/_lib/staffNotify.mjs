@@ -81,6 +81,7 @@ export function createNotifyHandler(getAdmin) {
         salon: {
           name: salonName, address: s.salon_address, mapsUrl: s.salon_maps_url, extraHtml: s.client_email_extra,
           logoUrl: s.salon_logo_url, websiteUrl: s.salon_website_url, websiteLabel: s.salon_website_label,
+          brandColor: s.brand_color || '', phone: s.legal_contact_phone || '', cutoffHours: Number(s.booking_cancel_cutoff_hours ?? 24),
         },
       })
       await sendClientEmail({ to: appt.customer_email, salonName, ...email, replyTo: notifyEmails[0] })

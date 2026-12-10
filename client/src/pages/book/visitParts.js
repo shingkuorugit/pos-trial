@@ -37,3 +37,13 @@ export function downloadIcs(booking, salon) {
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+// "with Chloe", "with Chloe & Amy", "with any professional"
+export function withText(guests) {
+  const names = [...new Set(guests.flatMap(g => g.services.map(s => s.tech)))]
+  if (!names.length) return ''
+  const label = n => (n === 'Any professional' ? 'any professional' : n)
+  if (names.length === 1) return `with ${label(names[0])}`
+  if (names.length === 2) return `with ${label(names[0])} & ${label(names[1])}`
+  return `with ${names.length} professionals`
+}

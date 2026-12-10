@@ -3,8 +3,11 @@ import { Link } from 'react-router-dom'
 import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, CalendarPlus, ChevronDown, MapPin, Settings2, Sparkles, Users, ArrowDownUp, AlertTriangle, Image as ImageIcon, Trash2 } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
 import PhoneField from '../../components/PhoneField.jsx'
+import { splitPhone, formatNational } from '../../utils/phone.mjs'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
-import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession, loadFavouriteTechs } from './bookingApi.js'
+import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession, clearSession, loadFavouriteTechs } from './bookingApi.js'
+import { ReviewCard, CreditsCard } from './ReviewCard.jsx'
+import GuestDone from './GuestDone.jsx'
 import { CreateAccountForm, MarketingCheckbox, GoogleButton, OrDivider } from './AccountForms.jsx'
 import TechAvatar from './TechAvatar.jsx'
 import BookShell from './BookShell.jsx'
@@ -31,6 +34,11 @@ const STAY_OPTIONS = [120, 180, 240, 300, 360]
 const DEFAULT_STAY = 180
 
 // Services priced $0 in the catalog are "custom price" — set by staff at checkout.
+// "1 416-555-0142" → "416-555-0142" (other countries keep their +code)
+function shortPhone(v) {
+  const { cc, national } = splitPhone(v || '')
+  return cc === '1' && national ? formatNational('1', national) : v
+}
 const priceText = p => (p > 0 ? fmt(p) : 'TBD')
 const totalText = (total, varies) => (!varies ? fmt(total) : total > 0 ? `${fmt(total)} + TBD` : 'TBD')
 const round2 = n => Math.round(n * 100) / 100
@@ -90,7 +98,33 @@ export default function BookingPage() {
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [result, setResult] = useState(null)
+  const [emailed, setEmailed] = useState(false) // a confirmation email went out (book response)
   const [accountOffer, setAccountOffer] = useState(null) // { token, email } → "create an account" after booking
+  // Signed-in client (client account): their details fill the form and the last step becomes "Review & confirm".
+  const [account, setAccount] = useState(null) // { profile, loyalty }
+  const [editDetails, setEditDetails] = useState(false)
+  useEffect(() => {
+    const s = getSession()
+    if (!s) return
+    let alive = true
+    bookingApi('account-me', { session: s })
+      .then(res => {
+        if (!alive || !res?.profile) return
+        const p = res.profile
+        setAccount({ profile: p, loyalty: res.loyalty ?? null })
+        setCustomer(c => ({ ...c, firstName: p.firstName || c.firstName, lastName: p.lastName || c.lastName, phone: p.phone || c.phone, email: p.email || c.email }))
+      })
+      .catch(err => { if (err.code === 'SIGNED_OUT') clearSession() })
+    return () => { alive = false }
+  }, [])
+  function signOutHere() {
+    const s = getSession()
+    clearSession()
+    if (s) bookingApi('account-logout', { session: s }).catch(() => {})
+    forgetContact()
+    setAccount(null); setEditDetails(false); setRemembered(false)
+    setCustomer(c => ({ ...c, firstName: '', lastName: '', phone: '', email: '' }))
+  }
 
   // "Book again" / "Book with <tech>" links from My Appointments (utils/rebook.mjs): applied once.
   const linkApplied = useRef(false)
@@ -320,6 +354,7 @@ export default function BookingPage() {
       saveContact(customer)
       setRemembered(true)
       setResult(res.summary)
+      setEmailed(!!res.emailed)
       // Conversion tracking: only now that the server has saved the booking
       pushBookingComplete(res.summary, config.tracking?.currency)
       setAccountOffer(res.hasAccount || getSession() ? null : { token: res.token, code: res.summary.code, email: res.email })
@@ -401,7 +436,7 @@ export default function BookingPage() {
   }
 
   return (
-    <BookShell salonName={config.salonName} brand={config.brand} gtmId={config.tracking?.gtmId} title={step === 'done' ? TITLES.done : 'Book online'} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
+    <BookShell salonName={config.salonName} brand={config.brand} gtmId={config.tracking?.gtmId} title={step === 'done' ? TITLES.done : 'Book online'} simpleNav={step === 'done'} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
       {step !== 'done' && <Progress step={step} steps={activeSteps} />}
 
       {/* ── 1. Services ── */}
@@ -656,6 +691,15 @@ export default function BookingPage() {
       )}
       {step === 'details' && slot && planData && (
         <form onSubmit={submit} className="flex flex-col gap-4">
+          {account ? (
+            <>
+              <h1 className="book-heading text-3xl sm:text-4xl font-semibold text-gray-900 mb-1">Review &amp; confirm</h1>
+              <ReviewCard summary={{
+                ...planData,
+                guests: planData.guests.map(g => ({ ...g, name: g.index === 0 ? 'You' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
+              }} salonName={config.salonName} address={config.address} onChange={() => setStep('time')} />
+            </>
+          ) : (<>
           <div className="mb-1">
             <h1 className="book-heading text-3xl sm:text-4xl font-semibold text-gray-900">Almost done</h1>
             <p className="text-gray-500 mt-1">Check your visit, then add your details.</p>
@@ -668,6 +712,7 @@ export default function BookingPage() {
               Pay at the salon.{priceVaries && ' TBD prices are set at the salon.'}
             </p>
           </BookingSummary>
+          </>)}
 
           {config.googleEnabled && !getSession() && (
             <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3">
@@ -679,7 +724,59 @@ export default function BookingPage() {
             </div>
           )}
 
-          <div className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col gap-3">
+          {account && (
+            <div className="bg-white rounded-3xl border border-gray-200 p-5 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em]">Booking as</p>
+                <button type="button" onClick={() => setEditDetails(v => !v)} className="min-h-10 px-1 text-sm font-semibold text-pink-700 hover:underline">
+                  {editDetails ? 'Done' : 'Edit'}
+                </button>
+              </div>
+              {editDetails || !customer.firstName || !customer.phone || !customer.email ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <input required autoComplete="given-name" placeholder="First name" value={customer.firstName}
+                      onChange={e => setCustomer(c => ({ ...c, firstName: e.target.value }))} className={INPUT} />
+                    <input required autoComplete="family-name" placeholder="Last name" value={customer.lastName}
+                      onChange={e => setCustomer(c => ({ ...c, lastName: e.target.value }))} className={INPUT} />
+                  </div>
+                  <PhoneField required placeholder="Mobile number" value={customer.phone}
+                    onChange={v => setCustomer(c => ({ ...c, phone: v }))} className={INPUT} />
+                  <input required type="email" autoComplete="email" placeholder="Email" value={customer.email}
+                    onChange={e => setCustomer(c => ({ ...c, email: e.target.value }))} className={INPUT} />
+                </>
+              ) : (
+                <div className="flex items-center gap-4">
+                  <span className="w-14 h-14 rounded-full bg-pink-50 text-pink-700 font-semibold flex items-center justify-center shrink-0">
+                    {((customer.firstName[0] ?? '') + (customer.lastName[0] ?? '')).toUpperCase()}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-lg font-semibold text-gray-900 truncate">{customer.firstName} {customer.lastName}</p>
+                    <p className="text-sm text-gray-600 break-words">{shortPhone(customer.phone)} · {customer.email}</p>
+                  </div>
+                </div>
+              )}
+              <p className="text-sm text-gray-600">
+                Not you? <button type="button" onClick={signOutHere} className="font-semibold text-pink-700 underline">Sign out</button>
+              </p>
+              {guests.length > 1 && guests.slice(1).map((g, i) => (
+                <input key={i} placeholder={`Guest ${i + 2} name (optional)`} value={g.name}
+                  onChange={e => setGuests(gs => gs.map((x, idx) => (idx === i + 1 ? { ...x, name: e.target.value } : x)))} className={INPUT} />
+              ))}
+              <label className="flex flex-col gap-1.5">
+                <span className="text-sm font-semibold text-gray-800">Notes for the salon <span className="font-normal text-gray-500">(optional)</span></span>
+                <textarea rows={3} placeholder="e.g. allergies, a design you have in mind" value={customer.notes} maxLength={500}
+                  onChange={e => setCustomer(c => ({ ...c, notes: e.target.value }))} className={INPUT} />
+              </label>
+              <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={customer.website}
+                onChange={e => setCustomer(c => ({ ...c, website: e.target.value }))}
+                className="absolute -left-[9999px] w-px h-px opacity-0" name="website" />
+              {!account.profile.marketingOptIn && <MarketingCheckbox checked={marketingOptIn} onChange={setMarketingOptIn} salonName={config.salonName} />}
+            </div>
+          )}
+          {account && <CreditsCard loyalty={account.loyalty} subtotal={planData.subtotal} />}
+
+          {!account && <div className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <p className="font-semibold text-gray-900">Your details</p>
               {remembered && customer.firstName && (
@@ -714,7 +811,7 @@ export default function BookingPage() {
               onChange={e => setCustomer(c => ({ ...c, website: e.target.value }))}
               className="absolute -left-[9999px] w-px h-px opacity-0" name="website" />
             <MarketingCheckbox checked={marketingOptIn} onChange={setMarketingOptIn} salonName={config.salonName} />
-          </div>
+          </div>}
 
           <p className="text-xs text-gray-500 px-1">
             {config.cutoffHours > 0
@@ -737,7 +834,10 @@ export default function BookingPage() {
       )}
 
       {/* ── 5. Done ── */}
-      {step === 'done' && result && (
+      {step === 'done' && result && !account && (
+        <GuestDone result={result} config={config} offer={accountOffer} emailed={emailed} onAnother={startOver} />
+      )}
+      {step === 'done' && result && account && (
         <div className="flex flex-col gap-4">
           <div>
             <h1 className="book-heading text-3xl sm:text-4xl font-semibold text-gray-900">

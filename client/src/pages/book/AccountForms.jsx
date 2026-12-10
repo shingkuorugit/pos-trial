@@ -171,3 +171,37 @@ export function CreateAccountForm({ token, code, email, onCreated, title = 'Crea
     </form>
   )
 }
+
+/** One-box version for the booking confirmation: password + Save, login = the booking email. */
+export function QuickAccountForm({ token, code, onCreated }) {
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function submit(e) {
+    e.preventDefault()
+    setError('')
+    if (password.length < PASSWORD_MIN) return setError(`Please use at least ${PASSWORD_MIN} characters.`)
+    setBusy(true)
+    try {
+      const res = await bookingApi('account-create', { token, code, password, remember: true })
+      saveSession(res.session, res.remember)
+      onCreated?.(res)
+    } catch (err) {
+      setError(err.message); setBusy(false)
+    }
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-2">
+      <div className="flex gap-2">
+        <div className="flex-1 min-w-0">
+          <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" placeholder={`${PASSWORD_MIN}+ characters`} />
+        </div>
+        <button type="submit" disabled={busy}
+          className="shrink-0 bg-pink-800 text-white rounded-xl px-5 font-semibold hover:bg-pink-900 disabled:opacity-60 flex items-center gap-2">
+          {busy && <Loader2 size={16} className="animate-spin" />} Save
+        </button>
+      </div>
+      {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
+    </form>
+  )
+}
