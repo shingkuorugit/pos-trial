@@ -328,6 +328,21 @@ export default function AdminSettings({ section = 'salon' }) {
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </div>
+            {/* Same fields as Emails -> email details (salon_address / salon_maps_url): Directions on the client's account page + emails */}
+            <div>
+              <label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-1"><MapPin size={14} /> {t.ad_ceAddress}</label>
+              <input value={emailSetup.address} maxLength={200} onChange={e => setEmailSetup(s => ({ ...s, address: e.target.value }))}
+                placeholder="859 Example St, Toronto, ON M1M 1M1"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+              <p className="text-xs text-gray-400 mt-1">{t.ad_salonAddressHint}</p>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t.ad_ceMaps}</label>
+              <input value={emailSetup.mapsUrl} maxLength={500} inputMode="url" onChange={e => setEmailSetup(s => ({ ...s, mapsUrl: e.target.value }))}
+                placeholder="https://maps.app.goo.gl/..."
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
+              <p className="text-xs text-gray-400 mt-1">{t.ad_ceMapsHint}</p>
+            </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_taxRate}</label>
               <input
