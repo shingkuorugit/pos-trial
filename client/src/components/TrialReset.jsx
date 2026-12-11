@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, Loader2, Check } from 'lucide-react'
 import { supabase } from '../lib/supabase.js'
 import { useRecentPassword } from '../hooks/useRecentPassword.jsx'
+import TrialDemoFill from './TrialDemoFill.jsx'
 
 /**
  * TRIAL REPO ONLY. Owner-only card on Admin → Settings → Salon & payments.
@@ -40,6 +41,8 @@ export default function TrialReset() {
   }
 
   return (
+    <>
+    <TrialDemoFill />
     <div className="rounded-xl border-2 border-red-300 bg-red-50 p-5 mb-6 text-sm text-red-900">
       {modal}
       <div className="flex items-start gap-2">
@@ -70,5 +73,6 @@ export default function TrialReset() {
         </div>
       </div>
     </div>
+    </>
   )
 }
