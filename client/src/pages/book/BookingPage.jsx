@@ -342,6 +342,21 @@ export default function BookingPage() {
     if (i > 0) setStep(activeSteps[i - 1])
   }
 
+  // Tapping a step in the progress bar: back to any earlier step, forward only once what it needs is chosen
+  // (services before the time step, a confirmed time before Review & confirm).
+  function canGoTo(target) {
+    if (target === step || step === 'done') return false
+    if (target === 'services') return true
+    if (target === 'time') return allGuestsHaveServices
+    if (target === 'details') return allGuestsHaveServices && planReady
+    return false
+  }
+  function goToStep(target) {
+    if (!canGoTo(target)) return
+    if (target === 'time') goToTime()
+    else setStep(target)
+  }
+
   // ── Submit ──
   async function submit(e) {
     e.preventDefault()
@@ -442,7 +457,7 @@ export default function BookingPage() {
 
   return (
     <BookShell salonName={config.salonName} brand={config.brand} gtmId={config.tracking?.gtmId} title={step === 'done' ? TITLES.done : 'Book online'} simpleNav={step === 'done'} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
-      {step !== 'done' && <Progress step={step} steps={activeSteps} />}
+      {step !== 'done' && <Progress step={step} steps={activeSteps} canGoTo={canGoTo} onGo={goToStep} />}
 
       {/* ── 1. Services ── */}
       {step === 'services' && (
@@ -904,20 +919,30 @@ export default function BookingPage() {
   )
 }
 
-/** Progress bar: one segment per step, each step's name under its own segment. */
-function Progress({ step, steps }) {
+/** Progress bar: one segment per step, each step's name under its own segment. Reachable steps are buttons. */
+function Progress({ step, steps, canGoTo = () => false, onGo }) {
   const idx = steps.indexOf(step)
   const segs = steps.filter(s => s !== 'done')
   return (
     <ol className="flex gap-1.5 mb-5" aria-label="Booking steps">
-      {segs.map((s, i) => (
-        <li key={s} className="flex-1 min-w-0" aria-current={i === idx ? 'step' : undefined}>
-          <div className={`h-1 rounded-full ${i <= idx ? 'bg-pink-600' : 'bg-gray-200'}`} />
-          <p className={`mt-1.5 text-[11px] sm:text-xs leading-tight ${i === idx ? 'font-semibold text-gray-900' : i < idx ? 'text-pink-600' : 'text-gray-400'}`}>
-            {TITLES[s]}
-          </p>
-        </li>
-      ))}
+      {segs.map((s, i) => {
+        const body = (
+          <>
+            <div className={`h-1 rounded-full ${i <= idx ? 'bg-pink-600' : 'bg-gray-200'}`} />
+            <p className={`mt-1.5 text-[11px] sm:text-xs leading-tight ${i === idx ? 'font-semibold text-gray-900' : i < idx ? 'text-pink-600' : canGoTo(s) ? 'text-gray-600' : 'text-gray-400'}`}>
+              {TITLES[s]}
+            </p>
+          </>
+        )
+        return (
+          <li key={s} className="flex-1 min-w-0" aria-current={i === idx ? 'step' : undefined}>
+            {canGoTo(s) ? (
+              // pb/-mb make the tap target taller without moving the layout
+              <button type="button" onClick={() => onGo(s)} className="block w-full text-left pb-2 -mb-2 hover:[&_p]:underline">{body}</button>
+            ) : body}
+          </li>
+        )
+      })}
     </ol>
   )
 }
