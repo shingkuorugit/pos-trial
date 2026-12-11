@@ -147,7 +147,7 @@ export function RecentVisits({ data, salon }) {
  */
 export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCancelled }) {
   const [mode, setMode] = useState(null) // 'reschedule' | 'cancel' | 'request' | null
-  const [details, setDetails] = useState(false) // full booking summary (booking ID, times, prices)
+  const [details, setDetails] = useState(true) // full booking summary, open by default (booking ID, times, prices)
   const [slot, setSlot] = useState(null)
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false)

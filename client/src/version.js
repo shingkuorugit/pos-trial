@@ -7,7 +7,7 @@
 //   1.5.0 â†’ 1.6.0  new feature        1.5.0 â†’ 1.5.1  fix / small tweak
 // (Salon repos never edit this file â€” their own changes are listed in CUSTOM.md.)
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-export const CORE_VERSION = '1.50.0'
+export const CORE_VERSION = '1.50.1'
 
 // Filled in at build time by vite.config.js (Vercel's commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
