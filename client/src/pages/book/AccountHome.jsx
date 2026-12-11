@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Gift, Loader2, CalendarPlus, Clock, MapPin, CalendarX, ChevronDown } from 'lucide-react'
-import { fmt } from '../../utils/calculations.js'
+import { Loader2, CalendarPlus, Clock, MapPin, CalendarX, ChevronDown } from 'lucide-react'
 import { formatDateLabel, formatMinutes } from '../../utils/schedule.mjs'
 import { VisitHero } from './VisitCard.jsx'
 import { HERO_BTN, downloadIcs } from './visitParts.js'
@@ -10,6 +9,8 @@ import { ChangeRequest } from './ManageBooking.jsx'
 import { BookingSummary } from './BookingPage.jsx'
 import { lastRebookable, visitToItems, visitTech, rebookLink, sinceText, firstOpenings } from '../../utils/rebook.mjs'
 import { bookingApi } from './bookingApi.js'
+import PointsCard from './PointsCard.jsx'
+import { creditsFor, pendingCredits } from '../../utils/pointsBar.mjs'
 
 // Cards for the signed-in client's home (My Appointments). `salon` = booking API config
 // (online menu + techs), `data` = account-me.
@@ -88,43 +89,15 @@ export function WelcomeCard({ loyalty }) {
 }
 
 /** Loyalty credits (only while the salon's loyalty program is on — account-me sends null otherwise). */
-export function RewardsCard({ loyalty, salonName }) {
-  const [how, setHow] = useState(false)
+export function RewardsCard({ loyalty, upcoming = [], salonName }) {
   if (!loyalty) return null
   const { credits, value, spend, goal = 0 } = loyalty
-  const left = Math.max(0, goal - credits)
+  const earning = (upcoming ?? []).filter(u => creditsFor(u.subtotal, spend) > 0)
+  const when = earning.length > 1 ? `your next ${earning.length} visits`
+    : earning[0]?.date ? `your ${formatDateLabel(earning[0].date, { month: 'short', day: 'numeric' })} visit` : 'your next visit'
   return (
-    <div className={`${CARD} p-5`}>
-      <div className="flex items-center justify-between gap-3">
-        <p className="flex items-center gap-2 font-semibold text-gray-900"><Gift size={18} className="text-pink-700" /> {salonName ? `${salonName} Rewards` : 'Rewards'}</p>
-        <button type="button" onClick={() => setHow(h => !h)} className="text-sm text-pink-700 underline">{how ? 'Close' : 'How it works'}</button>
-      </div>
-      <p className="mt-3"><span className="text-4xl font-bold text-gray-900">{credits}</span> <span className="text-gray-500">credit{credits === 1 ? '' : 's'}</span></p>
-      {goal > 0 ? (
-        <>
-          {/* Progress to the owner's reward goal (Admin -> Loyalty -> Reward goal); credits can still be used any time */}
-          <div className="mt-3 h-2.5 rounded-full bg-pink-100 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={Math.min(credits, goal)}>
-            <div className="h-full rounded-full bg-pink-700 transition-all" style={{ width: `${Math.max(credits > 0 ? 4 : 0, Math.min(100, (credits / goal) * 100))}%` }} />
-          </div>
-          <p className="text-sm text-gray-700 mt-2">
-            {left === 0
-              ? <>Goal reached{value > 0 ? <>: <strong>{fmt(credits * value)} off</strong></> : ''}. Just ask at checkout.</>
-              : <><strong>{left} more credit{left === 1 ? '' : 's'}</strong>{value > 0 ? ` to ${fmt(goal * value)} off` : ' to your goal'}{spend > 0 ? ` (about $${(left * spend).toFixed(0)} more in services)` : ''}.</>}
-          </p>
-        </>
-      ) : value > 0 && (
-        <p className="text-sm text-gray-700 mt-1">
-          {credits > 0 ? <>Worth <strong>{fmt(credits * value)} off</strong>. Just ask at checkout.</> : `Each credit is worth ${fmt(value)} off a visit.`}
-        </p>
-      )}
-      {how && (
-        <p className="text-sm text-gray-600 bg-gray-50 rounded-xl px-3 py-2.5 mt-3">
-          {spend > 0 ? `You earn 1 credit for every $${spend.toFixed(0)} you spend on services. ` : 'The salon adds credits to your account. '}
-          {value > 0 ? `Each credit takes ${fmt(value)} off a visit; tell us at checkout when you'd like to use them` : 'Ask at checkout to use them'}
-          {goal > 0 ? ', any time. You don\'t have to wait for the goal.' : '.'}
-        </p>
-      )}
-    </div>
+    <PointsCard earned={credits} pending={pendingCredits(earning, spend)} goal={goal} value={value} spend={spend}
+      when={when} title={salonName ? `${salonName} Rewards` : 'Your credits'} />
   )
 }
 

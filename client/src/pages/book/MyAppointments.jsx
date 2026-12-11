@@ -271,7 +271,7 @@ export default function MyAppointments() {
             )}
 
             {welcome ? <WelcomeCard loyalty={data.loyalty} /> : data.upcoming.length === 0 && <RefreshCard data={data} salon={salon} />}
-            <RewardsCard loyalty={data.loyalty} salonName={salon?.salonName} />
+            <RewardsCard loyalty={data.loyalty} upcoming={data.upcoming} salonName={salon?.salonName} />
             <RecentVisits data={data} salon={salon} />
             <Preferences data={data} onSignedOut={() => { clearSession(); setSession(null); setData(null) }} onProfile={onProfile} />
 

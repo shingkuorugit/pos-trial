@@ -230,7 +230,7 @@ export function claimFor(settings, summary) {
   const credits = Math.floor((Number(summary?.subtotal) || 0) / settings.loyaltySpend)
   const goal = settings.loyaltyGoal
   const goalText = goal > 0 && settings.loyaltyValue > 0 ? `Reach ${goal} credits for $${(goal * settings.loyaltyValue).toFixed(2).replace(/\.00$/, '')} off a visit.` : ''
-  return { credits, goalText, value: settings.loyaltyValue }
+  return { credits, goalText, value: settings.loyaltyValue, goal: goal > 0 ? goal : 0 }
 }
 
 function salonFor(settings) {
@@ -920,7 +920,7 @@ const actions = {
       cutoffHours: settings.cutoffHours,
       taxRate: settings.taxRate,
       // "+N credits with this visit" on the confirmation (only while the loyalty program is on)
-      loyalty: settings.loyaltyOn && settings.loyaltySpend > 0 ? { spend: settings.loyaltySpend, value: settings.loyaltyValue } : null,
+      loyalty: settings.loyaltyOn && settings.loyaltySpend > 0 ? { spend: settings.loyaltySpend, value: settings.loyaltyValue, goal: settings.loyaltyGoal } : null,
       today: w.today,
       lastDate: w.lastDate,
       services: sortServices(catalog.services, settings.categoryOrder).map(s => ({

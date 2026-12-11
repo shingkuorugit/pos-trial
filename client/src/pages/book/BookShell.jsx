@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, ChevronLeft, UserRound } from 'lucide-react'
-import { getSession, SESSION_EVENT } from './bookingApi.js'
+import { getSession, loadInitials, SESSION_EVENT } from './bookingApi.js'
 import { applyBranding, cachedBrand } from '../../utils/applyBranding.js'
 import { bookThemeProps } from '../../utils/branding.mjs'
 import { BookGlow, BookTopBar } from './BookTheme.jsx'
@@ -16,8 +16,9 @@ import { loadGtm } from './gtm.js'
 export default function BookShell({ salonName, title, onBack, children, footer, brand: liveBrand, gtmId, simpleNav = false }) {
   const [saved] = useState(() => cachedBrand('book'))
   const [signedIn, setSignedIn] = useState(() => !!getSession())
+  const [initials, setInitials] = useState(() => loadInitials())
   useEffect(() => {
-    const sync = () => setSignedIn(!!getSession())
+    const sync = () => { setSignedIn(!!getSession()); setInitials(loadInitials()) }
     window.addEventListener(SESSION_EVENT, sync)
     window.addEventListener('storage', sync)
     return () => { window.removeEventListener(SESSION_EVENT, sync); window.removeEventListener('storage', sync) }
@@ -63,10 +64,11 @@ export default function BookShell({ salonName, title, onBack, children, footer, 
             )}
           </div>
           {signedIn ? (
-            // Signed in: just a round account button (back to My Appointments), no name or initials.
+            // Signed in: a round account button with the client's initials (back to My Appointments).
+            // Until account-me has answered once on this device, a person icon stands in.
             <Link to="/book/account" aria-label="My account" title="My account"
-              className="relative shrink-0 w-10 h-10 rounded-full bg-pink-50 text-pink-700 flex items-center justify-center hover:bg-pink-100">
-              <UserRound size={20} />
+              className="relative shrink-0 w-10 h-10 rounded-full bg-pink-700 text-white flex items-center justify-center hover:bg-pink-800">
+              {initials ? <span className="text-sm font-semibold tracking-wide" aria-hidden="true">{initials}</span> : <UserRound size={20} />}
               <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-green-500 border-2 border-white flex items-center justify-center" aria-hidden="true">
                 <Check size={9} strokeWidth={4} className="text-white" />
               </span>

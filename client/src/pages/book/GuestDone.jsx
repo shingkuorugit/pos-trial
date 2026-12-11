@@ -5,6 +5,8 @@ import { fmt } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes } from '../../utils/schedule.mjs'
 import { GoogleButton, QuickAccountForm } from './AccountForms.jsx'
 import { downloadIcs, withText } from './visitParts.js'
+import { PointsBar } from './PointsCard.jsx'
+import { creditsFor, pointsMessage } from '../../utils/pointsBar.mjs'
 
 const priceText = p => (p > 0 ? fmt(p) : 'TBD')
 const totalText = (total, varies) => (!varies ? fmt(total) : total > 0 ? `${fmt(total)} + TBD` : 'TBD')
@@ -23,7 +25,7 @@ export default function GuestDone({ result, config, offer, emailed, onAnother, o
   const varies = result.guests.some(g => g.services.some(x => !(x.price > 0)))
   const taxRate = result.taxRate ?? 0
   const pct = (taxRate * 100).toFixed(2).replace(/\.?0+$/, '')
-  const earn = config.loyalty ? Math.floor((Number(result.subtotal) || 0) / config.loyalty.spend) : 0
+  const earn = config.loyalty ? creditsFor(result.subtotal, config.loyalty.spend) : 0
 
   function copy() {
     navigator.clipboard?.writeText(result.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }).catch(() => {})
@@ -96,6 +98,12 @@ export default function GuestDone({ result, config, offer, emailed, onAnother, o
                 ? 'Credits are added when you pay, based on your final bill. Save your booking to a free account to keep track of them, and manage visits in a tap.'
                 : 'Save your booking to a free account to change or cancel easily, see past visits and book faster next time.'}
             </p>
+            {earn > 0 && config.loyalty?.goal > 0 && (
+              <div className="mt-4">
+                <PointsBar earned={0} pending={earn} goal={config.loyalty.goal} value={config.loyalty.value} />
+                <p className="mt-2 text-sm text-pink-50">{pointsMessage({ pending: earn, goal: config.loyalty.goal, value: config.loyalty.value, when: 'this visit' })}</p>
+              </div>
+            )}
           </div>
           <div className="px-5 py-5 flex flex-col gap-3">
             {config.googleEnabled && (

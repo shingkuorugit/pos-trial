@@ -29,6 +29,7 @@ export async function bookingApi(action, payload = {}) {
   if (!res.ok) {
     throw Object.assign(new Error(data.error || 'Something went wrong. Please try again.'), { code: data.code, status: res.status })
   }
+  if (action === 'account-me' && data?.profile) rememberInitials(data.profile)
   return data
 }
 
@@ -81,7 +82,31 @@ function announceSessionChange() {
 }
 
 export function clearSession() {
-  try { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem('book_fav_techs_v1') } catch { /* ignore */ }
+  try { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem('book_fav_techs_v1'); localStorage.removeItem(INITIALS_KEY) } catch { /* ignore */ }
+  announceSessionChange()
+}
+
+// The signed-in client's initials for the round account button in the header (BookShell),
+// kept on this device from the last account-me answer so every booking page can show them at once.
+const INITIALS_KEY = 'book_initials_v1'
+
+export function initialsOf(profile) {
+  const first = String(profile?.firstName ?? '').trim()
+  const last = String(profile?.lastName ?? '').trim()
+  const words = first || last ? [first, last] : String(profile?.name ?? '').trim().split(/\s+/)
+  return words.filter(Boolean).map(w => [...w][0]).slice(0, 2).join('').toUpperCase()
+}
+
+export function loadInitials() {
+  try { return localStorage.getItem(INITIALS_KEY) || '' } catch { return '' }
+}
+
+function rememberInitials(profile) {
+  const v = initialsOf(profile)
+  try {
+    if (v === loadInitials()) return
+    if (v) localStorage.setItem(INITIALS_KEY, v); else localStorage.removeItem(INITIALS_KEY)
+  } catch { return }
   announceSessionChange()
 }
 

@@ -868,6 +868,7 @@ export default function BookingPage() {
             </div>
           </VisitHero>
           <BookingSummary summary={result} />
+          <CreditsCard loyalty={account.loyalty} subtotal={result.subtotal} />
           {accountOffer && config.googleEnabled && (
             <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3">
               <div>
