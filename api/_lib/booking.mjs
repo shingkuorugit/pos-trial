@@ -1646,7 +1646,13 @@ async function googleAccountFor(admin, g, hintClientId = null) {
   }
   let { data: acct } = await admin.from('client_accounts').select('id').eq('google_sub', g.sub).maybeSingle()
   if (acct) return acct.id
-  ;({ data: acct } = await admin.from('client_accounts').select('id, google_sub, email_verified_at').eq('email', g.email).maybeSingle())
+  let byEmail = await admin.from('client_accounts').select('id, google_sub, email_verified_at').eq('email', g.email).maybeSingle()
+  if (byEmail.error && /email_verified_at/.test(byEmail.error.message)) { // 046 not run yet: nobody is verified
+    byEmail = await admin.from('client_accounts').select('id, google_sub').eq('email', g.email).maybeSingle()
+  }
+  // A failed lookup must never look like "no account yet" (that tried to create a duplicate login)
+  if (byEmail.error) throw new Error(`google account lookup: ${byEmail.error.message}`)
+  acct = byEmail.data
   if (acct) {
     if (acct.google_sub) return null // that login already belongs to a different Google account
     // Google has just proved they own this inbox. If nobody had verified it before, whoever set the
