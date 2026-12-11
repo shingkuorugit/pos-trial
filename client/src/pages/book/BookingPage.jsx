@@ -456,7 +456,7 @@ export default function BookingPage() {
   }
 
   return (
-    <BookShell salonName={config.salonName} brand={config.brand} gtmId={config.tracking?.gtmId} title={step === 'done' ? TITLES.done : 'Book online'} simpleNav={step === 'done'} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
+    <BookShell salonName={config.salonName} brand={config.brand} gtmId={config.tracking?.gtmId} title={step === 'done' ? TITLES.done : 'Book online'} googleEnabled={config.googleEnabled} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
       {step !== 'done' && <Progress step={step} steps={activeSteps} canGoTo={canGoTo} onGo={goToStep} />}
 
       {/* ── 1. Services ── */}

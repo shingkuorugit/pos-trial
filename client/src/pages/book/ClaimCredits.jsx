@@ -47,7 +47,7 @@ export default function ClaimCredits() {
   const credits = info?.credits ?? 0
   const first = info?.firstName
   return (
-    <BookShell title="Rewards" salonName={info?.salonName} brand={info?.brand} gtmId={info?.tracking?.gtmId} simpleNav>
+    <BookShell title="Rewards" salonName={info?.salonName} brand={info?.brand} gtmId={info?.tracking?.gtmId} googleEnabled={info?.googleEnabled}>
       {loadError ? (
         <div className="bg-white rounded-3xl border border-gray-200 p-6 text-center text-gray-700">
           <p>{loadError}</p>

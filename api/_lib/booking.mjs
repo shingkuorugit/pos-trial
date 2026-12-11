@@ -1062,6 +1062,19 @@ const actions = {
         await recordHit(admin, ipKey)
         throw new PublicError(404, "We couldn't find a booking with that ID. Check the code, or search by phone number instead.")
       }
+      // From the "Manage booking" pop-up: the phone or email booked with must match too. Same answer as
+      // "not found", so nobody can tell a real ID from a wrong contact.
+      const contact = String(body.contact ?? '').trim().slice(0, 120)
+      if (contact) {
+        const digits = phoneDigits(contact)
+        const same = contact.includes('@')
+          ? normEmail(contact) === normEmail(row.customer_email ?? '')
+          : digits.length >= 6 && digits === phoneDigits(row.customer_phone)
+        if (!same) {
+          await recordHit(admin, ipKey)
+          throw new PublicError(404, "We couldn't find a booking with that ID and phone or email. Check them and try again.")
+        }
+      }
       if (row.status === 'cancelled') throw new PublicError(404, 'This booking was cancelled.')
       mine = [row]
     } else {
