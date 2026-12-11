@@ -392,7 +392,6 @@ export default function StaffSettings({ section = 'techs' }) {
     <div className="max-w-xl mx-auto">
       {section === 'techs' && <>
       <SetupReviewBanner area="techs" />
-      <AllTechsSwitch />
 
       {/* ── Tech Profiles ─────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between gap-3 mb-6">
@@ -411,6 +410,8 @@ export default function StaffSettings({ section = 'techs' }) {
           <Plus size={16} /> {t.staff_addTech}
         </button>
       </div>
+
+      <AllTechsSwitch />
 
       <div className="flex flex-col gap-3 mb-10">
         {editingId === 'new' && (

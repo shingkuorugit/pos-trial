@@ -12,6 +12,7 @@ import { useAuth } from '../context/AuthContext'
 import { isFrontDesk } from '../utils/roles.js'
 import { useContactHidden } from '../hooks/useSecurity.js'
 import { maskPhone, maskEmailAddress } from '../utils/security.mjs'
+import { INVITE_DEFAULTS } from '../utils/clientMail.mjs'
 
 // The client profile window: contact + notes (editable), appointments, favourite techs, marketing
 // consent, online account and past visits. Used by Clients (click a client) and, through
@@ -64,11 +65,30 @@ function VisitDetail({ clientId, date }) {
  * check it's them and reset it here. They then create a new password from
  * their next booking, or from Manage booking with a booking ID.
  */
-function OnlineAccount({ clientId }) {
+function OnlineAccount({ clientId, email = '', isOwner = false }) {
   const [state, setState] = useState({ loading: true, createdAt: null, unavailable: false })
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
+  const [inviting, setInviting] = useState(false)
+
+  // Owner only: email this client a one-time link to create their online account (same email as
+  // Clients → Email clients → invite). The server re-checks everything; a skipped client = not eligible.
+  async function sendInvite() {
+    if (!window.confirm(`Send a sign-up invite to ${email}?`)) return
+    setInviting(true); setMsg('')
+    try {
+      const { campaignId } = await db.clientMail('start', { kind: 'invite', ...INVITE_DEFAULTS, plannedCount: 1 })
+      const r = await db.clientMail('send', { campaignId, clientIds: [clientId] })
+      setMsg(r.sent > 0
+        ? `Invite sent to ${email}. The link works for 30 days.`
+        : "The invite wasn't sent: the email may be invalid, already used as another login, or the client unsubscribed.")
+    } catch (err) {
+      setMsg(err.message)
+    } finally {
+      setInviting(false)
+    }
+  }
 
   useEffect(() => {
     let alive = true
@@ -101,6 +121,11 @@ function OnlineAccount({ clientId }) {
             {state.createdAt ? `Created ${formatDate(state.createdAt.slice(0, 10))}` : 'No online account'}
           </p>
         </div>
+        {!state.createdAt && isOwner && email && (
+          <button onClick={sendInvite} disabled={inviting} className="text-xs font-semibold text-pink-600 border border-pink-200 rounded-lg px-2.5 py-1.5 hover:bg-pink-50 disabled:opacity-60">
+            {inviting ? 'Sending…' : 'Send sign-up invite'}
+          </button>
+        )}
         {state.createdAt && !confirming && (
           <button onClick={() => setConfirming(true)} className="text-xs font-semibold text-red-600 border border-red-200 rounded-lg px-2.5 py-1.5 hover:bg-red-50">
             Reset login
@@ -401,7 +426,7 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
 
           <ClientAppointments clientId={client.id} />
           <ClientChoices client={client} onUpdated={applyLocal} />
-          <OnlineAccount clientId={client.id} />
+          <OnlineAccount clientId={client.id} email={client.email ?? ''} isOwner={isOwner} />
 
           {visitDates.length > 0 && (
             <div>
