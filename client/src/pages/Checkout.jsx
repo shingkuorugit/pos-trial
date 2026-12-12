@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import Calendar from './Calendar.jsx'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Undo2, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote } from 'lucide-react'
 import { runningTechs } from '../utils/inProgress.mjs'
@@ -62,7 +64,9 @@ const writeJson = (key, v) => { try { if (v == null) sessionStorage.removeItem(k
  * The cart and the last sale (for "Undo last sale") live in sessionStorage so a
  * refresh doesn't lose them.
  */
-export default function Checkout() {
+// slot = { date, startMin, techId }: opened from a Calendar slot as an overlay. Same big-button menu, but the last button books
+// the services into that slot (clicked tech first) instead of taking payment. onClose / onBooked(appointment) belong to the Calendar.
+export default function Checkout({ slot = null, onClose = null, onBooked = null }) {
   const { t, svcName, lang } = useLanguage()
   const { role } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -78,12 +82,13 @@ export default function Checkout() {
   })
   const [cart, setCart] = useState(() => {
     // A reload keeps location.state: only start empty for a click we have not handled yet
+    if (slot) return emptyCart()
     let handled = null
     try { handled = sessionStorage.getItem(FRESH_KEY) } catch { /* ignore */ }
     return freshKey != null && String(freshKey) !== handled ? emptyCart() : sanitizeCart(readJson(CART_KEY))
   })
   // home = the service groups (first screen) | pickTech | pin | addons | price | pay | code | pickLine | linePrice | discount | name | phone | inProgress | slots | undo | void
-  const [step, setStep] = useState(() => (searchParams.get('inprogress') === '1' ? 'inProgress' : 'home'))
+  const [step, setStep] = useState(() => (!slot && searchParams.get('inprogress') === '1' ? 'inProgress' : 'home'))
   const [, setTechId] = useState(null)
   const [view, setViewState] = useState(() => { try { return cleanView(localStorage.getItem(VIEW_KEY)) } catch { return cleanView() } })
   const setView = v => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } }
@@ -100,7 +105,7 @@ export default function Checkout() {
   const [unlocked, setUnlocked] = useState(false) // access code entered for this customer
   const [after, setAfter] = useState(null)        // where the access code leads: 'pickLine' | 'discount'
   const [editLine, setEditLine] = useState(null)
-  const [lastSale, setLastSale] = useState(() => readJson(LAST_KEY)) // { slipId, at, total, cart }
+  const [lastSale, setLastSale] = useState(() => (slot ? null : readJson(LAST_KEY))) // { slipId, at, total, cart }
   const [now, setNow] = useState(() => Date.now())
   const [startBusy, setStartBusy] = useState(false)
   // Staff recommendation → wait time: today's turns, the "Did the client ask for …?" question, its answer
@@ -113,6 +118,7 @@ export default function Checkout() {
   const [confirmBox, setConfirmBox] = useState(null) // { message, onYes }: the app's own big-button yes/no window (never the browser's confirm box)
   const [splitOffer, setSplitOffer] = useState(null) // check-in offer to split a visit between techs: { apptId, guestIndex }
   const [arriveFor, setArriveFor] = useState(null) // In progress → Arrived: { appt, time } waiting for Start now / Save time
+  const [calPick, setCalPick] = useState(false)  // the calendar overlay is open to choose the tech and the time in one click
   const [pendingBook, setPendingBook] = useState(null) // Book a time picked before any name was given: { date, min }
   const [startAfterName, setStartAfterName] = useState(false) // the Add name screen was opened from that prompt: start when it is done
   const [startPrompt, setStartPrompt] = useState(null) // { plan, conflicts, today } — tech not free for the whole service
@@ -202,13 +208,13 @@ export default function Checkout() {
 
   // Who is being served right now (refreshed each time we are back on the first screen).
   useEffect(() => {
-    if (!data || (step !== 'home' && step !== 'inProgress')) return
+    if (!data || slot || (step !== 'home' && step !== 'inProgress')) return
     let alive = true
     const load = () => db.getStartedAppointments().then(a => { if (alive) { setStarted(a); setNow(Date.now()) } }).catch(() => {})
     load()
     const id = setInterval(load, 60000)   // booked customers join the list as their time passes
     return () => { alive = false; clearInterval(id) }
-  }, [data, step])
+  }, [data, step]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The sidebar's "In progress" link is /checkout?inprogress=1; the address follows the screen
   // so the sidebar can highlight it, and the plain Checkout link brings the first screen back.
@@ -225,8 +231,8 @@ export default function Checkout() {
     else if (step !== 'inProgress' && wantProgress) { p.delete('inprogress'); setSearchParams(p, { replace: true }) }
   }, [step]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => writeJson(CART_KEY, cart), [cart])
-  useEffect(() => writeJson(LAST_KEY, lastSale), [lastSale])
+  useEffect(() => { if (!slot) writeJson(CART_KEY, cart) }, [cart]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!slot) writeJson(LAST_KEY, lastSale) }, [lastSale]) // eslint-disable-line react-hooks/exhaustive-deps
   // Tick while an undo is possible, so the button disappears on time.
   useEffect(() => {
     if (!lastSale) return
@@ -314,6 +320,14 @@ export default function Checkout() {
 
   // "Any professional" on the tech list (flexible_any switch on): the service goes on the cart with the tech who
   // would take it right now as a stand-in. Start service uses that tech; Book a time lets the engine choose.
+  // Calendar overlay result: that column's tech does the service, and the clicked time goes straight to the "Book it?" window
+  function pickFromCalendar({ date, startMin, techId }) {
+    setCalPick(false)
+    setTechId(techId)
+    addToCart(techId, draft, false)
+    askBook(date, startMin)
+  }
+
   function pickAnyTech() {
     // Skip anyone who isn't working or isn't free right now: first a tech free now (the Next tag first), else whoever is working and frees up soonest
     const rows = walkRows ?? []
@@ -336,6 +350,8 @@ export default function Checkout() {
   function proceed(d) {
     const needs = [d.main, ...d.addons].find(s => !(s.price > 0) && d.prices[s.id] == null)
     if (needs) { setDraft(d); setPriceFor(needs); setStep('price'); return }
+    // Opened from a calendar slot: the tech whose column was clicked does it (when they can); otherwise ask as usual
+    if (slot && data.techs.some(x => x.id === slot.techId) && techCanDo(data.techServices, slot.techId, d.main.id)) { setTechId(slot.techId); addToCart(slot.techId, d); return }
     setDraft(d); setTechId(null); setStep('pickTech')
   }
 
@@ -385,8 +401,8 @@ export default function Checkout() {
     if (startBusy || cart.lines.length === 0) return
     setStartBusy(true)
     try {
-      const today = torontoToday()
-      const plan = planStart({ cart, services: data.services, nowMin: floor5(salonNowMinutes()) })
+      const today = slot ? slot.date : torontoToday()
+      const plan = planStart({ cart, services: data.services, nowMin: slot ? slot.startMin : floor5(salonNowMinutes()) })
       const day = await db.getDayLoad(today)
       const conflicts = findConflicts({ plan, items: day.items, blocks: day.blocks, today })
       const unavailable = findUnavailable({ plan, shiftData: day.shiftData, today })
@@ -402,12 +418,13 @@ export default function Checkout() {
     setStartBusy(true)
     try {
       const client = cart.client ? await db.getClientById(cart.client.id).catch(() => null) : null
-      await db.createAppointment({
+      const row = await db.createAppointment({
         client_id: cart.client?.id ?? null, customer_name: nameOf(cart) || 'Walk-in',
         customer_phone: client?.phone || '', customer_email: client?.email || null,
-        source: 'walk_in', status: 'started', total_price: subtotalOf(cart),
+        source: slot ? 'staff' : 'walk_in', status: slot ? 'booked' : 'started', total_price: subtotalOf(cart),
       }, toItems(plan, today), { allowOverlap })
       setStartPrompt(null)
+      if (slot) { toast(fill(t.wk_booked, { name: nameOf(cart) || t.wk_walkIn, when: whenText(slot.date, slot.startMin) })); onBooked?.(row); return }
       toast(t.wk_started)
       newCustomer()
     } catch (e) {
@@ -587,11 +604,11 @@ export default function Checkout() {
   const todays = started.filter(a => !a.previous)
   const previousList = started.filter(a => a.previous)
   const shown = progTab === 'previous' ? previousList : todays
-  const showInProgress = step === 'home' && (started.length > 0 || String(data.settings.use_appointments) !== 'false')
-  const canUndo = step === 'home' && lastSale && undoLeft > 0
+  const showInProgress = !slot && step === 'home' && (started.length > 0 || String(data.settings.use_appointments) !== 'false')
+  const canUndo = !slot && step === 'home' && lastSale && undoLeft > 0
 
   return (
-    <div className="checkout-fit flex flex-col gap-4 lg:h-[calc(100dvh-6rem)]">
+    <div className={`checkout-fit flex flex-col gap-4 ${slot ? 'lg:h-[calc(100dvh-2rem)]' : 'lg:h-[calc(100dvh-6rem)]'}`}>
       {notice && (
         <div className="flex items-center gap-3 rounded-2xl border-2 border-amber-300 bg-amber-50 px-5 py-4 text-xl font-semibold text-amber-900">
           <span className="flex-1">{notice}</span>
@@ -613,6 +630,14 @@ export default function Checkout() {
           </button>
         )}
         <h1 className="flex-1 text-2xl short:text-xl font-bold text-gray-900">{title}</h1>
+        {slot && (
+          <>
+            <span className="rounded-xl bg-pink-50 border-2 border-pink-200 px-4 py-2 text-lg font-bold text-pink-900">
+              {whenText(slot.date, slot.startMin)} · {data.techs.find(x => x.id === slot.techId)?.name}
+            </span>
+            <button type="button" onClick={onClose} aria-label={t.wk_cancel} className="min-h-12 rounded-xl border-2 border-gray-300 bg-white px-4 text-lg font-semibold text-gray-700 flex items-center gap-2 hover:bg-gray-100 active:bg-gray-100"><X size={22} /> {t.wk_cancel}</button>
+          </>
+        )}
         {showInProgress && (
           <button type="button" onClick={() => setStep('inProgress')}
             className="min-h-11 rounded-xl border-2 border-pink-300 bg-pink-50 px-3 text-base font-bold text-pink-900 flex items-center gap-1.5 hover:bg-pink-100 active:bg-pink-100">
@@ -642,6 +667,13 @@ export default function Checkout() {
                     className="rounded-2xl border-2 border-indigo-300 bg-indigo-50 px-5 py-4 text-left hover:bg-indigo-100 active:bg-indigo-100 flex flex-col justify-center gap-1 min-h-24">
                     <span className="text-2xl font-bold text-indigo-900">{t.wk_anyTile}</span>
                     <span className="text-base font-medium text-indigo-700">{t.wk_anyTileSub}</span>
+                  </button>
+                )}
+                {!slot && String(data.settings.use_appointments) !== 'false' && (
+                  <button type="button" onClick={() => setCalPick(true)}
+                    className="rounded-2xl border-2 border-pink-400 bg-pink-50 px-5 py-4 text-left hover:bg-pink-100 active:bg-pink-100 flex flex-col justify-center gap-1 min-h-24">
+                    <span className="text-2xl font-bold text-pink-900">{t.wk_pickCalendar}</span>
+                    <span className="text-base font-medium text-pink-700">{t.wk_pickCalendarSub}</span>
                   </button>
                 )}
                 {pickable.map(({ x, until, bookedUntil, slot }) => (
@@ -919,12 +951,17 @@ export default function Checkout() {
           )}
         </section>
 
-        <CartPanel view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} taxRate={taxRate} locked={inPay} allowEdits={inPay} paySale={paySale} hideTotals={payPins && !collector}
+        <CartPanel bookSlot={!!slot} view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} taxRate={taxRate} locked={inPay} allowEdits={inPay} paySale={paySale} hideTotals={payPins && !collector}
           onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setCollector(null); setStep(payPins ? 'collector' : 'pay') }} onStartOver={newCustomer}
           onPrice={() => { setResumePay(inPay); needsCode('pickLine') }} onDiscount={() => { setResumePay(inPay); needsCode('discount') }} onPhone={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
           onRemoveClient={() => setCart(c => setClient(c, null))}
-          onStart={String(data.settings.use_appointments) !== 'false' && !startBusy ? () => pressStart() : null}
+          onStart={(slot || String(data.settings.use_appointments) !== 'false') && !startBusy ? () => pressStart() : null}
           onBookTime={String(data.settings.use_appointments) !== 'false' ? () => setStep('slots') : null} />
+
+        {calPick && draft && createPortal(
+          <div className="fixed inset-0 z-50 overflow-auto bg-gray-50 p-4">
+            <Calendar pick={{ serviceIds: [draft.main.id], onPick: pickFromCalendar, onClose: () => setCalPick(false) }} />
+          </div>, document.body)}
 
         {askReq && (
           <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">

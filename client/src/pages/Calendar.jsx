@@ -14,6 +14,7 @@ import {
 import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged, assignApptColors, CLEANUP_HATCH, needsPrice, isLunchBlock } from '../utils/calendar.js'
 import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
 import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
+import Checkout from './Checkout.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
 import { BlockTimeModal, ConfirmDialog } from '../components/calendar/Dialogs.jsx'
 import WalkInModal from '../components/calendar/WalkInModal.jsx'
@@ -35,9 +36,12 @@ function writePref(key, value) {
   try { localStorage.setItem(key, value) } catch { /* ignore */ }
 }
 
-export default function Calendar() {
+// pick = { serviceIds, onPick({ date, startMin, techId }), onClose }: the big-button checkout opens the calendar to choose the tech and the
+// time in one click. Only techs who can do every service are shown; nothing else on the page opens.
+export default function Calendar({ pick = null }) {
   const { role, techId: myTechId } = useAuth()
   const { t } = useLanguage()
+  const [bigBook, setBigBook] = useState(null) // { date, startMin, techId }: big-button booking overlay for a clicked slot
   const walkinOn = useWalkinOn() === true   // Checkout goes to the big-button checkout only while it is switched on
   const navigate = useNavigate()
   const location = useLocation()
@@ -88,6 +92,11 @@ export default function Calendar() {
   const [confirmState, setConfirmState] = useState(null)
 
   const reload = useCallback(() => setReloadKey(k => k + 1), [])
+  // A tech with no "who can do it" rows yet may do everything (same rule as the checkout)
+  const pickable = id => !pick || pick.serviceIds.every(sid => {
+    const rows = techServices.filter(r => r.tech_id === id)
+    return rows.length === 0 || rows.some(r => r.service_id === sid)
+  })
 
   function setNav(patch) {
     const next = new URLSearchParams(params)
@@ -202,14 +211,15 @@ export default function Calendar() {
       })
     }
     let list = techs
-    if (!showAll) {
+    if (pick) list = list.filter(x => pickable(x.id))
+    else if (!showAll) {
       list = techs.filter(x => shiftsForDate(shiftData, x.id, date).shifts.length > 0 || dayEventsByTech.has(x.id))
       if (list.length === 0) list = techs
     }
     const archived = archivedTechs.filter(x => dayEventsByTech.has(x.id))
       .map(x => ({ ...toCol(x, date, x.id, `${x.name} (${t.ar_archived})`), shifts: [], muted: t.ar_archived, subtitle: t.ar_archived }))
     return [...list.map(x => toCol(x, date, x.id, x.name)), ...archived]
-  }, [view, techs, archivedTechs, weekTech, rangeDates, date, showAll, shiftData, dayEventsByTech, t])
+  }, [view, techs, archivedTechs, weekTech, rangeDates, date, showAll, shiftData, dayEventsByTech, t]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Events ──
   const apptColors = useMemo(() => assignApptColors(cal.appointments), [cal])
@@ -303,6 +313,11 @@ export default function Calendar() {
 
   // ── Interactions ──
   function handleSlotClick(col, minutes, pos) {
+    if (pick) {
+      if (!pickable(col.techId)) return
+      pick.onPick({ date: col.date, startMin: minutes, techId: col.techId })
+      return
+    }
     if (!isManager && col.techId !== myTechId) return
     if (!techs.some(x => x.id === col.techId)) return // archived tech: history only
     setSlotMenu({ ...pos, col, minutes })
@@ -319,6 +334,7 @@ export default function Calendar() {
   }
 
   function handleEventClick(ev) {
+    if (pick) return
     if (ev.kind === 'block') {
       if (isManager || ev.block.tech_id === myTechId) setBlockModal({ block: ev.block })
       return
@@ -327,6 +343,7 @@ export default function Calendar() {
   }
 
   async function handleEventDrop(ev, col, newStart) {
+    if (pick) return reload()
     const targetDate = col.date
     const targetTech = view === 'day' ? col.techId : ev.kind === 'block' ? ev.block.tech_id : ev.item.tech_id
     const dur = ev.end - ev.start
@@ -466,6 +483,12 @@ export default function Calendar() {
           </span>
         </Link>
       )}
+      {pick && (
+        <div className="flex items-center gap-3 rounded-xl bg-pink-50 border-2 border-pink-200 px-4 py-3 mb-3">
+          <span className="flex-1 text-lg font-bold text-pink-900">{t.cal_pickHint}</span>
+          <button onClick={pick.onClose} className="rounded-lg border-2 border-gray-300 bg-white px-4 py-2 text-base font-semibold text-gray-700 hover:bg-gray-100">{t.cal_pickCancel}</button>
+        </div>
+      )}
       {/* ── Toolbar ── */}
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <button onClick={() => setNav({ date: today })}
@@ -519,25 +542,25 @@ export default function Calendar() {
           </select>
         )}
 
-        {isManager && (
+        {isManager && !pick && (
           <button onClick={() => setWalkIn(true)}
             className="flex items-center gap-1.5 border border-pink-300 bg-white text-pink-700 rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-pink-50">
             <Footprints size={16} /> <span className="hidden sm:inline">{t.wi_button}</span>
           </button>
         )}
 
-        {role === 'owner' && (
+        {role === 'owner' && !pick && (
           <button onClick={() => setApptImport(true)} title="Import appointments from CRM"
             className="flex items-center gap-1.5 border border-gray-300 bg-white text-gray-600 rounded-lg px-3 py-1.5 text-sm hover:bg-gray-50">
             <FileUp size={16} /> <span className="hidden sm:inline">Import from CRM</span>
           </button>
         )}
 
-        <button
+        {!pick && <button
           onClick={() => setPanel({ mode: 'new', defaults: { date: view === 'week' ? date : date, startMin: defaultStart(today, date), techId: view === 'week' ? weekTech?.id : (isManager ? '' : myTechId) } })}
           className="flex items-center gap-1.5 bg-pink-600 text-white rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-pink-700">
           <Plus size={16} /> <span className="hidden sm:inline">{t.cal_newAppt}</span>
-        </button>
+        </button>}
       </div>
 
       <StatusLegend t={t} cleanup={cleanup} tbdEvents={tbdEvents} onOpen={openAppointment} />
@@ -585,9 +608,20 @@ export default function Calendar() {
               {formatMinutes(slotMenu.minutes)} · {techs.find(x => x.id === slotMenu.col.techId)?.name}
             </p>
             <button className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50"
-              onClick={() => { setPanel({ mode: 'new', defaults: { date: slotMenu.col.date, startMin: slotMenu.minutes, techId: slotMenu.col.techId } }); setSlotMenu(null) }}>
+              onClick={() => {
+                const d = { date: slotMenu.col.date, startMin: slotMenu.minutes, techId: slotMenu.col.techId }
+                // Big-button menu as an overlay when the walk-in checkout is on; the detailed form is the second choice
+                if (walkinOn) setBigBook(d); else setPanel({ mode: 'new', defaults: d })
+                setSlotMenu(null)
+              }}>
               <CalendarPlus size={15} className="text-pink-600" /> {t.cal_newAppt}
             </button>
+            {walkinOn && (
+              <button className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50"
+                onClick={() => { setPanel({ mode: 'new', defaults: { date: slotMenu.col.date, startMin: slotMenu.minutes, techId: slotMenu.col.techId } }); setSlotMenu(null) }}>
+                <CalendarPlus size={15} className="text-gray-500" /> {t.cal_fullForm}
+              </button>
+            )}
             <button className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50"
               onClick={() => { setBlockModal({ defaults: { date: slotMenu.col.date, startMin: slotMenu.minutes, techId: slotMenu.col.techId } }); setSlotMenu(null) }}>
               <Ban size={15} className="text-gray-500" /> {t.cal_blockTime}
@@ -656,6 +690,13 @@ export default function Calendar() {
               />
             )}
           </div>
+        </div>
+      )}
+
+      {bigBook && (
+        <div className="fixed inset-0 z-50 overflow-auto bg-gray-50 p-4">
+          <Checkout slot={bigBook} onClose={() => setBigBook(null)}
+            onBooked={row => { setBigBook(null); reload(); setPanel({ mode: 'view', apptId: row.id }) }} />
         </div>
       )}
 

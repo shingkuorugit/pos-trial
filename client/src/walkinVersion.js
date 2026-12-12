@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.25.3'
+export const WALKIN_VERSION = '0.27.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,12 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.27.0', notes: [
+    { en: 'On the "Who is doing the service?" screen there is now a Pick on the calendar button: the calendar opens in a window showing only the team members who can do the service, and one click chooses the tech and the time together, then the Book it? window appears', vi: 'Ở màn hình "Ai làm dịch vụ?" có thêm nút Chọn trên lịch: lịch mở ra chỉ hiện những thợ làm được dịch vụ đó, bấm một lần là chọn cả thợ và giờ, rồi hiện cửa sổ Đặt lịch?' },
+  ] },
+  { version: '0.26.0', notes: [
+    { en: 'Calendar: clicking a free slot and choosing New appointment now opens the big-button menu as a full-screen window. Pick the services (the clicked tech does them), press Book appointment, and the booking fills the slot that was clicked. The detailed form is still one click away in the slot menu', vi: 'Lịch: bấm vào một ô trống rồi chọn Lịch hẹn mới sẽ mở menu nút lớn dạng cửa sổ toàn màn hình. Chọn dịch vụ (thợ ở cột đã bấm sẽ làm), bấm Đặt lịch hẹn, lịch sẽ vào đúng ô đã bấm. Biểu mẫu chi tiết vẫn có trong menu của ô' },
+  ] },
   { version: '0.25.3', notes: [
     { en: 'Loyalty credits now show on their own line in the cart while paying (and the tax shown matches), instead of looking like part of the cash discount', vi: 'Điểm thưởng nay hiện thành một dòng riêng trong giỏ hàng khi thanh toán (và thuế hiển thị khớp), không còn trông như một phần giảm giá tiền mặt' },
   ] },
