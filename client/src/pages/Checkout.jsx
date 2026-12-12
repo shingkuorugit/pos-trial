@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Calendar from './Calendar.jsx'
+import BigWindow from '../components/BigWindow.jsx'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Undo2, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote } from 'lucide-react'
 import { runningTechs } from '../utils/inProgress.mjs'
@@ -446,7 +447,8 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
     const pb = pendingBook
     if (!pb) return false
     setNotice('')
-    if (!phoneAsked && !nc.client?.phone) { setStep('phone'); return true } // name saved, phone number next (returnStep stays 'slots')
+    // An existing client already has their number on file (the cart only keeps it for a client made at this sale): ask only for a typed name or a new client
+    if (!phoneAsked && (!nc.client || (nc.client.created && !nc.client.phone))) { setStep('phone'); return true } // name saved, phone number next (returnStep stays 'slots')
     setPendingBook(null); setReturnStep(null); setStep('slots'); setBookPrompt(pb)
     return true
   }
@@ -608,7 +610,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
   const canUndo = !slot && step === 'home' && lastSale && undoLeft > 0
 
   return (
-    <div className={`checkout-fit flex flex-col gap-4 ${slot ? 'lg:h-[calc(100dvh-2rem)]' : 'lg:h-[calc(100dvh-6rem)]'}`}>
+    <div className={`checkout-fit flex flex-col gap-4 ${slot ? 'lg:h-full' : 'lg:h-[calc(100dvh-6rem)]'}`}>
       {notice && (
         <div className="flex items-center gap-3 rounded-2xl border-2 border-amber-300 bg-amber-50 px-5 py-4 text-xl font-semibold text-amber-900">
           <span className="flex-1">{notice}</span>
@@ -959,9 +961,9 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
           onBookTime={String(data.settings.use_appointments) !== 'false' ? () => setStep('slots') : null} />
 
         {calPick && draft && createPortal(
-          <div className="fixed inset-0 z-50 overflow-auto bg-gray-50 p-4">
+          <BigWindow>
             <Calendar pick={{ serviceIds: [draft.main.id], onPick: pickFromCalendar, onClose: () => setCalPick(false) }} />
-          </div>, document.body)}
+          </BigWindow>, document.querySelector('[data-app-shell]') ?? document.body)}
 
         {askReq && (
           <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">

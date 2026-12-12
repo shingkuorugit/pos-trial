@@ -15,6 +15,7 @@ import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged, assig
 import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
 import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
 import Checkout from './Checkout.jsx'
+import BigWindow from '../components/BigWindow.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
 import { BlockTimeModal, ConfirmDialog } from '../components/calendar/Dialogs.jsx'
 import WalkInModal from '../components/calendar/WalkInModal.jsx'
@@ -694,10 +695,10 @@ export default function Calendar({ pick = null }) {
       )}
 
       {bigBook && (
-        <div className="fixed inset-0 z-50 overflow-auto bg-gray-50 p-4">
+        <BigWindow>
           <Checkout slot={bigBook} onClose={() => setBigBook(null)}
             onBooked={row => { setBigBook(null); reload(); setPanel({ mode: 'view', apptId: row.id }) }} />
-        </div>
+        </BigWindow>
       )}
 
       {splitOffer && (

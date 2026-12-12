@@ -280,7 +280,7 @@ export default function Layout({ children }) {
 
       {/* The sidebar width is shared through --app-sidebar-w so bottom bars (Save bar)
           start where the page content starts instead of sliding under the sidebar. */}
-      <div className={`flex flex-1 min-w-0 ${collapsed ? 'md:[--app-sidebar-w:4rem]' : 'md:[--app-sidebar-w:14rem]'}`}>
+      <div data-app-shell className={`flex flex-1 min-w-0 ${collapsed ? 'md:[--app-sidebar-w:4rem]' : 'md:[--app-sidebar-w:14rem]'}`}>
         <aside className={`hidden md:flex flex-col shrink-0 bg-white border-r border-gray-200 sticky top-14 h-[calc(100vh-3.5rem)] ${collapsed ? 'w-16' : 'w-56'}`}>
           <nav className="flex-1 overflow-y-auto px-2 py-3 flex flex-col gap-3">
             {sections.map(sec => (

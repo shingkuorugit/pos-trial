@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.27.0'
+export const WALKIN_VERSION = '0.27.2'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,12 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.27.2', notes: [
+    { en: 'The big-button booking window (from a calendar slot) and the calendar picker (from the tech list) are now windows about three quarters of the screen, so the menu and the page behind stay visible', vi: 'Cửa sổ đặt lịch nút lớn (từ ô trên lịch) và cửa sổ chọn lịch (từ danh sách thợ) nay chỉ chiếm khoảng ba phần tư màn hình, vẫn thấy menu và trang phía sau' },
+  ] },
+  { version: '0.27.1', notes: [
+    { en: 'Fix: booking a time asked for a phone number even when an existing client (who already has one on file) was picked. It now only asks for a number when the name was just typed or the client is new', vi: 'Sửa lỗi: khi đặt giờ, hệ thống vẫn hỏi số điện thoại dù đã chọn khách cũ có sẵn số. Giờ chỉ hỏi khi chỉ gõ tên hoặc khách mới' },
+  ] },
   { version: '0.27.0', notes: [
     { en: 'On the "Who is doing the service?" screen there is now a Pick on the calendar button: the calendar opens in a window showing only the team members who can do the service, and one click chooses the tech and the time together, then the Book it? window appears', vi: 'Ở màn hình "Ai làm dịch vụ?" có thêm nút Chọn trên lịch: lịch mở ra chỉ hiện những thợ làm được dịch vụ đó, bấm một lần là chọn cả thợ và giờ, rồi hiện cửa sổ Đặt lịch?' },
   ] },
