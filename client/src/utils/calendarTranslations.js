@@ -169,6 +169,9 @@ export const calEn = {
   cal_spNo:             'Keep as booked',
   cal_spNone:           'No other tech is free in a way that finishes this visit sooner.',
   cal_spPrefers:        'This client prefers {tech}. Are you sure you want to split the booking?',
+  cal_splitMarked:      'This visit is split: drag each service to the tech and time you want.',
+  cal_wNotDo:           '{tech} does not normally do {service}.',
+  cal_wOutside:         '{tech} is not working at that time.',
   cal_spDone:           'Visit split. The new times are on the calendar.',
   cal_spLoading:        'Checking who is free…',
 }
@@ -342,6 +345,9 @@ export const calVi = {
   cal_spNo:             'Giữ nguyên',
   cal_spNone:           'Không có thợ nào rảnh để khách xong sớm hơn.',
   cal_spPrefers:        'Khách này thích {tech}. Bạn có chắc muốn chia lịch không?',
+  cal_splitMarked:      'Đã chia lịch: kéo từng dịch vụ sang thợ và giờ bạn muốn.',
+  cal_wNotDo:           '{tech} thường không làm {service}.',
+  cal_wOutside:         '{tech} không làm việc vào giờ đó.',
   cal_spDone:           'Đã chia lịch. Giờ mới đã có trên lịch.',
   cal_spLoading:        'Đang kiểm tra thợ rảnh…',
 }

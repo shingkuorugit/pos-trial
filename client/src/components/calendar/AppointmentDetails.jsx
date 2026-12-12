@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, AlertTriangle, MessageSquare, UserRound, Scissors, Users } from 'lucide-react'
 import ClientProfile from '../ClientProfile.jsx'
 import SplitGuestDialog from './SplitGuestDialog.jsx'
-import SplitServiceDialog from './SplitServiceDialog.jsx'
 import { useContactHidden } from '../../hooks/useSecurity.js'
 import { maskPhone, maskEmailAddress } from '../../utils/security.mjs'
 import { db, hasOpenChangeRequest } from '../../lib/db.js'
@@ -18,7 +17,6 @@ export default function AppointmentDetails({
   t, appt, techs, canEdit, isManager, isNewClient = false, onClose, onEdit, onStatus, onApprove, onDecline, onCancelAppt, onCheckout, onSetPrice,
   quickPricesFor = () => [], onChangeRequestHandled = null, hoursIssues = null, onSplit = null, onSplitService = null,
 }) {
-  const [splitSvc, setSplitSvc] = useState(null)       // guest index whose services are being split between techs
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
@@ -175,7 +173,7 @@ export default function AppointmentDetails({
               <div className="flex items-center justify-between gap-2 mb-2">
                 <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide truncate">{guests.length > 1 ? g.name : ''}</p>
                 {onSplitService && g.items.length > 1 && ['pending', 'booked', 'arrived'].includes(appt.status) && (
-                  <button type="button" onClick={() => setSplitSvc(g.index)} title={t.cal_spBtnT}
+                  <button type="button" onClick={() => onSplitService(g.index)} title={t.cal_spBtnT}
                     className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs font-semibold text-gray-700 hover:border-pink-400 hover:text-pink-700">
                     <Users size={13} /> {t.cal_spBtn}
                   </button>
@@ -270,11 +268,6 @@ export default function AppointmentDetails({
             <NoteBlock title={t.cal_profileStaffNotes} hint={t.cal_hintProfile} text={clientRec?.notes} empty={appt.client_id ? t.cal_noNote : t.cal_noClientRecord} />
           </div>
         </div>
-      )}
-
-      {splitSvc !== null && (
-        <SplitServiceDialog apptId={appt.id} guestIndex={splitSvc} onClose={() => setSplitSvc(null)}
-          onDone={() => { setSplitSvc(null); onSplitService() }} />
       )}
 
       {splitGuest && (

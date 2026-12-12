@@ -343,6 +343,17 @@ export default function Calendar({ pick = null }) {
     openAppointment(ev.appt.id)
   }
 
+  // "Split service": the guest's services become separate blocks that move one at a time. Remembered on this device;
+  // a guest whose services are already with different techs is treated the same way.
+  const [splitSet, setSplitSet] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem('cal_split_guests') || '[]')) } catch { return new Set() } })
+  function markSplit(apptId, guestIndex) {
+    setSplitSet(prev => {
+      const next = new Set(prev); next.add(`${apptId}:${guestIndex}`)
+      try { localStorage.setItem('cal_split_guests', JSON.stringify([...next].slice(-300))) } catch { /* ignore */ }
+      return next
+    })
+  }
+
   async function handleEventDrop(ev, col, newStart) {
     if (pick) return reload()
     const targetDate = col.date
@@ -358,10 +369,13 @@ export default function Calendar({ pick = null }) {
         // The whole visit moves together: every service of this guest shifts by the same amount of time, and
         // the ones with the dragged tech go to the new tech (a guest's services with other techs keep their tech)
         const delta = Date.parse(startAt) - Date.parse(ev.item.start_at)
-        const mine = it => it.active !== false && (it.guest_index ?? 0) === (ev.item.guest_index ?? 0)
+        const gi = ev.item.guest_index ?? 0
+        const mine = it => it.active !== false && (it.guest_index ?? 0) === gi
+        const guestTechs = new Set(ev.appt.items.filter(mine).map(it => it.tech_id))
+        const alone = splitSet.has(`${ev.appt.id}:${gi}`) || guestTechs.size > 1   // split: only this service moves
         const items = ev.appt.items.map(it => {
           if (it.id === ev.item.id) return { ...it, tech_id: targetTech, start_at: startAt, end_at: endAt, flexible: !!it.flexible && targetTech === it.tech_id }
-          if (!mine(it)) return it
+          if (alone || !mine(it)) return it
           const tech = it.tech_id === ev.item.tech_id ? targetTech : it.tech_id
           return { ...it, tech_id: tech, start_at: new Date(Date.parse(it.start_at) + delta).toISOString(), end_at: new Date(Date.parse(it.end_at) + delta).toISOString(), flexible: !!it.flexible && tech === it.tech_id }
         })
@@ -369,9 +383,19 @@ export default function Calendar({ pick = null }) {
         setCal(c => ({ ...c, appointments: c.appointments.map(a => (a.id === ev.appt.id ? { ...a, items } : a)) }))
 
         const when = `${formatDateLabel(targetDate, { weekday: 'short', month: 'short', day: 'numeric' })}, ${formatMinutes(newStart)}`
+        // Warnings for a single service moved on its own: away from the tech the client asked for, a tech who doesn't do it, or isn't working then
+        const warn = []
+        if (alone) {
+          const nameOf = id => allTechs.find(x => x.id === id)?.name ?? ''
+          if (ev.item.tech_requested && targetTech !== ev.item.tech_id) warn.push(t.cal_spPrefers.replace('{tech}', nameOf(ev.item.tech_id)))
+          const rows = techServices.filter(r => r.tech_id === targetTech)
+          if (targetTech !== ev.item.tech_id && rows.length && !rows.some(r => r.service_id === ev.item.service_id)) warn.push(t.cal_wNotDo.replace('{tech}', nameOf(targetTech)).replace('{service}', ev.item.service_name || ''))
+          const sh = shiftsForDate(shiftData, targetTech, targetDate).shifts.map(s => ({ start: toMinutes(s.start), end: toMinutes(s.end) }))
+          if (!sh.some(s => newStart >= s.start && newStart + dur <= s.end)) warn.push(t.cal_wOutside.replace('{tech}', nameOf(targetTech)))
+        }
         const confirmed = await askConfirm({
           title: t.cal_moveTitle,
-          message: t.cal_moveMsg.replace('{when}', when),
+          message: [t.cal_moveMsg.replace('{when}', when), ...warn].join(' '),
           confirmLabel: t.cal_moveConfirm,
         })
         if (!confirmed) { reload(); return } // revert — nothing was ever written
@@ -658,7 +682,7 @@ export default function Calendar({ pick = null }) {
                 onChangeRequestHandled={isManager ? async () => { await db.markChangeRequestHandled(panelAppt.id); notifyBookingAlertsChanged(); reload() } : null}
                 quickPricesFor={serviceId => quickPricesOf(services.find(s => s.id === serviceId))}
                 hoursIssues={problemByItem}
-                onSplitService={isManager ? () => { toast(t.cal_spDone); reload() } : null}
+                onSplitService={isManager ? gi => { markSplit(panelAppt.id, gi); toast(t.cal_splitMarked) } : null}
                 onSplit={isManager ? async (guestIndex, who) => {
                   await db.splitBookingGuest(panelAppt.id, guestIndex, who)
                   toast(t.cal_splitDone.replace('{name}', who.name || t.cal_walkIn))
