@@ -392,6 +392,20 @@ export default function Calendar({ pick = null }) {
         const when = `${formatDateLabel(targetDate, { weekday: 'short', month: 'short', day: 'numeric' })}, ${formatMinutes(newStart)}`
         // Warnings for a single service moved on its own: away from the tech the client asked for, a tech who doesn't do it, or isn't working then
         const warn = []
+        // Advice first: group bookings and "Any professional" bookings were placed on purpose, so staff should rarely touch them
+        const guestCount = new Set(ev.appt.items.filter(it => it.active !== false).map(it => it.guest_index ?? 0)).size
+        if (guestCount > 1) warn.push(t.cal_wLeaveGroup)
+        else if (ev.item.flexible) warn.push(t.cal_wLeaveAny)
+        // A group / visit should stay close together: warn when what moved ends up 15+ minutes away from the rest of the booking
+        const movedIds = new Set(items.filter(it => { const o = ev.appt.items.find(x => x.id === it.id); return o && (o.start_at !== it.start_at || o.tech_id !== it.tech_id) }).map(it => it.id))
+        const rest = items.filter(it => it.active !== false && !movedIds.has(it.id))
+        if (movedIds.size && rest.length) {
+          const gap = Math.max(...items.filter(it => movedIds.has(it.id) && it.active !== false).map(it => {
+            const s = Date.parse(it.start_at), e = Date.parse(it.end_at)
+            return Math.min(...rest.map(r => Math.max(0, Date.parse(r.start_at) - e, s - Date.parse(r.end_at))))
+          })) / 60000
+          if (gap >= 15) warn.push(t.cal_wApart.replace('{mins}', Math.round(gap)))
+        }
         if (alone) {
           const nameOf = id => allTechs.find(x => x.id === id)?.name ?? ''
           if (ev.item.tech_requested && targetTech !== ev.item.tech_id) warn.push(t.cal_spPrefers.replace('{tech}', nameOf(ev.item.tech_id)))

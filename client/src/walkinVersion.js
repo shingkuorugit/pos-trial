@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.28.0'
+export const WALKIN_VERSION = '0.28.1'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.28.1', notes: [
+    { en: 'Calendar → Checkout now opens the In progress list with that client selected (card highlighted, their sale in the cart). A booking that is not on the list yet opens on its services as before', vi: 'Từ Lịch bấm Tính tiền nay mở danh sách Đang làm với đúng khách đó được chọn (thẻ sáng, đơn nằm trong giỏ). Lịch hẹn chưa nằm trong danh sách vẫn mở ở phần dịch vụ như trước' },
+  ] },
   { version: '0.28.0', notes: [
     { en: 'New switch in Admin → Checkout: Allow staff to skip the name and phone number (on by default). Turn it off and starting a service or booking a time always asks for a name, then a phone number, with no Skip button. If a customer refuses, staff pick the Walk-In client from the client list', vi: 'Công tắc mới ở Quản trị → Tính tiền: Cho phép bỏ qua tên và số điện thoại (mặc định bật). Tắt đi thì khi bắt đầu làm hoặc đặt giờ luôn hỏi tên rồi số điện thoại, không có nút Bỏ qua. Nếu khách từ chối, nhân viên chọn khách Walk-In trong danh sách khách' },
   ] },

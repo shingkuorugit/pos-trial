@@ -199,10 +199,17 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
   useEffect(() => {
     if (!data || !apptParam) return
     let alive = true
-    db.getAppointment(apptParam).then(appt => {
+    // Calendar → Checkout lands on the In progress list with that client selected (their card highlighted, their sale on the right).
+    // A booking that is not on that list yet (later today) opens straight on its services instead.
+    Promise.all([db.getAppointment(apptParam), db.getStartedAppointments().catch(() => [])]).then(([appt, list]) => {
       if (!alive) return
       setSearchParams({}, { replace: true })
-      loadAppointment(appt)
+      const card = list.find(x => x.id === apptParam)
+      if (card && !slot) {
+        setStarted(list); setNow(Date.now()); setProgTab(card.previous ? 'previous' : 'today')
+        loadAppointment(appt, { inProgress: true, stay: true })
+        setStep('inProgress')
+      } else loadAppointment(appt)
     }).catch(e => { if (alive) setNotice(e.message || String(e)) })
     return () => { alive = false }
   }, [data, apptParam]) // eslint-disable-line react-hooks/exhaustive-deps
