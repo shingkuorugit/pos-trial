@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.25.0'
+export const WALKIN_VERSION = '0.25.3'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,15 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.25.3', notes: [
+    { en: 'Loyalty credits now show on their own line in the cart while paying (and the tax shown matches), instead of looking like part of the cash discount', vi: 'Điểm thưởng nay hiện thành một dòng riêng trong giỏ hàng khi thanh toán (và thuế hiển thị khớp), không còn trông như một phần giảm giá tiền mặt' },
+  ] },
+  { version: '0.25.2', notes: [
+    { en: '"Any professional" at the checkout now skips techs who are not working or not free right now: it picks someone free (the Next tag first), otherwise whoever is working and frees up soonest', vi: '"Chuyên viên bất kỳ" ở màn hình thanh toán nay bỏ qua thợ không đi làm hoặc đang bận: chọn người đang rảnh (ưu tiên thẻ Kế tiếp), nếu không thì người đang làm việc và rảnh sớm nhất' },
+  ] },
+  { version: '0.25.1', notes: [
+    { en: 'Fix: pressing Start service always asked "Add the customer\'s name?" even when a client was already picked. It now only asks when there really is no name or client', vi: 'Sửa lỗi: bấm Bắt đầu dịch vụ luôn hỏi "Thêm tên khách?" dù đã chọn khách. Nay chỉ hỏi khi thật sự chưa có tên hoặc khách' },
+  ] },
   { version: '0.25.0', notes: [
     { en: 'Loyalty credits can now be spent at the new checkout: on the Pay screen, "Use loyalty credits" opens a keypad to type how many credits (any number up to the client\'s balance and the bill), shown as a discount before tax. The slip form\'s + / − is now a text box too. Undoing a sale gives the credits back', vi: 'Nay có thể dùng điểm thưởng ở màn hình thanh toán mới: bấm "Dùng điểm thưởng" rồi nhập số điểm bằng bàn phím (tối đa bằng số điểm của khách và hóa đơn), được tính là giảm giá trước thuế. Phiếu cũ cũng có ô nhập thay cho nút + / −. Hoàn tác đơn hàng sẽ trả điểm lại' },
   ] },

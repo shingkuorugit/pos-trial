@@ -3,6 +3,7 @@ import { useLanguage } from '../../context/LanguageContext'
 import { groupsOf, subtotalOf, discountOf } from '../../utils/checkoutCart.mjs'
 import { computeSale } from '../../utils/checkoutPay.mjs'
 import { fmt } from '../../utils/calculations.js'
+import { fill } from '../../utils/adminTranslations.js'
 
 /**
  * The cart ("summary"), always visible beside the tiles. On an iPad (landscape)
@@ -86,7 +87,8 @@ export default function CartPanel({ view = 'medium', cart, techs, services, taxR
           <p className="flex justify-between text-gray-500"><span>{t.wk_subtotal}</span><span>{fmt(subtotal)}</span></p>
         )}
         {discount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_discount}{cart.discount?.reason ? ` (${cart.discount.reason})` : ''}</span><span>−{fmt(discount)}</span></p>}
-        {taxRate > 0 && groups.length > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_tax}</span><span>{fmt(tax)}</span></p>}
+        {locked && paySale?.creditAmt > 0 && <p className="flex justify-between text-green-700"><span>{fill(t.wk_creditsLine, { n: paySale.credits })}</span><span>−{fmt(paySale.creditAmt)}</span></p>}
+        {taxRate > 0 && groups.length > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_tax}</span><span>{fmt(locked && paySale ? paySale.tax : tax)}</span></p>}
         {locked && paySale?.cardFee > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_cardFee}</span><span>+{fmt(paySale.cardFee)}</span></p>}
         {locked && paySale?.cashDiscount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_cashDiscount}</span><span>−{fmt(paySale.cashDiscount)}</span></p>}
         <p className={`flex justify-between ${z.total} font-bold text-gray-900 pt-1`}><span>{t.wk_total}</span><span>{fmt(locked && paySale ? paySale.total : total)}</span></p>

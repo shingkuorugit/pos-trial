@@ -256,8 +256,10 @@ export default function Checkout() {
     db.getDayLoad(today).then(d => { if (alive) setTurnLoad({ date: today, ...d }) }).catch(() => { if (alive) setTurnLoad(null) })
     return () => { alive = false }
   }, [step])
-  const nextTechId = useMemo(() => {
-    if (!turnOn || !turnLoad || !draft || !data) return null
+  // Everyone's situation for this service starting now: free techs first (fair share), then who frees up soonest;
+  // reason 'off' = not working. Used for the Next tag and for "Any professional".
+  const walkRows = useMemo(() => {
+    if (!turnLoad || !draft || !data) return null
     const ids = data.techs.filter(x => techCanDo(data.techServices, x.id, draft.main.id)).map(x => x.id)
     // Same "no rows = can do everything" rule as the tiles
     const rows = [...data.techServices, ...ids.filter(id => !data.techServices.some(r => r.tech_id === id)).map(id => ({ tech_id: id, service_id: draft.main.id }))]
@@ -265,8 +267,9 @@ export default function Checkout() {
     if (!day) return null
     const len = [draft.main, ...draft.addons].reduce((sum, x) => sum + (Number(x.duration_min) || 30), 0)
     const start = floor5(salonNowMinutes())
-    return techsForWalkIn(day, { serviceId: draft.main.id, start, end: start + len }).find(r => r.free && ids.includes(r.techId))?.techId ?? null
-  }, [turnOn, turnLoad, draft, data])
+    return techsForWalkIn(day, { serviceId: draft.main.id, start, end: start + len }).filter(r => ids.includes(r.techId))
+  }, [turnLoad, draft, data])
+  const nextTechId = useMemo(() => (turnOn ? walkRows?.find(r => r.free)?.techId ?? null : null), [turnOn, walkRows])
 
   // Each tech's next booking today (shown on the tech list)
   const nextMap = useMemo(() => (turnLoad ? nextSlots({ items: turnLoad.items, blocks: turnLoad.blocks, nowMs: now }) : new Map()), [turnLoad, now])
@@ -312,8 +315,11 @@ export default function Checkout() {
   // "Any professional" on the tech list (flexible_any switch on): the service goes on the cart with the tech who
   // would take it right now as a stand-in. Start service uses that tech; Book a time lets the engine choose.
   function pickAnyTech() {
-    const free = pickable.find(r => !r.until && !r.bookedUntil && r.slot?.ok !== false)
-    const stand = pickable.find(r => r.x.id === nextTechId) ?? free ?? pickable[0]
+    // Skip anyone who isn't working or isn't free right now: first a tech free now (the Next tag first), else whoever is working and frees up soonest
+    const rows = walkRows ?? []
+    const best = rows.find(r => r.free) ?? rows.find(r => r.reason === 'busy' || r.reason === 'short')
+    const free = pickable.find(r => !r.until && !r.bookedUntil && r.slot?.ok !== false && (!rows.length || r.x.id === best?.techId))
+    const stand = pickable.find(r => r.x.id === nextTechId) ?? free ?? pickable.find(r => r.x.id === best?.techId) ?? pickable[0]
     if (!stand) return
     setAskReq(null); setTechId(stand.x.id)
     addToCart(stand.x.id, draft, false, true)
@@ -917,7 +923,7 @@ export default function Checkout() {
           onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setCollector(null); setStep(payPins ? 'collector' : 'pay') }} onStartOver={newCustomer}
           onPrice={() => { setResumePay(inPay); needsCode('pickLine') }} onDiscount={() => { setResumePay(inPay); needsCode('discount') }} onPhone={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
           onRemoveClient={() => setCart(c => setClient(c, null))}
-          onStart={String(data.settings.use_appointments) !== 'false' && !startBusy ? pressStart : null}
+          onStart={String(data.settings.use_appointments) !== 'false' && !startBusy ? () => pressStart() : null}
           onBookTime={String(data.settings.use_appointments) !== 'false' ? () => setStep('slots') : null} />
 
         {askReq && (

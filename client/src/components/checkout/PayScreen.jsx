@@ -68,9 +68,9 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
   // What the cart panel should show: the bill as it will be with the method being paid (cash discount, card fee).
   const previewPays = method && step !== 'choose' ? [...pays, { method, base: method === 'credit' ? sale.remaining : 0, tip: 0 }] : pays
   const preview = computeSale({ ...args, pays: previewPays })
-  const previewKey = `${preview.total}|${preview.cashDiscount}|${preview.cardFee}`
+  const previewKey = `${preview.total}|${preview.cashDiscount}|${preview.cardFee}|${preview.tax}|${credits}|${creditAmt}`
   useEffect(() => {
-    onPreview?.({ total: preview.total, cashDiscount: preview.cashDiscount, cardFee: preview.cardFee })
+    onPreview?.({ total: preview.total, cashDiscount: preview.cashDiscount, cardFee: preview.cardFee, tax: preview.tax, credits, creditAmt })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewKey])
   useEffect(() => () => onPreview?.(null),
@@ -337,6 +337,9 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
               <span className="flex items-center gap-2"><Star size={22} className="shrink-0" />{credits > 0 ? fill(t.wk_creditsUsing, { n: credits, amount: fmt(creditAmt) }) : fill(t.wk_creditsUse, { n: balance })}</span>
               <span className="underline text-sm">{credits > 0 ? t.wk_creditsChange : ''}</span>
             </button>
+          )}
+          {loyaltyOn && clientId && maxCredits === 0 && credits === 0 && pays.length === 0 && (
+            <p className="shrink-0 rounded-2xl border-2 border-gray-200 bg-gray-50 px-4 py-2 flex items-center gap-2 text-gray-500 font-semibold"><Star size={20} className="shrink-0" />{balance > 0 ? t.wk_creditsNoValue : t.wk_creditsNone0}</p>
           )}
           <h2 className={`${b.hint} shrink-0 font-bold text-gray-700`}>{split ? t.wk_splitOn : t.wk_payHow}</h2>
           {/* The method tiles share the height that is left so they all fit without scrolling, but a row is never taller than 12rem (one wide row of tiles must not stretch the whole screen). */}
