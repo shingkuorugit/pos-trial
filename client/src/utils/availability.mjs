@@ -78,7 +78,7 @@ function clash(a, b, gap) {
 }
 
 /** iv: { start, end, gi }. tentative: services already placed for this booking. */
-function techFree(day, techId, iv, tentative) {
+export function techFree(day, techId, iv, tentative) {
   const ctx = day.byTech.get(techId)
   if (!ctx) return false
   if (!ctx.shifts.some(s => iv.start >= s.start && iv.end <= s.end + (day.overrun || 0))) return false

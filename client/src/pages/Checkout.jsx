@@ -35,6 +35,7 @@ import { dayLabel, assignAny, qualifiedRows, STAFF_OVERRUN_MIN } from '../utils/
 import { buildFairDay } from '../utils/fairDay.js'
 import { toast } from '../components/Toast.jsx'
 import { techsForWalkIn } from '../utils/availability.mjs'
+import SplitServiceDialog from '../components/calendar/SplitServiceDialog.jsx'
 import { SUGGEST_WAIT, effectiveSuggestMode, turnSystemOn } from '../utils/waitTime.mjs'
 import { nextSlots, slotVerdict } from '../utils/nextBooking.mjs'
 
@@ -110,6 +111,7 @@ export default function Checkout() {
   const [resumePay, setResumePay] = useState(false)
   const [paySale, setPaySale] = useState(null) // bill as it stands with the payment method chosen on the Pay screen // an edit (price / discount / name / phone) was opened from the Pay screen: come back to it afterwards
   const [confirmBox, setConfirmBox] = useState(null) // { message, onYes }: the app's own big-button yes/no window (never the browser's confirm box)
+  const [splitOffer, setSplitOffer] = useState(null) // check-in offer to split a visit between techs: { apptId, guestIndex }
   const [arriveFor, setArriveFor] = useState(null) // In progress → Arrived: { appt, time } waiting for Start now / Save time
   const [pendingBook, setPendingBook] = useState(null) // Book a time picked before any name was given: { date, min }
   const [startAfterName, setStartAfterName] = useState(false) // the Add name screen was opened from that prompt: start when it is done
@@ -492,6 +494,7 @@ export default function Checkout() {
       setArriveFor(null)
       db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
       toast(kind === 'arrive' ? t.wk_arrivedDone : t.wk_startedDone)
+      if (kind === 'arrive') db.findSplitOffer(appt.id).then(o => { if (o) setSplitOffer(o) })
     } catch (e) { setNotice(e.message || String(e)) }
   }
 
@@ -955,6 +958,12 @@ export default function Checkout() {
               </div>
             </div>
           </div>
+        )}
+
+        {splitOffer && (
+          <SplitServiceDialog offer apptId={splitOffer.apptId} guestIndex={splitOffer.guestIndex}
+            onClose={() => setSplitOffer(null)}
+            onDone={() => { setSplitOffer(null); db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {}) }} />
         )}
 
         {arriveFor && (

@@ -17,6 +17,7 @@ import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
 import { BlockTimeModal, ConfirmDialog } from '../components/calendar/Dialogs.jsx'
 import WalkInModal from '../components/calendar/WalkInModal.jsx'
+import SplitServiceDialog from '../components/calendar/SplitServiceDialog.jsx'
 import AppointmentImportModal from '../components/calendar/AppointmentImportModal.jsx'
 import { isFrontDesk } from '../utils/roles.js'
 import { toast } from '../components/Toast.jsx'
@@ -69,6 +70,7 @@ export default function Calendar() {
   // UI
   // { mode: 'view'|'edit'|'new', apptId?, appt?, defaults? } — can start open from
   // "book next visit" (router state) or a link to one appointment (?appt=)
+  const [splitOffer, setSplitOffer] = useState(null)   // check-in offer: { apptId, guestIndex }
   const [panel, setPanel] = useState(() => {
     if (location.state?.rebook) return { mode: 'new', defaults: location.state.rebook }
     const a = params.get('appt')
@@ -421,6 +423,11 @@ export default function Calendar() {
     }
   }
 
+  async function offerSplitAtCheckIn(appt) {
+    const o = await db.findSplitOffer(appt.id)
+    if (o) setSplitOffer(o)
+  }
+
   async function changeStatus(appt, status, extra, emailAction) {
     let ok = true
     try {
@@ -431,6 +438,7 @@ export default function Calendar() {
     }
     notifyBookingAlertsChanged()
     reload()
+    if (ok && status === 'arrived') offerSplitAtCheckIn(appt)
     if (ok && emailAction) {
       const msg = { cancel: t.cal_emailCancelMsg, decline: t.cal_emailDeclineMsg, approve: t.cal_emailApproveMsg }[emailAction]
       await offerClientEmail(appt, emailAction, msg)
@@ -615,6 +623,7 @@ export default function Calendar() {
                 onChangeRequestHandled={isManager ? async () => { await db.markChangeRequestHandled(panelAppt.id); notifyBookingAlertsChanged(); reload() } : null}
                 quickPricesFor={serviceId => quickPricesOf(services.find(s => s.id === serviceId))}
                 hoursIssues={problemByItem}
+                onSplitService={isManager ? () => { toast(t.cal_spDone); reload() } : null}
                 onSplit={isManager ? async (guestIndex, who) => {
                   await db.splitBookingGuest(panelAppt.id, guestIndex, who)
                   toast(t.cal_splitDone.replace('{name}', who.name || t.cal_walkIn))
@@ -648,6 +657,11 @@ export default function Calendar() {
             )}
           </div>
         </div>
+      )}
+
+      {splitOffer && (
+        <SplitServiceDialog offer apptId={splitOffer.apptId} guestIndex={splitOffer.guestIndex}
+          onClose={() => setSplitOffer(null)} onDone={() => { setSplitOffer(null); toast(t.cal_spDone); reload() }} />
       )}
 
       {walkIn && (

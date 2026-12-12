@@ -6,7 +6,7 @@ import { pointsBar, pointsMessage, rewardText } from '../../utils/pointsBar.mjs'
 const STRIPES = { backgroundImage: 'repeating-linear-gradient(-45deg, rgba(255,255,255,.95) 0 3px, rgba(255,255,255,.4) 3px 6px)' }
 
 /** The bar on its own: solid = earned, striped = pending, full width = goal. */
-export function PointsBar({ earned, pending, goal, value }) {
+export function PointsBar({ earned, pending, goal, value, scale = true }) {
   const b = pointsBar({ earned, pending, goal })
   if (!b.goal) return null
   const reward = rewardText(b.goal, value)
@@ -17,10 +17,10 @@ export function PointsBar({ earned, pending, goal, value }) {
         <div className="absolute inset-y-0 left-0 bg-white" style={{ width: `${b.earnedPct}%` }} />
         <div className="absolute inset-y-0" style={{ left: `${b.earnedPct}%`, width: `${b.pendingPct}%`, ...STRIPES }} />
       </div>
-      <div className="mt-1.5 flex justify-between text-xs text-pink-100">
+      {scale && <div className="mt-1.5 flex justify-between text-xs text-pink-100">
         <span>0</span>
         <span>{b.goal}{reward ? ` · ${reward}` : ''}</span>
-      </div>
+      </div>}
     </div>
   )
 }
@@ -48,14 +48,8 @@ export default function PointsCard({ earned = 0, pending = 0, goal = 0, value = 
         <p><span className="book-heading text-5xl font-semibold leading-none">{b.earned}</span> <span className="text-pink-100">credit{b.earned === 1 ? '' : 's'}</span></p>
         {b.pending > 0 && <span className="shrink-0 rounded-full bg-white/15 px-3 py-1 text-sm font-semibold">+{b.pending} pending</span>}
       </div>
-      {b.goal > 0 && <div className="mt-4"><PointsBar earned={earned} pending={pending} goal={goal} value={value} /></div>}
-      {(b.goal > 0 || b.pending > 0) && (
-        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-          <span className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm bg-white" /> Earned {b.earned}</span>
-          {b.pending > 0 && <span className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm" style={STRIPES} /> Pending {b.pending}</span>}
-        </div>
-      )}
-      {message && <p className="mt-4 rounded-2xl bg-white/10 px-4 py-3 text-sm">{message}</p>}
+      {b.goal > 0 && <div className="mt-3"><PointsBar earned={earned} pending={pending} goal={goal} value={value} scale={false} /></div>}
+      {message && <p className="mt-3 text-sm text-pink-50">{message}</p>}
       {open && (
         <p className="mt-3 rounded-2xl bg-white/10 px-4 py-3 text-sm text-pink-50">
           {spend > 0 ? `You earn 1 credit for every $${Number(spend).toFixed(0)} you spend on services. ` : 'The salon adds credits to your account. '}

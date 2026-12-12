@@ -717,7 +717,9 @@ export default function BookingPage() {
               <ReviewCard summary={{
                 ...planData,
                 guests: planData.guests.map(g => ({ ...g, name: g.index === 0 ? 'You' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
-              }} salonName={config.salonName} address={config.address} onChange={() => setStep('time')} />
+              }} salonName={config.salonName} address={config.address} onChange={() => setStep('time')}
+                loyalty={account.loyalty} guestNames={guests.map(g => g.name)}
+                onGuestName={(i, v) => setGuests(gs => gs.map((x, idx) => (idx === i ? { ...x, name: v } : x)))} />
             </>
           ) : (<>
           <div className="mb-1">
@@ -779,10 +781,6 @@ export default function BookingPage() {
               <p className="text-sm text-gray-600">
                 Not you? <button type="button" onClick={signOutHere} className="font-semibold text-pink-700 underline">Sign out</button>
               </p>
-              {guests.length > 1 && guests.slice(1).map((g, i) => (
-                <input key={i} placeholder={`Guest ${i + 2} name (optional)`} value={g.name}
-                  onChange={e => setGuests(gs => gs.map((x, idx) => (idx === i + 1 ? { ...x, name: e.target.value } : x)))} className={INPUT} />
-              ))}
               <label className="flex flex-col gap-1.5">
                 <span className="text-sm font-semibold text-gray-800">Notes for the salon <span className="font-normal text-gray-500">(optional)</span></span>
                 <textarea rows={3} placeholder="e.g. allergies, a design you have in mind" value={customer.notes} maxLength={500}
@@ -794,7 +792,6 @@ export default function BookingPage() {
               {!account.profile.marketingOptIn && <MarketingCheckbox checked={marketingOptIn} onChange={setMarketingOptIn} salonName={config.salonName} />}
             </div>
           )}
-          {account && <CreditsCard loyalty={account.loyalty} subtotal={planData.subtotal} />}
 
           {!account && <div className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
