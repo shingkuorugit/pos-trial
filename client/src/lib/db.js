@@ -902,20 +902,35 @@ export const db = {
     const rows = mine.map(i => ({
       id: i.id, serviceId: i.service_id, techId: i.tech_id,
       start: utcToSalon(i.start_at).minutes, end: utcToSalon(i.end_at).minutes,
-      flexible: Boolean(i.flexible), requested: Boolean(i.tech_requested),
+      flexible: Boolean(i.flexible), requested: Boolean(i.tech_requested), price: Number(i.price) || 0,
       exclusiveGroup: svcById.get(i.service_id)?.exclusive_group || null,
     }))
-    const units = unitsOf(rows, id => { const sv = svcById.get(id); return sv ? resolver.isAddon(sv) : false })
+    const isAddonId = id => { const sv = svcById.get(id); return sv ? resolver.isAddon(sv) : false }
+    let units = unitsOf(rows, isAddonId)
     const qual = new Set(techServices.map(r => `${r.tech_id}:${r.service_id}`))
     const nowMin = date === torontoToday() ? utcToSalon(new Date()).minutes : 0
     const from = Math.max(nowMin, units[0].start)
-    const plan = planSplit(day, {
+    let plan = planSplit(day, {
       units, techId: units[0].techId, from, allowFixed,
       qualified: (t, sid) => qual.has(`${t}:${sid}`),
     })
+    // By hand and nothing found: also let add-ons go to another tech on their own (a main + its add-ons is otherwise ONE unit).
+    // An add-on nobody has a "who can do it" row for may be done by anyone, like online booking.
+    let addonsSplit = false
+    if (!plan && allowFixed) {
+      const withRows = new Set(techServices.map(r => r.service_id))
+      const apart = unitsOf(rows, () => false)
+      if (apart.length > units.length) {
+        const p2 = planSplit(day, {
+          units: apart, techId: apart[0].techId, from, allowFixed,
+          qualified: (t, sid) => qual.has(`${t}:${sid}`) || (isAddonId(sid) && !withRows.has(sid)),
+        })
+        if (p2) { plan = p2; units = apart; addonsSplit = true }
+      }
+    }
     if (!plan) return null
     return {
-      plan, units, date,
+      plan, units, date, addonsSplit,
       techName: Object.fromEntries(techs.map(t => [t.id, t.name])),
       serviceName: Object.fromEntries(mine.map(i => [i.id, i.service_name])),
     }

@@ -23,12 +23,13 @@ export function unitsOf(items, isAddon = () => false) {
     const last = units[units.length - 1]
     if (last && isAddon(it.serviceId) && it.techId === last.techId) {
       last.itemIds.push(it.id); last.end = Math.max(last.end, end); last.duration = last.end - last.start
+      last.price += Number(it.price) || 0
       last.flexible = last.flexible && Boolean(it.flexible)
       last.requested = last.requested || Boolean(it.requested)
       continue
     }
     units.push({
-      key: it.id, serviceId: it.serviceId, itemIds: [it.id], techId: it.techId, start, end, duration: end - start,
+      key: it.id, serviceId: it.serviceId, itemIds: [it.id], techId: it.techId, start, end, duration: end - start, price: Number(it.price) || 0,
       flexible: Boolean(it.flexible), requested: Boolean(it.requested), exclusiveGroup: it.exclusiveGroup || null,
     })
   }
@@ -60,7 +61,9 @@ export function planSplit(day, { units, techId, from, qualified, allowFixed = fa
   const S0 = from
   const total = units.reduce((s, u) => s + u.duration, 0)
   const baselineEnd = S0 + total
-  const movable = units.map((u, i) => (u.flexible || allowFixed) ? i : -1).filter(i => i >= 0)
+  // The tech the visit is with always keeps the biggest service (highest price, then longest, then the first one)
+  const anchor = units.reduce((best, u, i) => (u.price > units[best].price || (u.price === units[best].price && u.duration > units[best].duration) ? i : best), 0)
+  const movable = units.map((u, i) => (i !== anchor && (u.flexible || allowFixed)) ? i : -1).filter(i => i >= 0)
   if (!movable.length) return null
   const others = day.techs.map(t => t.id).filter(id => id !== techId)
 

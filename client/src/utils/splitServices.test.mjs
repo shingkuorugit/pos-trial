@@ -59,3 +59,15 @@ test('pick-one services are never done at the same time', () => {
   const d = day()
   assert.equal(run(d, it), null)
 })
+
+test('the original tech always keeps the biggest service, even when it comes second', () => {
+  const d = buildDay({ ...day(), shiftData: { overrides: ['A', 'B'].map(t => ({ tech_id: t, date: DATE, shifts: [{ start: '10:00', end: '20:00' }] })) }, busy: new Map([['A', []], ['B', []]]), date: DATE, mode: 'fair_share', qualified: day().qualified, techs: day().techs })
+  const it = [
+    { id: 'i1', serviceId: 'man', techId: 'A', start: m('17:00'), end: m('17:30'), flexible: true, price: 20 },
+    { id: 'i2', serviceId: 'ped', techId: 'A', start: m('17:30'), end: m('18:30'), flexible: true, price: 65 },
+  ]
+  const p = run(d, it)
+  assert.equal(p.moved.length, 1)
+  assert.equal(p.moved[0].key, 'i1')       // the small service goes to the other tech
+  assert.equal(p.placements.find(x => x.key === 'i2').techId, 'A')
+})
