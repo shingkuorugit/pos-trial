@@ -15,7 +15,6 @@
 import { formatTime, fromMinutes, formatDateLabel } from '../../client/src/utils/schedule.mjs'
 import { richToEmailHtml, richToText, richIsEmpty } from '../../client/src/utils/richText.mjs'
 import { brandPalette, normalizeHex } from '../../client/src/utils/branding.mjs'
-import { pointsBar, pointsMessage, rewardText } from '../../client/src/utils/pointsBar.mjs'
 
 const HEADINGS = {
   confirmed: 'Appointment Confirmed',
@@ -168,69 +167,83 @@ ${richToText(extra)}`,
     </td></tr>`
   const P = (txt, style = '') => `<p style="${F};margin:0;font-size:15px;line-height:1.45;color:#1f2937;${style}">${txt}</p>`
 
-  const visitLines = live ? (summary?.guests ?? []).map(g => {
+  const tint = pal?.[50] || '#fdf2f8'
+  const BADGE = { confirmed: "&#10003; You're booked", pending: 'Waiting for the salon to confirm', rescheduled: 'Rescheduled', cancelled: 'Cancelled', cancelled_salon: 'Cancelled', declined: 'Declined' }
+  const guestsList = live ? (summary?.guests ?? []) : []
+  const totalMin = summary?.start != null && summary?.end != null ? summary.end - summary.start : 0
+  const headLine = [summary?.start != null ? formatTime(fromMinutes(summary.start)) : '', totalMin > 0 ? `${totalMin} min` : '', guestsList.length > 1 ? `${guestsList.length} guests` : ''].filter(Boolean).join(' · ')
+  const shortDate = (() => { try { return summary?.date ? formatDateLabel(summary.date, { weekday: 'short', month: 'short', day: 'numeric' }) : '' } catch { return summary?.date ?? '' } })()
+  const scheduleHtml = guestsList.map((g, gi) => {
+    const first = g.services[0]
+    const dur = (g.services[g.services.length - 1]?.end ?? first?.start) - (first?.start ?? 0)
     const techs = [...new Set(g.services.filter(x => !x.flexible).map(x => x.tech))]
-    const anyone = g.services.some(x => x.flexible)
-    const who = techs.length ? `, with ${techs.join(' & ')}` : anyone ? ', with any available professional' : ''
-    return P(`${summary.guests.length > 1 ? `<span style="color:${accent};font-weight:700">${esc(g.name)}:</span> ` : ''}${esc(g.services.map(x => x.name).join(' + '))}${esc(who)}`, 'margin-top:4px')
-  }).join('') : ''
-  const whereHtml = links.address
-    ? P(`${esc(links.address)}${live && links.directionsUrl ? ` · <a href="${esc(links.directionsUrl)}" style="color:${accent};font-weight:700;text-decoration:underline">Directions</a>` : ''}`, 'margin-top:4px;color:#4b5563')
-    : ''
-  const idBox = code ? `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px;background:#f3f4f6;border-radius:12px">
-        <tr>
-          <td style="${F};padding:14px 16px;font-size:14px;color:#6b7280">Booking ID</td>
-          <td align="right" style="padding:14px 16px;font-family:Menlo,Consolas,monospace;font-size:16px;font-weight:700;letter-spacing:.08em;color:#111827">${esc(code)}</td>
-        </tr>
-      </table>` : ''
-  const pill = (href, label, dark) => `<a href="${esc(href)}" style="display:block;${F};font-size:15px;font-weight:700;text-align:center;text-decoration:none;padding:14px 8px;border-radius:999px;${dark ? 'background:#111827;color:#ffffff;border:1px solid #111827' : 'background:#ffffff;color:#111827;border:1px solid #d1d5db'}">${esc(label)}</a>`
-  const btns = [icsUrl && pill(icsUrl, 'Add to calendar', true), manageUrl && pill(manageUrl, 'Manage booking', !icsUrl)].filter(Boolean)
-  const buttonsHtml = btns.length ? `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px"><tr>
-        ${btns.map((b, i) => `<td width="${btns.length === 2 ? '50%' : '100%'}" style="padding:0 ${i === 0 && btns.length === 2 ? '5px' : '0'} 0 ${i === 1 ? '5px' : '0'}">${b}</td>`).join('')}
-      </tr></table>` : ''
-  const cutoff = Number(salon?.cutoffHours)
-  const smallPrint = live && summary ? P(
-    `Total ${esc(money(summary.total))}${showTax ? ' incl. tax' : ''}, paid at the salon.${Number.isFinite(cutoff) && cutoff > 0 ? ` Free to cancel or reschedule up to ${cutoff} hour${cutoff === 1 ? '' : 's'} before.` : ''}`,
-    'margin-top:14px;font-size:13px;color:#6b7280') : ''
-
-  const mainCard = card(`
-      <p style="${F};margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${accent}">${esc(salonName)}${kind === 'rescheduled' ? ' · Rescheduled' : ''}</p>
-      <h1 style="${SERIF};margin:0 0 14px;font-size:30px;line-height:1.15;font-weight:700;color:#111827">${esc(heading)}</h1>
-      ${intro ? P(esc(intro), 'margin-bottom:12px;color:#4b5563') : ''}
-      ${shortWhen ? P(`<strong>${esc(shortWhen)}</strong>`) : ''}
-      ${visitLines}
-      ${whereHtml}
-      ${idBox}
-      ${buttonsHtml}
-      ${smallPrint}`)
-
-  // Progress to the reward goal: striped = this visit's credits (the client has no account yet, so nothing earned).
-  // Stripes need CSS gradients; mail apps without them show the lighter solid colour.
-  const bar = claimUrl && claim.goal > 0 ? pointsBar({ pending: claim.credits, goal: claim.goal }) : null
-  const barHtml = bar ? `
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 6px;border-radius:999px;background:rgba(255,255,255,.2)">
-            <tr>
-              <td width="${Math.max(2, Math.round(bar.pendingPct))}%" height="12" style="height:12px;line-height:12px;font-size:0;border-radius:999px;background-color:rgba(255,255,255,.6);background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.95) 0 3px,rgba(255,255,255,.4) 3px 6px)">&nbsp;</td>
-              ${bar.pendingPct < 99.5 ? '<td height="12" style="height:12px;line-height:12px;font-size:0">&nbsp;</td>' : ''}
-            </tr>
-          </table>
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 10px"><tr>
-            <td style="${F};font-size:12px;color:${soft}">0</td>
-            <td style="${F};font-size:12px;color:${soft};text-align:right">${esc(bar.goal)}${rewardText(bar.goal, claim.value) ? ` · ${esc(rewardText(bar.goal, claim.value))}` : ''}</td>
+    const who = techs.length ? `with ${techs.map(esc).join(' &amp; ')}` : g.services.some(x => x.flexible) ? 'with any available professional' : ''
+    const rows = g.services.map(s => `<tr><td style="${F};padding:1px 0;font-size:15px;color:#111827">${esc(s.name)}</td><td align="right" style="${F};padding:1px 0 1px 8px;font-size:15px;color:#111827;white-space:nowrap">${Number(s.price) > 0 ? esc(money(s.price)) : 'TBD'}</td></tr>`).join('')
+    return `
+        <tr><td style="padding:${gi ? '14px' : '0'} 0 0">
+          ${gi ? '<div style="border-top:1px solid #f3f4f6;margin:0 0 14px"></div>' : ''}
+          ${guestsList.length > 1 ? `<p style="${F};margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#6b7280">${esc(g.name)}</p>` : ''}
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+            <td valign="top" width="80" style="width:80px"><p style="${F};margin:0;font-size:15px;font-weight:700;color:#111827">${first ? esc(formatTime(fromMinutes(first.start))) : ''}</p>${dur > 0 ? `<p style="${F};margin:0;font-size:13px;color:#6b7280">${dur} min</p>` : ''}</td>
+            <td valign="top"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>${who ? `<p style="${F};margin:2px 0 0;font-size:13px;color:#6b7280">${who}</p>` : ''}</td>
           </tr></table>
-          <p style="${F};margin:0 0 18px;font-size:14px;line-height:1.45;color:#ffffff;background:rgba(255,255,255,.1);border-radius:14px;padding:10px 14px">${esc(pointsMessage({ pending: claim.credits, goal: claim.goal, value: claim.value, when: 'this visit' }))}</p>` : ''
+        </td></tr>`
+  }).join('')
+  const totalHtml = live && summary ? `
+        <tr><td style="padding:16px 0 0">
+          <div style="border-top:1px solid #f3f4f6;padding-top:14px">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+              <td style="${F};font-size:18px;font-weight:700;color:#111827">Total</td>
+              <td align="right" style="${F};font-size:18px;font-weight:700;color:#111827">${esc(money(summary.total))}</td>
+            </tr></table>
+            <p style="${F};margin:2px 0 0;font-size:13px;color:#6b7280">${showTax ? `${esc(money(summary.subtotal))} + ${esc(money(summary.taxAmount))} tax · ` : ''}pay at the salon</p>
+          </div>
+        </td></tr>` : ''
+  const btn = (href, label, filled) => `<a href="${esc(href)}" style="display:block;${F};font-size:14px;font-weight:700;text-align:center;text-decoration:none;padding:14px 4px;border-radius:16px;${filled ? `background:${deep};color:#ffffff;border:1px solid ${deep}` : `background:#ffffff;color:${deep};border:1px solid #e5e7eb`}">${esc(label)}</a>`
+  const btns = [icsUrl && btn(icsUrl, 'Add to calendar', true), live && links.directionsUrl && btn(links.directionsUrl, 'Directions', false), manageUrl && btn(manageUrl, 'Manage', false)].filter(Boolean)
+  const buttonsHtml = btns.length ? `
+        <tr><td style="padding:16px 0 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="6" style="margin:0 -3px;width:calc(100% + 6px)"><tr>
+          ${btns.map(b => `<td width="${Math.floor(100 / btns.length)}%" valign="top">${b}</td>`).join('')}
+        </tr></table></td></tr>` : ''
+  const cutoff = Number(salon?.cutoffHours)
+  const smallPrint = live && summary && Number.isFinite(cutoff) && cutoff > 0
+    ? `<tr><td style="padding:12px 0 0"><p style="${F};margin:0;font-size:13px;color:#6b7280">Free to cancel or reschedule up to ${cutoff} hour${cutoff === 1 ? '' : 's'} before.</p></td></tr>` : ''
+  const idStrip = code && live ? `
+      <tr><td style="background:${tint};padding:12px 20px;border-radius:0 0 18px 18px">
+        <span style="${F};font-size:14px;color:#4b5563">Booking ID </span><span style="font-family:Menlo,Consolas,monospace;font-size:15px;font-weight:700;letter-spacing:.08em;color:#111827">${esc(code)}</span>
+      </td></tr>` : ''
 
+  // Same look as the booking confirmation page: heading + intro, then ONE card (brand header, schedule, total, buttons, ID strip)
+  const mainCard = `
+    <tr><td style="padding:4px 4px 14px">
+      <h1 style="${SERIF};margin:0 0 6px;font-size:30px;line-height:1.15;font-weight:700;color:#111827">${esc(heading)}</h1>
+      ${intro ? P(esc(intro), 'color:#4b5563') : ''}
+    </td></tr>
+    <tr><td style="padding:0 0 12px">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:18px">
+        <tr><td style="background:${deep};border-radius:18px ${live ? '18px 0 0' : '18px 18px'};padding:20px">
+          <p style="${F};margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${soft}">${esc(salonName)}</p>
+          <span style="display:inline-block;${F};background:rgba(255,255,255,.18);color:#ffffff;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:5px 12px;border-radius:999px">${BADGE[kind] ?? BADGE.confirmed}</span>
+          ${shortDate ? `<p style="${SERIF};margin:12px 0 0;font-size:32px;line-height:1.1;font-weight:700;color:#ffffff">${esc(shortDate)}</p>` : ''}
+          ${headLine ? `<p style="${F};margin:6px 0 0;font-size:17px;font-weight:700;color:#ffffff">${esc(headLine)}</p>` : ''}
+        </td></tr>
+        ${live ? `<tr><td style="padding:18px 20px 20px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${scheduleHtml}${totalHtml}${buttonsHtml}${smallPrint}</table></td></tr>` : ''}
+        ${idStrip}
+      </table>
+    </td></tr>`
+
+  // Claim card: brand header + short pitch, white body with the button (same look as the save card on the confirmation page)
   const claimCard = claimUrl ? `
     <tr><td style="padding:0 0 12px">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${deep};border-radius:18px">
-        <tr><td style="padding:24px 20px">
-          <p style="${F};margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${soft}">Your credits are waiting</p>
-          <p style="${SERIF};margin:0 0 12px;font-size:40px;line-height:1.1;font-weight:700;color:#ffffff">+${esc(claim.credits)} credit${claim.credits === 1 ? '' : 's'}</p>${barHtml}
-          <p style="${F};margin:0 0 18px;font-size:15px;line-height:1.45;color:#ffffff">Earn ${claim.credits === 1 ? 'it' : 'them'} with this visit: credits are added when you pay, based on your final bill. Create your free account in a few seconds to keep track of them and manage visits in a tap. Your booking details are already saved, so all you add is a password.</p>
-          <a href="${esc(claimUrl)}" style="display:block;${F};font-size:16px;font-weight:700;text-align:center;text-decoration:none;padding:15px 8px;border-radius:999px;background:#ffffff;color:${deep}">Claim my credits</a>
-          ${claim.goalText && !bar ? `<p style="${F};margin:12px 0 0;font-size:13px;color:${soft};text-align:center">${esc(claim.goalText)}</p>` : ''}
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:18px;border:2px solid ${deep}">
+        <tr><td style="background:${deep};border-radius:15px 15px 0 0;padding:20px">
+          <p style="${F};margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${soft}">Don't leave credits behind</p>
+          <p style="${SERIF};margin:0 0 8px;font-size:28px;line-height:1.1;font-weight:700;color:#ffffff">Claim ${esc(claim.credits)} credit${claim.credits === 1 ? '' : 's'}</p>
+          <p style="${F};margin:0;font-size:14px;line-height:1.45;color:#ffffff">Create a free account to claim your credits, manage your bookings and unlock future rewards. Credits are added when you pay, based on your final bill. Your booking is already saved: all you add is a password.</p>
+        </td></tr>
+        <tr><td style="padding:18px 20px">
+          <a href="${esc(claimUrl)}" style="display:block;${F};font-size:16px;font-weight:700;text-align:center;text-decoration:none;padding:15px 8px;border-radius:12px;background:#111827;color:#ffffff">Claim my credits</a>
+          ${claim.goalText ? `<p style="${F};margin:12px 0 0;font-size:13px;color:#6b7280;text-align:center">${esc(claim.goalText)}</p>` : ''}
         </td></tr>
       </table>
     </td></tr>` : ''
