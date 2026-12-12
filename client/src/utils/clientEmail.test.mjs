@@ -83,3 +83,12 @@ test('account from a booking only when the booking email is the client email on 
   assert.equal(await bookingEmailMatchesClient(fakeAdmin({ email: '', slips: 3 }), appt), false, 'client with history and no email')
   assert.equal(await bookingEmailMatchesClient(fakeAdmin({ email: 'kenzie@example.com' }), { ...appt, client_id: null }), false)
 })
+
+test('claim card shows the progress bar to the reward goal when one is set', () => {
+  const withGoal = buildClientEmail({ ...base, kind: 'confirmed', claim: { credits: 2, goal: 10, value: 5, goalText: 'Reach 10 credits for $50 off a visit.' } })
+  assert.match(withGoal.html, /repeating-linear-gradient/)
+  assert.match(withGoal.html, /10 · \$50 off/)
+  assert.match(withGoal.html, /After this visit you&#39;ll have 2, just 8 from \$50 off\.|After this visit you'll have 2, just 8 from \$50 off\./)
+  const noGoal = buildClientEmail({ ...base, kind: 'confirmed', claim: { credits: 2, goalText: '' } })
+  assert.doesNotMatch(noGoal.html, /repeating-linear-gradient/)
+})

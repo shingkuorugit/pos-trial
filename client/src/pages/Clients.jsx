@@ -61,6 +61,22 @@ function exportDate(v) {
   return m2 ? `${m2[1]}-${m2[2]}-${m2[3]}` : null
 }
 
+/** One-line previews of a client's notes under their name: staff notes + what the client wrote online. */
+function NotePreview({ client, t, techNames }) {
+  // Favourite professionals the client (or staff) picked, by name; unknown / inactive ids are skipped
+  const favs = (client.preferred_tech_ids ?? []).map(id => techNames.get(id)).filter(Boolean)
+  const line = (label, text) => text ? (
+    <p className="text-xs text-gray-500 italic truncate max-w-full">
+      <span className="not-italic font-semibold text-gray-400">{label}: </span>{String(text).replace(/\s+/g, ' ')}
+    </p>
+  ) : null
+  return <>{favs.length > 0 && (
+    <p className="text-xs text-pink-700 truncate max-w-full">
+      <span className="font-semibold">&#9733; Favourite: </span>{favs.join(', ')}
+    </p>
+  )}{line(t.clients_notes, client.notes)}{line(t.clients_clientNote, client.client_notes)}</>
+}
+
 function MergeModal({ clientA, clientB, onClose, onMerged }) {
   const { t } = useLanguage()
   const [keepId,    setKeepId]    = useState(clientA.id)
@@ -69,13 +85,32 @@ function MergeModal({ clientA, clientB, onClose, onMerged }) {
   const [notesFrom, setNotesFrom] = useState(clientA.id)
   const [slipCounts, setSlipCounts] = useState(null)
   const [saving, setSaving] = useState(false)
+  // Online-account status of each record: { [id]: 'verified' | 'account' | null }. The record that owns a
+  // (verified) online account is kept by default, with its email, so the login email and the client's
+  // email stay the same and no account is deleted by the merge.
+  const [accountOf, setAccountOf] = useState({})
+  const touched = useRef(false)
 
   useEffect(() => {
     Promise.all([
       db.getSlipCountByClient(clientA.id),
       db.getSlipCountByClient(clientB.id),
     ]).then(([a, b]) => setSlipCounts({ [clientA.id]: a, [clientB.id]: b }))
-  }, [clientA.id, clientB.id])
+    Promise.all([
+      db.getClientAccount(clientA.id).catch(() => null),
+      db.getClientAccount(clientB.id).catch(() => null),
+      db.getVerifiedClientIds(),
+    ]).then(([a, b, verified]) => {
+      const kind = (id, acct) => (verified.includes(id) ? 'verified' : acct ? 'account' : null)
+      const next = { [clientA.id]: kind(clientA.id, a), [clientB.id]: kind(clientB.id, b) }
+      setAccountOf(next)
+      if (touched.current) return
+      const rank = { verified: 2, account: 1 }
+      const best = (rank[next[clientB.id]] ?? 0) > (rank[next[clientA.id]] ?? 0) ? clientB.id : clientA.id
+      setKeepId(best)
+      if (next[best] && (clientA.email || '') !== (clientB.email || '')) setEmailFrom(best)
+    })
+  }, [clientA.id, clientB.id, clientA.email, clientB.email])
 
   const keeper  = keepId === clientA.id ? clientA : clientB
   const dropper = keepId === clientA.id ? clientB : clientA
@@ -152,9 +187,12 @@ function MergeModal({ clientA, clientB, onClose, onMerged }) {
             <div className="flex flex-col gap-2">
               {[clientA, clientB].map(c => (
                 <label key={c.id} className={`flex items-center gap-3 cursor-pointer rounded-lg px-3 py-2.5 border ${keepId === c.id ? 'border-pink-300 bg-pink-50' : 'border-gray-200 hover:bg-gray-50'}`}>
-                  <input type="radio" checked={keepId === c.id} onChange={() => setKeepId(c.id)} className="accent-pink-600" />
+                  <input type="radio" checked={keepId === c.id} onChange={() => { touched.current = true; setKeepId(c.id) }} className="accent-pink-600" />
                   <div>
-                    <p className="text-sm font-medium text-gray-900">{c.name}</p>
+                    <p className="text-sm font-medium text-gray-900">{c.name}
+                      {accountOf[c.id] === 'verified' && <span className="ml-2 text-[11px] font-semibold text-green-700 bg-green-50 rounded-full px-2 py-0.5">Verified email</span>}
+                      {accountOf[c.id] === 'account' && <span className="ml-2 text-[11px] font-semibold text-sky-700 bg-sky-50 rounded-full px-2 py-0.5">Online account</span>}
+                    </p>
                     <p className="text-xs text-gray-400 font-mono">
                       {formatClientId(c.client_id_number)} · {c.visit_count || 0} visits · {slipCounts ? slipCounts[c.id] : '…'} slips
                     </p>
@@ -163,6 +201,12 @@ function MergeModal({ clientA, clientB, onClose, onMerged }) {
               ))}
             </div>
           </div>
+
+          {accountOf[clientA.id] && accountOf[clientB.id] && (
+            <p className="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2">
+              Both records have an online account. Only the kept record's account stays; the other login is removed.
+            </p>
+          )}
 
           {/* Field-level choices */}
           <div>
@@ -203,6 +247,7 @@ export default function Clients() {
   const loyaltyOn = useLoyaltyOn()
   const [clients,       setClients]       = useState([])
   const [verifiedIds,   setVerifiedIds]   = useState(() => new Set())
+  const [techNames,     setTechNames]     = useState(() => new Map()) // id -> name, for favourite techs
   const hideContact = useContactHidden()
   const [loading,       setLoading]       = useState(true)
   const [search,        setSearch]        = useState('')
@@ -226,6 +271,7 @@ export default function Clients() {
       setLoading(false)
     })
     db.getVerifiedClientIds().then(ids => setVerifiedIds(new Set(ids)))
+    db.getTechs().then(ts => setTechNames(new Map(ts.map(x => [x.id, x.name])))).catch(() => {})
   }, [])
 
   async function refresh() {
@@ -741,6 +787,7 @@ export default function Clients() {
                           {(hideContact ? maskEmailAddress(client.email) : client.email) || t.clients_noEmail}
                         </p>
                         {client.email && verifiedIds.has(client.id) && <VerifiedEmail />}
+                        <NotePreview client={client} t={t} techNames={techNames} />
                         {client.client_id_number && (
                           <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
                         )}
@@ -797,6 +844,7 @@ export default function Clients() {
                       {(hideContact ? [maskPhone(client.phone), maskEmailAddress(client.email)] : [client.phone ? formatPhone(client.phone) : null, client.email]).filter(Boolean).join(' · ') || t.clients_noContact}
                     </p>
                     {client.email && verifiedIds.has(client.id) && <VerifiedEmail />}
+                    <NotePreview client={client} t={t} techNames={techNames} />
                     {client.client_id_number && (
                       <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
                     )}

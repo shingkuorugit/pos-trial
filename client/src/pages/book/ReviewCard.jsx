@@ -1,4 +1,5 @@
-import { Star } from 'lucide-react'
+import PointsCard from './PointsCard.jsx'
+import { creditsFor } from '../../utils/pointsBar.mjs'
 import { fmt } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes } from '../../utils/schedule.mjs'
 import { withText } from './visitParts.js'
@@ -49,21 +50,12 @@ export function ReviewCard({ summary, salonName, address, onChange, note }) {
   )
 }
 
-/** "+N credits with this visit" (only while the salon's loyalty program is on). */
+/** What this visit adds to the client's credits (only while the salon's loyalty program is on). */
 export function CreditsCard({ loyalty, subtotal }) {
   if (!loyalty || !(loyalty.spend > 0)) return null
-  const earn = Math.floor((Number(subtotal) || 0) / loyalty.spend)
-  const have = loyalty.credits ?? 0
   return (
-    <div className="flex items-center gap-4 rounded-3xl bg-pink-50 px-5 py-4">
-      <Star size={22} className="text-pink-700 shrink-0" />
-      <div className="min-w-0">
-        <p className="font-semibold text-gray-900">
-          {earn > 0 ? `Earn +${earn} credit${earn === 1 ? '' : 's'} with this visit` : `Earn 1 credit for every ${fmt(loyalty.spend)} you spend`}
-        </p>
-        <p className="text-sm text-gray-600">You have {have} credit{have === 1 ? '' : 's'}{earn > 0 ? ' · added when you pay, based on your final bill' : ''}</p>
-      </div>
-    </div>
+    <PointsCard earned={loyalty.credits ?? 0} pending={creditsFor(subtotal, loyalty.spend)} goal={loyalty.goal ?? 0}
+      value={loyalty.value} spend={loyalty.spend} when="this visit" />
   )
 }
 

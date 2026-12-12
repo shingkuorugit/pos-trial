@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Loader2, Search, CalendarX, History, MessageSquare, PhoneCall } from 'lucide-react'
 import PhoneField from '../../components/PhoneField.jsx'
 import { formatDateLabel } from '../../utils/schedule.mjs'
@@ -16,6 +16,7 @@ export default function ManageBooking() {
   // The "Manage booking" button in confirmation emails links here with ?code=<booking ID>,
   // which opens the booking straight away (the same as typing the ID).
   const [params] = useSearchParams()
+  const linkContact = String(useLocation().state?.contact ?? '').slice(0, 120)
   const linkCode = (params.get('code') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
   const [form, setForm] = useState(() => {
     const saved = loadSavedContact()
@@ -38,7 +39,8 @@ export default function ManageBooking() {
     setSearching(true)
     try {
       setData(await bookingApi('lookup', method === 'code'
-        ? { code: form.code }
+        // From the header pop-up the phone/email used travels along and must match the booking
+        ? { code: form.code, ...(linkContact && form.code === linkCode ? { contact: linkContact } : {}) }
         : { phone: form.phone, lastName: form.lastName }))
     } catch (err) {
       setError(err.message)

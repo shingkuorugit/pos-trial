@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Check, ChevronLeft, UserRound } from 'lucide-react'
-import { getSession, SESSION_EVENT } from './bookingApi.js'
+import { Link, useLocation } from 'react-router-dom'
+import { CalendarDays, Check, ChevronLeft, UserRound } from 'lucide-react'
+import { getSession, loadInitials, SESSION_EVENT } from './bookingApi.js'
+import ManageSheet from './ManageSheet.jsx'
 import { applyBranding, cachedBrand } from '../../utils/applyBranding.js'
 import { bookThemeProps } from '../../utils/branding.mjs'
 import { BookGlow, BookTopBar } from './BookTheme.jsx'
@@ -13,11 +14,16 @@ import { loadGtm } from './gtm.js'
  * colours, font, logo, footer text and booking page style; undefined while
  * still loading (the last one this device saw is used meanwhile).
  */
-export default function BookShell({ salonName, title, onBack, children, footer, brand: liveBrand, gtmId, simpleNav = false }) {
+export default function BookShell({ salonName, title, onBack, children, footer, brand: liveBrand, gtmId, googleEnabled }) {
   const [saved] = useState(() => cachedBrand('book'))
+  const [sheet, setSheet] = useState(false)
+  // The account and Manage booking pages are the places the pop-up leads to: no button there.
+  const { pathname } = useLocation()
+  const onManagePage = pathname === '/book/account' || pathname === '/book/manage'
   const [signedIn, setSignedIn] = useState(() => !!getSession())
+  const [initials, setInitials] = useState(() => loadInitials())
   useEffect(() => {
-    const sync = () => setSignedIn(!!getSession())
+    const sync = () => { setSignedIn(!!getSession()); setInitials(loadInitials()) }
     window.addEventListener(SESSION_EVENT, sync)
     window.addEventListener('storage', sync)
     return () => { window.removeEventListener(SESSION_EVENT, sync); window.removeEventListener('storage', sync) }
@@ -63,21 +69,21 @@ export default function BookShell({ salonName, title, onBack, children, footer, 
             )}
           </div>
           {signedIn ? (
-            // Signed in: just a round account button (back to My Appointments), no name or initials.
+            // Signed in: a round account button with the client's initials (back to My Appointments).
+            // Until account-me has answered once on this device, a person icon stands in.
             <Link to="/book/account" aria-label="My account" title="My account"
-              className="relative shrink-0 w-10 h-10 rounded-full bg-pink-50 text-pink-700 flex items-center justify-center hover:bg-pink-100">
-              <UserRound size={20} />
+              className="relative shrink-0 w-10 h-10 rounded-full bg-pink-700 text-white flex items-center justify-center hover:bg-pink-800">
+              {initials ? <span className="text-sm font-semibold tracking-wide" aria-hidden="true">{initials}</span> : <UserRound size={20} />}
               <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-green-500 border-2 border-white flex items-center justify-center" aria-hidden="true">
                 <Check size={9} strokeWidth={4} className="text-white" />
               </span>
             </Link>
-          ) : (
-            <nav className="flex items-center gap-3 shrink-0">
-              {!simpleNav && <Link to="/book/manage" className="text-xs font-medium text-gray-500 hover:text-pink-600 whitespace-nowrap">Manage booking</Link>}
-              <Link to="/book/account" className="flex items-center gap-1 text-xs font-semibold text-pink-600 hover:text-pink-700 whitespace-nowrap">
-                {!simpleNav && <UserRound size={15} />} Log in
-              </Link>
-            </nav>
+          ) : !onManagePage && (
+            // Signed out: one button. It opens the sign-in / find-your-booking pop-up.
+            <button type="button" onClick={() => setSheet(true)}
+              className="shrink-0 flex items-center gap-1.5 rounded-full bg-pink-50 text-pink-700 hover:bg-pink-100 px-3.5 h-10 text-xs font-semibold whitespace-nowrap">
+              <CalendarDays size={15} /> Manage booking
+            </button>
           )}
         </div>
       </header>
@@ -94,6 +100,7 @@ export default function BookShell({ salonName, title, onBack, children, footer, 
           <Link to="/book/terms" className="hover:text-pink-600 hover:underline">Terms of Service</Link>
         </p>
       </main>
+      {!signedIn && <ManageSheet open={sheet} onClose={() => setSheet(false)} googleEnabled={googleEnabled} />}
       {footer && (
         <div className="book-header fixed bottom-0 inset-x-0 z-20 bg-white border-t border-gray-200">
           <div className="max-w-xl mx-auto px-4 py-3">{footer}</div>

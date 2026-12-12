@@ -15,6 +15,7 @@
 import { formatTime, fromMinutes, formatDateLabel } from '../../client/src/utils/schedule.mjs'
 import { richToEmailHtml, richToText, richIsEmpty } from '../../client/src/utils/richText.mjs'
 import { brandPalette, normalizeHex } from '../../client/src/utils/branding.mjs'
+import { pointsBar, pointsMessage, rewardText } from '../../client/src/utils/pointsBar.mjs'
 
 const HEADINGS = {
   confirmed: 'Appointment Confirmed',
@@ -205,15 +206,31 @@ ${richToText(extra)}`,
       ${buttonsHtml}
       ${smallPrint}`)
 
+  // Progress to the reward goal: striped = this visit's credits (the client has no account yet, so nothing earned).
+  // Stripes need CSS gradients; mail apps without them show the lighter solid colour.
+  const bar = claimUrl && claim.goal > 0 ? pointsBar({ pending: claim.credits, goal: claim.goal }) : null
+  const barHtml = bar ? `
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 6px;border-radius:999px;background:rgba(255,255,255,.2)">
+            <tr>
+              <td width="${Math.max(2, Math.round(bar.pendingPct))}%" height="12" style="height:12px;line-height:12px;font-size:0;border-radius:999px;background-color:rgba(255,255,255,.6);background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.95) 0 3px,rgba(255,255,255,.4) 3px 6px)">&nbsp;</td>
+              ${bar.pendingPct < 99.5 ? '<td height="12" style="height:12px;line-height:12px;font-size:0">&nbsp;</td>' : ''}
+            </tr>
+          </table>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 10px"><tr>
+            <td style="${F};font-size:12px;color:${soft}">0</td>
+            <td style="${F};font-size:12px;color:${soft};text-align:right">${esc(bar.goal)}${rewardText(bar.goal, claim.value) ? ` · ${esc(rewardText(bar.goal, claim.value))}` : ''}</td>
+          </tr></table>
+          <p style="${F};margin:0 0 18px;font-size:14px;line-height:1.45;color:#ffffff;background:rgba(255,255,255,.1);border-radius:14px;padding:10px 14px">${esc(pointsMessage({ pending: claim.credits, goal: claim.goal, value: claim.value, when: 'this visit' }))}</p>` : ''
+
   const claimCard = claimUrl ? `
     <tr><td style="padding:0 0 12px">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${deep};border-radius:18px">
         <tr><td style="padding:24px 20px">
           <p style="${F};margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${soft}">Your credits are waiting</p>
-          <p style="${SERIF};margin:0 0 12px;font-size:40px;line-height:1.1;font-weight:700;color:#ffffff">+${esc(claim.credits)} credit${claim.credits === 1 ? '' : 's'}</p>
+          <p style="${SERIF};margin:0 0 12px;font-size:40px;line-height:1.1;font-weight:700;color:#ffffff">+${esc(claim.credits)} credit${claim.credits === 1 ? '' : 's'}</p>${barHtml}
           <p style="${F};margin:0 0 18px;font-size:15px;line-height:1.45;color:#ffffff">Earn ${claim.credits === 1 ? 'it' : 'them'} with this visit: credits are added when you pay, based on your final bill. Create your free account in a few seconds to keep track of them and manage visits in a tap. Your booking details are already saved, so all you add is a password.</p>
           <a href="${esc(claimUrl)}" style="display:block;${F};font-size:16px;font-weight:700;text-align:center;text-decoration:none;padding:15px 8px;border-radius:999px;background:#ffffff;color:${deep}">Claim my credits</a>
-          ${claim.goalText ? `<p style="${F};margin:12px 0 0;font-size:13px;color:${soft};text-align:center">${esc(claim.goalText)}</p>` : ''}
+          ${claim.goalText && !bar ? `<p style="${F};margin:12px 0 0;font-size:13px;color:${soft};text-align:center">${esc(claim.goalText)}</p>` : ''}
         </td></tr>
       </table>
     </td></tr>` : ''

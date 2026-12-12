@@ -10,6 +10,9 @@ import { atLeast } from '../utils/roles.js'
 import { fill } from '../utils/adminTranslations.js'
 import SetupChecklist from '../components/SetupChecklist.jsx'
 import CheckInCard from '../components/CheckInCard.jsx'
+import UnclosedDays from '../components/UnclosedDays.jsx'
+import { useCloseStatus } from '../hooks/useCloseStatus.js'
+import { addDaysStr } from '../utils/closeStatus.mjs'
 
 // Front desk home screen: what's happening today at a glance, plus the
 // buttons used most. Read-only — every tile links to the page that does the work.
@@ -23,6 +26,7 @@ export default function Today() {
   const canSeeSales = atLeast(role, 'manager')
   const isOwner = role === 'owner'
   const [state, setState] = useState({ loading: true })
+  const closeIssues = useCloseStatus(true)
   const [newClientIds, setNewClientIds] = useState(() => new Set()) // clients on their first visit (migration 055)
 
   useEffect(() => {
@@ -67,6 +71,8 @@ export default function Today() {
         <h1 className="text-2xl font-bold text-gray-900">{t.td_title}</h1>
         <p className="text-sm text-gray-500">{formatDateLabel(today, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
       </div>
+
+      <UnclosedDays days={closeIssues.red} t={t} ownerOnlyBefore={isOwner ? null : addDaysStr(today, -1)} />
 
       {/* Quick actions */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">

@@ -13,6 +13,7 @@ import { isFrontDesk } from '../utils/roles.js'
 import { useLoyaltyOn, LOYALTY_EVENT } from '../hooks/useLoyalty.js'
 import { ReviewMark } from './SetupReview.jsx'
 import { useSetupReview } from '../hooks/useSetupReview.js'
+import { useCloseStatus } from '../hooks/useCloseStatus.js'
 import { Toaster } from './Toast.jsx'
 import LanguageToggle from './LanguageToggle.jsx'
 import WalkinVersion from './WalkinVersion.jsx'
@@ -36,6 +37,7 @@ export default function Layout({ children }) {
   const isManager = role === 'manager' || isOwner
   const loyaltyOn = useLoyaltyOn()
   const setupReview = useSetupReview() // ⚠ after an appointment import (owner only)
+  const closeIssues = useCloseStatus(isFrontDesk(role)) // past days with sales but no daily close -> red badge
 
   // Google Tag Manager only belongs on the public booking pages. If it was loaded
   // earlier in this tab (staff opened /book, then came back), reload to drop it.
@@ -175,7 +177,7 @@ export default function Layout({ children }) {
       ...(techId && !isOwner ? [{ to: '/my-schedule', label: t.ms_nav, icon: CalendarClock }] : []),
       { to: '/slips/new', label: t.nav_newEntry, icon: Plus },
       { to: '/slips', label: t.nav_transactions, icon: ClipboardList },
-      ...(isFrontDesk(role) ? [{ to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen }] : []),
+      ...(isFrontDesk(role) ? [{ to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen, badge: closeIssues.red.length, badgeRed: true }] : []),
       ...(isFrontDesk(role) ? [{ to: '/staff-hours', label: t.nav_staffHours, icon: Clock3, warn: !!setupReview.shifts?.length }] : []),
       // Owner: Loyalty is a tab on Clients. Others (no Clients page) keep their Loyalty item.
       ...(isOwner ? [{ to: '/clients', label: t.nav_clients, icon: Users, also: ['/referrals', '/clients/email'] }] : []),
@@ -391,7 +393,7 @@ export default function Layout({ children }) {
 
 /** One menu entry; compact = icon only (collapsed sidebar), with the name as a tooltip. */
 function NavLink({ item, active, compact, onClick }) {
-  const { to, label, icon: Icon, badge, warn, sub, fresh } = item
+  const { to, label, icon: Icon, badge, badgeRed, warn, sub, fresh } = item
   const navigate = useNavigate()
   return (
     <Link
@@ -408,7 +410,7 @@ function NavLink({ item, active, compact, onClick }) {
       {!compact && <span className="truncate">{label}</span>}
       {!compact && warn && <ReviewMark />}
       {badge > 0 && (
-        <span className={`${compact ? 'absolute top-0.5 right-0.5' : 'ml-auto'} min-w-[18px] h-[18px] px-1 rounded-full bg-pink-600 text-white text-[10px] font-bold flex items-center justify-center`}>{badge}</span>
+        <span className={`${compact ? 'absolute top-0.5 right-0.5' : 'ml-auto'} min-w-[18px] h-[18px] px-1 rounded-full ${badgeRed ? 'bg-red-600' : 'bg-pink-600'} text-white text-[10px] font-bold flex items-center justify-center`}>{badge}</span>
       )}
       {compact && warn && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400" />}
     </Link>

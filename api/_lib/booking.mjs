@@ -230,7 +230,7 @@ export function claimFor(settings, summary) {
   const credits = Math.floor((Number(summary?.subtotal) || 0) / settings.loyaltySpend)
   const goal = settings.loyaltyGoal
   const goalText = goal > 0 && settings.loyaltyValue > 0 ? `Reach ${goal} credits for $${(goal * settings.loyaltyValue).toFixed(2).replace(/\.00$/, '')} off a visit.` : ''
-  return { credits, goalText, value: settings.loyaltyValue }
+  return { credits, goalText, value: settings.loyaltyValue, goal: goal > 0 ? goal : 0 }
 }
 
 function salonFor(settings) {
@@ -920,7 +920,7 @@ const actions = {
       cutoffHours: settings.cutoffHours,
       taxRate: settings.taxRate,
       // "+N credits with this visit" on the confirmation (only while the loyalty program is on)
-      loyalty: settings.loyaltyOn && settings.loyaltySpend > 0 ? { spend: settings.loyaltySpend, value: settings.loyaltyValue } : null,
+      loyalty: settings.loyaltyOn && settings.loyaltySpend > 0 ? { spend: settings.loyaltySpend, value: settings.loyaltyValue, goal: settings.loyaltyGoal } : null,
       today: w.today,
       lastDate: w.lastDate,
       services: sortServices(catalog.services, settings.categoryOrder).map(s => ({
@@ -1061,6 +1061,19 @@ const actions = {
       if (!row || (row.items ?? []).length === 0) {
         await recordHit(admin, ipKey)
         throw new PublicError(404, "We couldn't find a booking with that ID. Check the code, or search by phone number instead.")
+      }
+      // From the "Manage booking" pop-up: the phone or email booked with must match too. Same answer as
+      // "not found", so nobody can tell a real ID from a wrong contact.
+      const contact = String(body.contact ?? '').trim().slice(0, 120)
+      if (contact) {
+        const digits = phoneDigits(contact)
+        const same = contact.includes('@')
+          ? normEmail(contact) === normEmail(row.customer_email ?? '')
+          : digits.length >= 6 && digits === phoneDigits(row.customer_phone)
+        if (!same) {
+          await recordHit(admin, ipKey)
+          throw new PublicError(404, "We couldn't find a booking with that ID and phone or email. Check them and try again.")
+        }
       }
       if (row.status === 'cancelled') throw new PublicError(404, 'This booking was cancelled.')
       mine = [row]
@@ -1646,7 +1659,13 @@ async function googleAccountFor(admin, g, hintClientId = null) {
   }
   let { data: acct } = await admin.from('client_accounts').select('id').eq('google_sub', g.sub).maybeSingle()
   if (acct) return acct.id
-  ;({ data: acct } = await admin.from('client_accounts').select('id, google_sub, email_verified_at').eq('email', g.email).maybeSingle())
+  let byEmail = await admin.from('client_accounts').select('id, google_sub, email_verified_at').eq('email', g.email).maybeSingle()
+  if (byEmail.error && /email_verified_at/.test(byEmail.error.message)) { // 046 not run yet: nobody is verified
+    byEmail = await admin.from('client_accounts').select('id, google_sub').eq('email', g.email).maybeSingle()
+  }
+  // A failed lookup must never look like "no account yet" (that tried to create a duplicate login)
+  if (byEmail.error) throw new Error(`google account lookup: ${byEmail.error.message}`)
+  acct = byEmail.data
   if (acct) {
     if (acct.google_sub) return null // that login already belongs to a different Google account
     // Google has just proved they own this inbox. If nobody had verified it before, whoever set the

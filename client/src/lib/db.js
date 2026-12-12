@@ -1738,6 +1738,22 @@ export const db = {
     return data?.[0] ?? null
   },
 
+  /** Raw data behind the "days not closed" badge / list / calendar dots (utils/closeStatus.mjs). */
+  async getCloseStatusData(from, to) {
+    const slipDates = new Set()
+    const PAGE = 1000
+    for (let start = 0; ; start += PAGE) {
+      const { data, error } = await supabase.from('slips').select('date, is_voided')
+        .gte('date', from).lte('date', to).order('date').range(start, start + PAGE - 1)
+      if (error) throw new Error(error.message)
+      for (const r of data ?? []) if (!r.is_voided) slipDates.add(r.date)
+      if (!data || data.length < PAGE) break
+    }
+    const { data: closes, error } = await supabase.from('daily_closes').select('*').gte('date', from).lte('date', to)
+    if (error) throw new Error(error.message)
+    return { slipDates: [...slipDates], closes: closes ?? [] }
+  },
+
   async getAllCloses() {
     const { data } = await supabase
       .from('daily_closes')

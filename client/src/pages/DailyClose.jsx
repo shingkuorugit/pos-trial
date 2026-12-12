@@ -5,7 +5,10 @@ import { useAuth } from '../context/AuthContext'
 import EndOfDayCheck from '../components/EndOfDayCheck.jsx'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt, torontoToday } from '../utils/calculations.js'
-import { Lock, ChevronDown, ChevronUp } from 'lucide-react'
+import { Lock, ChevronDown, ChevronUp, CalendarDays } from 'lucide-react'
+import CloseCalendar from '../components/CloseCalendar.jsx'
+import UnclosedDays from '../components/UnclosedDays.jsx'
+import { useCloseStatus } from '../hooks/useCloseStatus.js'
 import ExportButton from '../components/ExportButton.jsx'
 import VoidedToday from '../components/VoidedToday.jsx'
 import { downloadDailyClose } from '../utils/dailyCloseExport.js'
@@ -168,6 +171,8 @@ export default function DailyClose() {
   const daysAgo    = Math.round((new Date(TODAY + 'T12:00:00') - new Date(selectedDate + 'T12:00:00')) / 86400000)
   const canEdit    = daysAgo <= 1 || role === 'owner'
 
+  const closeIssues = useCloseStatus(true)
+  const [calOpen, setCalOpen] = useState(false)
   const [todaySlips,  setTodaySlips]  = useState([])
   const [tillFloat,   setTillFloat]   = useState(150)
   const [loading,     setLoading]     = useState(true)
@@ -306,6 +311,7 @@ export default function DailyClose() {
     try {
       await db.upsertClose(data)
       setSubmitted(true)
+      window.dispatchEvent(new Event('daily-close-changed')) // refresh the red badge / calendar dots
     } catch (err) {
       setSaveError(err.message || 'Failed to save — check your connection and try again')
     } finally {
@@ -401,7 +407,17 @@ export default function DailyClose() {
               onClick={() => setSelectedDate(d => addDays(d, -1))}
               className="p-1 hover:bg-gray-100 rounded text-gray-500 text-xl leading-none"
             >&lsaquo;</button>
-            <span className="text-sm text-gray-600 font-medium px-1">{selectedDate}</span>
+            <div className="relative">
+              <button type="button" onClick={() => setCalOpen(o => !o)} aria-haspopup="dialog" aria-expanded={calOpen}
+                className="flex items-center gap-1.5 text-sm text-gray-700 font-medium px-2 py-1 rounded-lg hover:bg-gray-100">
+                <CalendarDays size={14} className="text-gray-400" /> {selectedDate}
+                {closeIssues.map.get(selectedDate) && <span className={`w-2 h-2 rounded-full ${closeIssues.map.get(selectedDate) === 'red' ? 'bg-red-500' : 'bg-amber-400'}`} />}
+              </button>
+              {calOpen && (
+                <CloseCalendar value={selectedDate} today={TODAY} status={closeIssues.map} t={t}
+                  onPick={setSelectedDate} onClose={() => setCalOpen(false)} />
+              )}
+            </div>
             <button
               onClick={() => setSelectedDate(d => addDays(d, 1))}
               disabled={isToday}
@@ -417,6 +433,9 @@ export default function DailyClose() {
         </div>
         <ExportButton onExport={handleExport} />
       </div>
+
+      <UnclosedDays days={closeIssues.red.filter(d => d !== selectedDate)} t={t} onPick={setSelectedDate}
+        ownerOnlyBefore={role === 'owner' ? null : addDays(TODAY, -1)} />
 
       {!isToday && !canEdit && (
         <div className="bg-gray-50 border border-gray-200 text-gray-600 rounded-lg px-4 py-3 text-sm mb-5">
