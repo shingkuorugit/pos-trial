@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Search, X } from 'lucide-react'
 import { bookingApi } from './bookingApi.js'
 import { GoogleButton } from './AccountForms.jsx'
+import { phoneOrEmailCase } from '../../utils/textCase.mjs'
 
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
@@ -76,7 +77,7 @@ export default function ManageSheet({ open, onClose, googleEnabled }) {
           </label>
           <label className="block">
             <span className="block text-xs font-semibold text-gray-700 mb-1">Phone or email you booked with</span>
-            <input autoComplete="off" value={contact} onChange={e => setContact(e.target.value)} className={INPUT} />
+            <input autoComplete="off" value={contact} onChange={e => setContact(phoneOrEmailCase(e.target.value))} className={INPUT} />
           </label>
           {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
           <button type="submit" className="w-full bg-pink-600 text-white rounded-xl py-3 font-semibold hover:bg-pink-700 flex items-center justify-center gap-2">

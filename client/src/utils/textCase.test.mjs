@@ -18,3 +18,13 @@ test('emails are all small', () => {
   assert.equal(emailCase('Allan.NG@Gmail.com'), 'allan.ng@gmail.com')
   assert.equal(emailCase(undefined), '')
 })
+
+import { phoneOrEmailCase } from './textCase.mjs'
+test('phone-or-email box: digits get dashes, anything with a letter or @ is an email', () => {
+  assert.equal(phoneOrEmailCase('4165550101'), '416-555-0101')
+  assert.equal(phoneOrEmailCase('416555'), '416-555')
+  assert.equal(phoneOrEmailCase('1 (416) 555-0101'), '416-555-0101')
+  assert.equal(phoneOrEmailCase('Allan@Gmail.com'), 'allan@gmail.com')
+  assert.equal(phoneOrEmailCase('+44 7911 123456'), '+44 7911 123456')
+  assert.equal(phoneOrEmailCase(''), '')
+})

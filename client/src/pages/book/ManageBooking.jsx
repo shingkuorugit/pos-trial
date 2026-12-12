@@ -4,7 +4,7 @@ import { Loader2, Search, CalendarX, History, MessageSquare, PhoneCall } from 'l
 import PhoneField from '../../components/PhoneField.jsx'
 import { formatDateLabel } from '../../utils/schedule.mjs'
 import { bookingApi, loadSavedContact, getSession } from './bookingApi.js'
-import { CreateAccountForm } from './AccountForms.jsx'
+import { CreateAccountForm, GoogleButton } from './AccountForms.jsx'
 import BookShell from './BookShell.jsx'
 import DateTimePicker from './DateTimePicker.jsx'
 import { BookingSummary } from './BookingPage.jsx'
@@ -64,7 +64,7 @@ export default function ManageBooking() {
 
   return (
     <BookShell salonName={salon?.salonName} brand={salon?.brand} gtmId={salon?.tracking?.gtmId} title="Manage booking">
-      {!data && (
+      {!data && (<>
         <form onSubmit={search} className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col gap-3">
           <div className="grid grid-cols-2 gap-1 bg-gray-100 rounded-xl p-1" role="tablist">
             {[['code', 'Booking ID'], ['phone', 'Phone & last name']].map(([m, label]) => (
@@ -100,16 +100,22 @@ export default function ManageBooking() {
           </button>
           <Link to="/book" className="text-sm text-center text-gray-500 hover:text-pink-600 mt-1">← Book a new appointment</Link>
         </form>
-      )}
+
+        {!getSession() && (
+          <div className="mt-3 bg-white rounded-2xl border border-gray-200 p-5 flex flex-col gap-3">
+            <div>
+              <h2 className="font-semibold text-gray-900">Have an online account?</h2>
+              <p className="text-sm text-gray-600">Log in to see all your bookings, past visits and rewards in one place.</p>
+            </div>
+            {salon?.googleEnabled && <GoogleButton />}
+            <Link to="/book/account" className="w-full rounded-xl border border-gray-300 bg-white py-3 text-sm font-semibold text-gray-900 text-center hover:bg-gray-50">Log in with email</Link>
+          </div>
+        )}
+      </>)}
 
       {data && (
         <div className="flex flex-col gap-5">
           {notice && <p className="text-sm text-green-800 bg-green-50 rounded-xl px-3 py-2">{notice}</p>}
-
-          {data.canCreateAccount && data.accountToken && !getSession() && (
-            <CreateAccountForm token={data.accountToken} code={form.code} salonName={salon?.salonName}
-              intro="Create an account to see your past visits and manage bookings without looking them up each time. Your login is the email you booked with." />
-          )}
 
           <section>
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-2">Upcoming</h2>
@@ -134,6 +140,11 @@ export default function ManageBooking() {
               ))}
             </div>
           </section>
+
+          {data.canCreateAccount && data.accountToken && !getSession() && (
+            <CreateAccountForm token={data.accountToken} code={form.code} salonName={salon?.salonName}
+              intro="Create an account to see your past visits and manage bookings without looking them up each time. Your login is the email you booked with." />
+          )}
 
           {data.past.length > 0 && (
             <section>
