@@ -400,6 +400,12 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
                   </span>
                 </div>
               )}
+              {/^\d{2}-\d{2}$/.test(client.birthday ?? '') && (
+                <div className="flex gap-3">
+                  <span className="text-gray-400 w-24 shrink-0">Birthday</span>
+                  <span className="text-gray-800">{new Date(2000, Number(client.birthday.slice(0, 2)) - 1, Number(client.birthday.slice(3))).toLocaleDateString('en-CA', { month: 'long', day: 'numeric' })}</span>
+                </div>
+              )}
               {client.notes && (
                 <div className="flex gap-3">
                   <span className="text-gray-400 w-24 shrink-0">{t.clients_notes}</span>

@@ -679,6 +679,7 @@ function profileOf(acct) {
     google: !!acct.google_sub,
     preferredTechIds: acct.client.preferred_tech_ids ?? [],
     marketingOptIn: !!acct.client.marketing_opt_in,
+    birthday: acct.client.birthday ?? '', // 'MM-DD' (066), set by the client
     clientNotes: acct.client.client_notes ?? '', // "Notes for staff" the client wrote themselves (053)
     marketingConsentAt: acct.client.marketing_consent_at ?? null,
   }
@@ -1330,8 +1331,16 @@ const actions = {
       if (note.length > 500) throw new PublicError(400, 'Please keep your note under 500 characters.')
       patch.client_notes = note || null
     }
+    if (body.birthday !== undefined) {
+      const b = String(body.birthday ?? '').trim()
+      const [mm, dd] = b.split('-').map(Number)
+      const days = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+      if (b && !(/^\d{2}-\d{2}$/.test(b) && mm >= 1 && mm <= 12 && dd >= 1 && dd <= days[mm - 1])) throw new PublicError(400, 'Please pick a real month and day.')
+      patch.birthday = b || null
+    }
     if (Object.keys(patch).length) {
       const { error } = await admin.from('clients').update(patch).eq('id', acct.client.id)
+      if (error && /birthday/.test(error.message)) throw new PublicError(503, "Birthdays can't be saved yet. Please ask the salon to finish updating the system.")
       if (error) throw new Error(`profile update: ${error.message}`)
     }
     const fresh = await loadSession(admin, body.session)

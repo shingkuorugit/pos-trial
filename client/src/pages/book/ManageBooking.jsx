@@ -8,6 +8,7 @@ import { CreateAccountForm } from './AccountForms.jsx'
 import BookShell from './BookShell.jsx'
 import DateTimePicker from './DateTimePicker.jsx'
 import { BookingSummary } from './BookingPage.jsx'
+import { countdownText } from './visitParts.js'
 
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
@@ -267,6 +268,7 @@ export function UpcomingCard({ booking, cutoffHours, salon, rescheduling, onStar
         <span className={`text-xs font-semibold rounded-full px-2.5 py-1 ${booking.status === 'pending' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'}`}>
           {booking.status === 'pending' ? 'Waiting for salon to confirm' : 'Confirmed'}
         </span>
+        {countdownText(booking.date) && <span className="text-xs font-semibold rounded-full px-2.5 py-1 bg-pink-50 text-pink-800">{countdownText(booking.date)}</span>}
       </div>
 
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mt-3">{error}</p>}

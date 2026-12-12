@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, CalendarPlus, ChevronDown, MapPin, Settings2, Sparkles, Users, ArrowDownUp, AlertTriangle, Image as ImageIcon, Trash2 } from 'lucide-react'
+import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, ChevronDown, Sparkles, Users, ArrowDownUp, AlertTriangle, Image as ImageIcon, Trash2 } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
 import PhoneField from '../../components/PhoneField.jsx'
 import { splitPhone, formatNational } from '../../utils/phone.mjs'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
 import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession, clearSession, loadFavouriteTechs } from './bookingApi.js'
-import { ReviewCard, CreditsCard } from './ReviewCard.jsx'
+import { ReviewCard } from './ReviewCard.jsx'
 import GuestDone from './GuestDone.jsx'
 import { CreateAccountForm, MarketingCheckbox, GoogleButton, OrDivider } from './AccountForms.jsx'
 import TechAvatar from './TechAvatar.jsx'
@@ -16,8 +16,8 @@ import { pushBookingComplete } from './gtm.js'
 import DateTimePicker from './DateTimePicker.jsx'
 import ScrollRow from './ScrollRow.jsx'
 import { parseRebook } from '../../utils/rebook.mjs'
-import { VisitHero } from './VisitCard.jsx'
-import { HERO_BTN, downloadIcs } from './visitParts.js'
+import ConfirmationCard from './ConfirmationCard.jsx'
+import { creditsFor } from '../../utils/pointsBar.mjs'
 
 // Professionals are chosen on the time step (solo and groups), so the slots update live.
 const STEPS = ['services', 'time', 'details', 'done']
@@ -872,7 +872,7 @@ export default function BookingPage() {
 
       {/* ── 5. Done ── */}
       {step === 'done' && result && !account && (
-        <GuestDone result={result} config={config} offer={accountOffer} emailed={emailed} hasAccount={hasAcct} mismatch={mismatch} optedIn={marketingOptIn} onAnother={startOver} />
+        <GuestDone selfIn={selfIn} result={result} config={config} offer={accountOffer} emailed={emailed} hasAccount={hasAcct} mismatch={mismatch} optedIn={marketingOptIn} onAnother={startOver} />
       )}
       {step === 'done' && result && account && (
         <div className="flex flex-col gap-4">
@@ -884,23 +884,8 @@ export default function BookingPage() {
               {result.status === 'pending' ? 'The salon will review your booking and confirm it shortly.' : 'We look forward to seeing you.'}
             </p>
           </div>
-          <VisitHero eyebrow={result.status === 'pending' ? 'Waiting for the salon to confirm' : "You're booked"} booking={result} salon={config}>
-            {result.code && (
-              <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-white/15 px-4 py-3">
-                <span className="text-xs font-semibold uppercase tracking-[0.12em] text-pink-100">Booking ID</span>
-                <span className="font-mono text-xl font-bold tracking-[0.2em] select-all">{result.code}</span>
-              </div>
-            )}
-            <div className="mt-4 grid grid-cols-3 gap-2">
-              <button type="button" onClick={() => downloadIcs(result, config)} className={HERO_BTN}><CalendarPlus size={20} /> Add to calendar</button>
-              {config.directionsUrl
-                ? <a href={config.directionsUrl} target="_blank" rel="noopener noreferrer" className={HERO_BTN}><MapPin size={20} /> Directions</a>
-                : <span className={`${HERO_BTN} opacity-50`} title="The salon hasn't added its address yet"><MapPin size={20} /> Directions</span>}
-              <Link to={result.code ? `/book/manage?code=${encodeURIComponent(result.code)}` : '/book/manage'} className={HERO_BTN}><Settings2 size={20} /> Manage</Link>
-            </div>
-          </VisitHero>
-          <BookingSummary summary={result} />
-          <CreditsCard loyalty={account.loyalty} subtotal={result.subtotal} />
+          <ConfirmationCard result={result} config={config} selfIn={selfIn}
+            credits={account.loyalty?.spend > 0 ? creditsFor(result.subtotal, account.loyalty.spend) : 0} />
           {accountOffer && config.googleEnabled && (
             <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3">
               <div>
@@ -926,10 +911,6 @@ export default function BookingPage() {
           <button onClick={startOver} className="w-full border border-gray-300 bg-white rounded-xl py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50">
             Book another appointment
           </button>
-          <div className="bg-pink-50 rounded-2xl p-4 text-sm text-pink-900">
-            Need to change something? Go to <Link to="/book/manage" className="font-semibold underline">Manage booking</Link> and
-            enter your booking ID{result.code ? <> (<span className="font-mono font-semibold">{result.code}</span>)</> : ''}.
-          </div>
         </div>
       )}
     </BookShell>

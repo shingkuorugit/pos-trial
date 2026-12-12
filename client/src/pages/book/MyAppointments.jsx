@@ -4,6 +4,7 @@ import { Loader2, CalendarPlus, KeyRound, Check, ChevronRight } from 'lucide-rea
 import { bookingApi, getSession, clearSession, saveContact, saveFavouriteTechs } from './bookingApi.js'
 import BookShell from './BookShell.jsx'
 import { LoginForm, PasswordInput, PASSWORD_MIN } from './AccountForms.jsx'
+import { displayPhone } from '../../utils/phone.mjs'
 import { RefreshCard, WelcomeCard, RewardsCard, RecentVisits, NextVisitCard } from './AccountHome.jsx'
 
 /** Notes for staff, offers by email (instant) and the rarely needed account settings. */
@@ -66,12 +67,13 @@ function Preferences({ data, onProfile, onSignedOut }) {
           <button type="button" onClick={() => setOpen(o => (o === 'settings' ? null : 'settings'))} className={row} aria-expanded={open === 'settings'}>
             <span className="min-w-0">
               <span className="block font-medium text-gray-900">Account settings</span>
-              <span className="block text-sm text-gray-500">{profile.hasPassword === false ? 'Your data, delete account' : 'Email, password, your data'}</span>
+              <span className="block text-sm text-gray-500">{profile.hasPassword === false ? 'Your details, data, delete account' : 'Your details, password, data'}</span>
             </span>
             <ChevronRight size={18} className={`text-gray-400 shrink-0 transition-transform ${open === 'settings' ? 'rotate-90' : ''}`} />
           </button>
           {open === 'settings' && (
             <div className="border-t border-gray-100 divide-y divide-gray-100">
+              <YourDetails profile={profile} busy={busy} onSaveBirthday={b => save({ birthday: b })} />
               {data.emailEnabled && profile.hasPassword !== false && <ChangeEmail onChanged={onProfile} />}
               {profile.hasPassword !== false && <ChangePassword />}
               <AccountPrivacy data={data} onSignedOut={onSignedOut} />
@@ -81,6 +83,61 @@ function Preferences({ data, onProfile, onSignedOut }) {
       </div>
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mt-2">{error}</p>}
     </section>
+  )
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+const birthdayText = b => (/^\d{2}-\d{2}$/.test(b ?? '') ? `${MONTHS[Number(b.slice(0, 2)) - 1]} ${Number(b.slice(3))}` : '')
+
+/** What the salon has on file (name, email, phone: staff change these) plus the client's own birthday. */
+function YourDetails({ profile, busy, onSaveBirthday }) {
+  const [editing, setEditing] = useState(false)
+  const [mm, setMm] = useState('')
+  const [dd, setDd] = useState('')
+  const row = 'flex gap-3 text-sm py-1'
+  const input = 'border border-gray-300 rounded-xl px-3 py-2 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
+  function startEdit() {
+    setMm(profile.birthday ? String(Number(profile.birthday.slice(0, 2))) : '')
+    setDd(profile.birthday ? String(Number(profile.birthday.slice(3))) : '')
+    setEditing(true)
+  }
+  const value = mm && dd ? `${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}` : ''
+  return (
+    <div className="p-4">
+      <p className="font-medium text-gray-900 mb-1">Your details</p>
+      <div className={row}><span className="w-20 shrink-0 text-gray-500">Name</span><span className="text-gray-900">{profile.name}</span></div>
+      <div className={row}><span className="w-20 shrink-0 text-gray-500">Email</span><span className="text-gray-900 break-all">{profile.email}</span></div>
+      <div className={row}><span className="w-20 shrink-0 text-gray-500">Phone</span><span className="text-gray-900">{profile.phone ? displayPhone(profile.phone) : 'Not on file'}</span></div>
+      <div className={row}>
+        <span className="w-20 shrink-0 text-gray-500">Birthday</span>
+        {!editing ? (
+          <span className="flex-1 flex items-center justify-between gap-3">
+            <span className="text-gray-900">{birthdayText(profile.birthday) || 'Not added'}</span>
+            <button type="button" onClick={startEdit} className="shrink-0 font-semibold text-pink-700 hover:underline">{profile.birthday ? 'Change' : 'Add'}</button>
+          </span>
+        ) : (
+          <span className="flex-1 flex flex-col gap-2">
+            <span className="flex gap-2">
+              <select value={mm} onChange={e => { setMm(e.target.value); setDd('') }} className={`${input} flex-1`} aria-label="Birthday month">
+                <option value="">Month</option>
+                {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+              </select>
+              <select value={dd} onChange={e => setDd(e.target.value)} disabled={!mm} className={`${input} w-24`} aria-label="Birthday day">
+                <option value="">Day</option>
+                {Array.from({ length: mm ? DAYS_IN[Number(mm) - 1] : 31 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+              </select>
+            </span>
+            <span className="flex gap-2">
+              <button type="button" onClick={() => setEditing(false)} className="flex-1 border border-gray-300 rounded-xl py-2 text-sm font-medium text-gray-700">Cancel</button>
+              {profile.birthday && <button type="button" disabled={busy} onClick={() => { onSaveBirthday(''); setEditing(false) }} className="flex-1 border border-gray-300 rounded-xl py-2 text-sm font-medium text-gray-700">Remove</button>}
+              <button type="button" disabled={busy || !value} onClick={() => { onSaveBirthday(value); setEditing(false) }} className="flex-1 bg-pink-600 text-white rounded-xl py-2 text-sm font-semibold disabled:opacity-50">Save</button>
+            </span>
+          </span>
+        )}
+      </div>
+      <p className="text-xs text-gray-500 mt-1">To change your name or phone number, please ask the salon. Month and day only, no year.</p>
+    </div>
   )
 }
 

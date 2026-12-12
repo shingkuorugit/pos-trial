@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Loader2, CalendarPlus, Clock, MapPin, CalendarX, ChevronDown } from 'lucide-react'
+import { Loader2, CalendarPlus, Clock, MapPin, CalendarX } from 'lucide-react'
 import { formatDateLabel, formatMinutes } from '../../utils/schedule.mjs'
-import { downloadIcs } from './visitParts.js'
+import { downloadIcs, countdownText } from './visitParts.js'
 import DateTimePicker from './DateTimePicker.jsx'
 import { ChangeRequest } from './ManageBooking.jsx'
 import { fmt } from '../../utils/calculations.js'
@@ -146,7 +146,6 @@ export function RecentVisits({ data, salon }) {
  */
 export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCancelled }) {
   const [mode, setMode] = useState(null) // 'reschedule' | 'cancel' | 'request' | null
-  const [details, setDetails] = useState(true) // full booking summary, open by default (booking ID, times, prices)
   const [slot, setSlot] = useState(null)
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -181,24 +180,24 @@ export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCa
   const actionBtn = 'flex flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-3 text-sm font-semibold text-center leading-tight'
   return (
     <div className="flex flex-col gap-3">
-      {/* One card: brand-colour header (tap to hide / show the schedule) + the details and buttons below it */}
+      {/* One card: brand-colour header + the schedule and buttons below it */}
       <div className="rounded-2xl overflow-hidden border border-gray-200 bg-white">
-        <button type="button" onClick={() => setDetails(d => !d)} aria-expanded={details} className="block w-full text-left bg-pink-800 text-white p-5">
+        <div className="bg-pink-800 text-white p-5">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-pink-100">Your next visit</p>
             <span className="flex items-center gap-2">
               {booking.status === 'pending' && <span className="text-[11px] font-semibold rounded-full bg-amber-100 text-amber-900 px-2.5 py-1">Waiting for the salon to confirm</span>}
-              <span className="flex items-center gap-0.5 text-xs font-semibold text-pink-100">{details ? 'Hide' : 'Details'} <ChevronDown size={14} className={`transition-transform ${details ? 'rotate-180' : ''}`} /></span>
+              {countdownText(booking.date, salon?.today) && <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">{countdownText(booking.date, salon?.today)}</span>}
             </span>
           </div>
           <h2 className="book-heading text-3xl font-semibold mt-3">{formatDateLabel(booking.date, { weekday: 'short', month: 'short', day: 'numeric' })}</h2>
           <p className="text-lg font-semibold mt-1">
             {formatMinutes(booking.start)}{minutes > 0 ? ` · ${minutes} min` : ''}{guests.length > 1 ? ` · ${guests.length} guests` : ''}
           </p>
-        </button>
+        </div>
 
         <div className="p-5">
-          {details && (
+          {(
             <>
               <div className="flex items-center justify-between gap-3">
                 <p className="text-lg font-semibold text-gray-900">Your schedule</p>
@@ -238,7 +237,7 @@ export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCa
             </>
           )}
 
-          <div className={`${details ? 'mt-4' : ''} grid grid-cols-3 gap-2`}>
+          <div className={`mt-4 grid grid-cols-3 gap-2`}>
             <button type="button" onClick={pickMode} className={`${actionBtn} border-pink-800 bg-pink-800 text-white`}><Clock size={20} /> Reschedule</button>
             <button type="button" onClick={() => downloadIcs(booking, salon)} className={`${actionBtn} border-gray-200 bg-white text-pink-800 hover:bg-pink-50`}><CalendarPlus size={20} /> Add to calendar</button>
             {salon?.directionsUrl
