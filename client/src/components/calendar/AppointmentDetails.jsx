@@ -48,7 +48,7 @@ export default function AppointmentDetails({
   const guests = []
   for (const it of appt.items) {
     let g = guests.find(x => x.index === it.guest_index)
-    if (!g) { g = { index: it.guest_index, name: it.guest_index === 0 ? appt.customer_name : (it.guest_name || `${t.cal_guest} ${it.guest_index + 1}`), items: [] }; guests.push(g) }
+    if (!g) { g = { index: it.guest_index, name: it.guest_index === 0 ? (it.guest_name || appt.customer_name) : (it.guest_name || `${t.cal_guest} ${it.guest_index + 1}`), items: [] }; guests.push(g) }
     g.items.push(it)
   }
 

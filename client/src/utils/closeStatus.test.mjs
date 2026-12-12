@@ -59,5 +59,26 @@ test('hasVariance ignores rounding dust and missing columns', () => {
 
 test('summarizeStatus lists each colour newest first', () => {
   const m = new Map([['2026-12-01', 'red'], ['2026-12-05', 'red'], ['2026-12-03', 'yellow']])
-  assert.deepEqual(summarizeStatus(m), { red: ['2026-12-05', '2026-12-01'], yellow: ['2026-12-03'] })
+  assert.deepEqual(summarizeStatus(m), { red: ['2026-12-05', '2026-12-01'], large: [], yellow: ['2026-12-03'] })
+})
+
+test('a closed day off by more than the limit is large, otherwise yellow; 0 turns it off', async () => {
+  const { varianceSize, varianceLimit } = await import('./closeStatus.mjs')
+  const closes = [
+    { date: '2026-12-08', variance_cash: -4 },
+    { date: '2026-12-09', variance_cash: 8, variance_credit: -6 },   // 14 in total
+    { date: '2026-12-10', variance_cash: 10 },                       // exactly the limit: not larger
+  ]
+  const slipDates = closes.map(c => c.date)
+  const m = closeStatus({ ...base, slipDates, closes, limit: 10 })
+  assert.equal(m.get('2026-12-08'), 'yellow')
+  assert.equal(m.get('2026-12-09'), 'large')
+  assert.equal(m.get('2026-12-10'), 'yellow')
+  assert.equal(closeStatus({ ...base, slipDates, closes, limit: 0 }).get('2026-12-09'), 'yellow')
+  assert.equal(closeStatus({ ...base, slipDates, closes, limit: 25 }).get('2026-12-09'), 'yellow')
+  assert.equal(varianceSize(closes[1]), 14)
+  assert.equal(varianceLimit(undefined), 10)
+  assert.equal(varianceLimit('25'), 25)
+  assert.equal(varianceLimit(0), 0)
+  assert.deepEqual(summarizeStatus(m).large, ['2026-12-09'])
 })

@@ -73,6 +73,7 @@ export default function Today() {
       </div>
 
       <UnclosedDays days={closeIssues.red} t={t} ownerOnlyBefore={isOwner ? null : addDaysStr(today, -1)} />
+      <UnclosedDays variance days={closeIssues.large} t={t} />
 
       {/* Quick actions */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">

@@ -696,7 +696,7 @@ export function summarize(appt, techMap, allTechs, taxRate = 0) {
   for (const it of items) {
     let g = guests.find(x => x.index === it.guest_index)
     if (!g) {
-      g = { index: it.guest_index, name: it.guest_index === 0 ? appt.customer_name : (it.guest_name || `Guest ${it.guest_index + 1}`), services: [] }
+      g = { index: it.guest_index, name: it.guest_index === 0 ? (it.guest_name || appt.customer_name) : (it.guest_name || `Guest ${it.guest_index + 1}`), services: [] }
       guests.push(g)
     }
     const s = utcToSalon(it.start_at)
@@ -823,7 +823,8 @@ function itemRows(appointmentId, guests, assignment, date, flexAny = false) {
     return {
       appointment_id: appointmentId,
       guest_index: a.gi,
-      guest_name: a.gi > 0 ? (g.name || null) : null,
+      // Guest 0 is the person booking; it only carries a name when they booked for someone else and left themselves out
+      guest_name: g.name || null,
       service_id: l.serviceId,
       service_name: l.name,
       tech_id: a.techId,

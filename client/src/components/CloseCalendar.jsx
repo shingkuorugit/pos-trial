@@ -38,18 +38,19 @@ export default function CloseCalendar({ value, today, status, onPick, onClose, t
             return (
               <button key={date} type="button" disabled={future}
                 onClick={() => { onPick(date); onClose() }}
-                aria-label={`${date}${kind === 'red' ? ', not closed' : kind === 'yellow' ? ', closed with a difference' : ''}`}
+                aria-label={`${date}${kind === 'red' ? ', not closed' : kind === 'large' ? ', closed with a large difference' : kind === 'yellow' ? ', closed with a difference' : ''}`}
                 className={`relative h-9 rounded-lg text-sm flex flex-col items-center justify-center ${
                   selected ? 'bg-pink-600 text-white font-semibold' : future ? 'text-gray-300' : 'text-gray-800 hover:bg-gray-100'
                 } ${date === today && !selected ? 'ring-1 ring-pink-300' : ''}`}>
                 {Number(date.slice(8))}
-                {kind && <span className={`absolute bottom-1 w-1.5 h-1.5 rounded-full ${kind === 'red' ? 'bg-red-500' : 'bg-amber-400'} ${selected ? 'ring-1 ring-white' : ''}`} />}
+                {kind && <span className={`absolute bottom-1 w-1.5 h-1.5 rounded-full ${kind === 'red' ? 'bg-red-500' : kind === 'large' ? 'bg-orange-500' : 'bg-amber-400'} ${selected ? 'ring-1 ring-white' : ''}`} />}
               </button>
             )
           })}
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 pt-2 border-t border-gray-100 text-[11px] text-gray-500">
           <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-red-500" /> {t.close_calRed}</span>
+          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-orange-500" /> {t.close_calLarge}</span>
           <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-amber-400" /> {t.close_calYellow}</span>
         </div>
       </div>

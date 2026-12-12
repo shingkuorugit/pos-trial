@@ -436,6 +436,7 @@ export default function DailyClose() {
 
       <UnclosedDays days={closeIssues.red.filter(d => d !== selectedDate)} t={t} onPick={setSelectedDate}
         ownerOnlyBefore={role === 'owner' ? null : addDays(TODAY, -1)} />
+      <UnclosedDays variance days={closeIssues.large.filter(d => d !== selectedDate)} t={t} onPick={setSelectedDate} />
 
       {!isToday && !canEdit && (
         <div className="bg-gray-50 border border-gray-200 text-gray-600 rounded-lg px-4 py-3 text-sm mb-5">

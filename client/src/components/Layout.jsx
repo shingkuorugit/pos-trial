@@ -177,7 +177,7 @@ export default function Layout({ children }) {
       ...(techId && !isOwner ? [{ to: '/my-schedule', label: t.ms_nav, icon: CalendarClock }] : []),
       { to: '/slips/new', label: t.nav_newEntry, icon: Plus },
       { to: '/slips', label: t.nav_transactions, icon: ClipboardList },
-      ...(isFrontDesk(role) ? [{ to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen, badge: closeIssues.red.length, badgeRed: true }] : []),
+      ...(isFrontDesk(role) ? [{ to: '/daily-close', label: t.nav_dailyClose, icon: BookOpen, badge: closeIssues.red.length + closeIssues.large.length, badgeRed: true }] : []),
       ...(isFrontDesk(role) ? [{ to: '/staff-hours', label: t.nav_staffHours, icon: Clock3, warn: !!setupReview.shifts?.length }] : []),
       // Owner: Loyalty is a tab on Clients. Others (no Clients page) keep their Loyalty item.
       ...(isOwner ? [{ to: '/clients', label: t.nav_clients, icon: Users, also: ['/referrals', '/clients/email'] }] : []),

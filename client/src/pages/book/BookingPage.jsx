@@ -74,6 +74,8 @@ export default function BookingPage() {
   const [loadError, setLoadError] = useState('')
   const [step, setStep] = useState(() => (draft?.slot ? 'details' : draft ? 'time' : 'services'))
   const [guests, setGuests] = useState(() => draft?.guests ?? [newGuest()])
+  const [selfIn, setSelfIn] = useState(() => draft?.selfIn ?? true) // false = the booker removed "Myself" and books only for guests
+  const [emptyError, setEmptyError] = useState(false) // Continue pressed while someone has no services
   const [activeGuest, setActiveGuest] = useState(0)
   const [category, setCategory] = useState(null)
   // The service preview window: picture, description and add-ons for one main,
@@ -187,8 +189,9 @@ export default function BookingPage() {
   const effectiveSoloTechId = soloTechIds.includes(soloTechId) ? soloTechId : null
 
   // Each item becomes a main line immediately followed by its add-on lines, all on the main's tech.
-  const payloadGuests = guests.map(g => ({
-    name: g.name,
+  const guestLabel = i => (selfIn && i === 0 ? 'Myself' : `Guest ${i + 1}`)
+  const payloadGuests = guests.map((g, i) => ({
+    name: !selfIn && !g.name.trim() ? `Guest ${i + 1}` : g.name,
     lines: g.items.flatMap(it => {
       const techId = guests.length === 1 ? effectiveSoloTechId : (g.techs[it.mainId] ?? null)
       return [{ serviceId: it.mainId, techId, asAddon: false }, ...it.addonIds.map(aid => ({ serviceId: aid, techId, asAddon: true }))]
@@ -212,7 +215,7 @@ export default function BookingPage() {
   }, [pendingSlot, config]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function saveDraft() {
-    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), guests, soloTechId: effectiveSoloTechId, maxStay, slot })) } catch { /* ignore */ }
+    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), guests, selfIn, soloTechId: effectiveSoloTechId, maxStay, slot })) } catch { /* ignore */ }
   }
 
   async function selectSlot(s) {
@@ -316,7 +319,17 @@ export default function BookingPage() {
     setSoloTechId(null) // moving to the group flow — per-service tech choice takes over
   }
 
+  function addSelf() {
+    setGuests(gs => [newGuest(), ...gs])
+    setSelfIn(true)
+    setActiveGuest(0)
+    setPreview(null)
+    setSlot(null)
+    setSoloTechId(null)
+  }
+
   function removeGuest(i) {
+    if (selfIn && i === 0) setSelfIn(false) // "Myself" removed: the booking is only for the guests
     setGuests(gs => gs.filter((_, idx) => idx !== i))
     setActiveGuest(0)
     setPreview(null)
@@ -439,8 +452,9 @@ export default function BookingPage() {
     footer = (
       <FooterBar
         left={serviceCount ? <><span className="font-bold text-gray-900">{totalText(total, priceVaries)}</span><span className="text-xs text-gray-500 block">{serviceCount} service{serviceCount === 1 ? '' : 's'}{guests.length > 1 ? ` · ${guests.length} people` : ''}</span></> : <span className="text-sm text-gray-500">Choose a service</span>}
-        disabled={!allGuestsHaveServices}
-        onClick={goToTime}
+        disabled={serviceCount === 0 && guests.length === 1}
+        error={emptyError && !allGuestsHaveServices ? 'Please add services for everyone or remove all other guests' : ''}
+        onClick={() => { if (!allGuestsHaveServices) { setEmptyError(true); return } setEmptyError(false); goToTime() }}
         label="Continue"
       />
     )
@@ -484,13 +498,19 @@ export default function BookingPage() {
               {guests.map((g, i) => (
                 <div key={i} className={`flex items-center shrink-0 rounded-full border text-sm font-medium ${i === activeGuest ? 'bg-pink-700 border-pink-700 text-white' : 'bg-pink-50/60 border-pink-200 text-gray-800 hover:border-pink-400'}`}>
                   <button type="button" onClick={() => { setActiveGuest(i); setPreview(null) }} className="pl-3 pr-2 py-1.5">
-                    {i === 0 ? 'Myself' : `Guest ${i + 1}`}
+                    {guestLabel(i)}
                     {g.items.length > 0 && <span className="opacity-70"> · {guestServiceIds(g).length}</span>}
                   </button>
-                  {i > 0 && <button type="button" onClick={() => removeGuest(i)} className="pr-2 opacity-70 hover:opacity-100" aria-label="Remove guest"><X size={14} /></button>}
-                  {i === 0 && <span className="pr-1" />}
+                  {guests.length > 1
+                    ? <button type="button" onClick={() => removeGuest(i)} className="pr-2 opacity-70 hover:opacity-100" aria-label={selfIn && i === 0 ? 'Remove myself' : 'Remove guest'}><X size={14} /></button>
+                    : <span className="pr-1" />}
                 </div>
               ))}
+              {!selfIn && guests.length < config.maxGroup && (
+                <button type="button" onClick={addSelf} className="flex items-center gap-1 shrink-0 rounded-full border border-dashed border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:border-pink-400 hover:text-pink-600">
+                  <UserPlus size={14} /> Add myself
+                </button>
+              )}
               {guests.length < config.maxGroup && (
                 <button type="button" onClick={addGuest} className="flex items-center gap-1 shrink-0 rounded-full border border-dashed border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:border-pink-400 hover:text-pink-600">
                   <UserPlus size={14} /> Add guest
@@ -499,7 +519,7 @@ export default function BookingPage() {
             </ScrollRow>
           )}
           {guests.length > 1 && (
-            <p className="text-xs text-gray-500 mb-3">Choosing for <strong>{activeGuest === 0 ? 'yourself' : `guest ${activeGuest + 1}`}</strong>. You can choose to start together or take turns when you pick a time.</p>
+            <p className="text-xs text-gray-500 mb-3">Choosing for <strong>{selfIn && activeGuest === 0 ? 'yourself' : `guest ${activeGuest + 1}`}</strong>. You can choose to start together or take turns when you pick a time.</p>
           )}
 
           {(() => {
@@ -513,11 +533,11 @@ export default function BookingPage() {
                     <button type="button" onClick={() => setSoloTechId(null)} className="text-xs font-semibold text-pink-700 hover:underline shrink-0">Anyone</button>
                   </div>
                 )}
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2 px-1">{config.maxGroup > 1 ? (activeGuest === 0 ? 'Services for yourself' : `Services for guest ${activeGuest + 1}`) : 'Services'}</p>
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2 px-1">{config.maxGroup > 1 ? (selfIn && activeGuest === 0 ? 'Services for yourself' : `Services for guest ${activeGuest + 1}`) : 'Services'}</p>
                 {g.items.length > 0 && (
                   <div className="bg-white rounded-2xl border border-gray-200 px-5 pt-4 pb-1 mb-5">
                     <div className="flex items-center justify-between gap-3 pb-3 border-b border-gray-100">
-                      <p className="font-semibold text-gray-900">{guests.length > 1 ? (activeGuest === 0 ? 'Your visit' : `Guest ${activeGuest + 1}'s visit`) : 'Your visit'}</p>
+                      <p className="font-semibold text-gray-900">{guests.length > 1 ? (selfIn && activeGuest === 0 ? 'Your visit' : `Guest ${activeGuest + 1}'s visit`) : 'Your visit'}</p>
                       <span className="text-sm font-semibold text-gray-900">
                         {totalText(guestServiceIds(g).reduce((x, id) => x + (serviceMap.get(id)?.price ?? 0), 0), guestServiceIds(g).some(id => !(serviceMap.get(id)?.price > 0)))}
                       </span>
@@ -679,7 +699,7 @@ export default function BookingPage() {
                       const favs = getSession() ? loadFavouriteTechs() : []
                       const options = (config.techs ?? []).filter(t => t.serviceIds.includes(it.mainId))
                         .sort((a, b) => (favs.includes(b.id) ? 1 : 0) - (favs.includes(a.id) ? 1 : 0))
-                      const who = gi === 0 ? 'You' : (g.name.trim() || `Guest ${gi + 1}`)
+                      const who = selfIn && gi === 0 ? 'You' : (g.name.trim() || `Guest ${gi + 1}`)
                       return (
                         <div key={`${gi}-${it.mainId}`} className="py-2 first:pt-0">
                           <p className="text-xs text-gray-600 mb-1 truncate"><span className="font-semibold text-gray-900">{who}</span> · {serviceMap.get(it.mainId)?.name}</p>
@@ -696,7 +716,7 @@ export default function BookingPage() {
             />
           </div>
           {slot && (
-            planData ? <ScheduleBreakdown plan={planData} staggered={staggered} />
+            planData ? <ScheduleBreakdown plan={planData} staggered={staggered} selfIn={selfIn} />
               : planError ? <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{planError}</p>
                 : <div className="flex items-center justify-center gap-2 py-4 text-sm text-gray-400"><Loader2 size={16} className="animate-spin" /> Checking schedule…</div>
           )}
@@ -716,8 +736,8 @@ export default function BookingPage() {
               <h1 className="book-heading text-3xl sm:text-4xl font-semibold text-gray-900 mb-1">Review &amp; confirm</h1>
               <ReviewCard summary={{
                 ...planData,
-                guests: planData.guests.map(g => ({ ...g, name: g.index === 0 ? 'You' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
-              }} salonName={config.salonName} address={config.address} onChange={() => setStep('time')}
+                guests: planData.guests.map(g => ({ ...g, name: selfIn && g.index === 0 ? 'You' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
+              }} selfIn={selfIn} salonName={config.salonName} address={config.address} onChange={() => setStep('time')}
                 loyalty={account.loyalty} guestNames={guests.map(g => g.name)}
                 onGuestName={(i, v) => setGuests(gs => gs.map((x, idx) => (idx === i ? { ...x, name: v } : x)))} />
             </>
@@ -728,7 +748,7 @@ export default function BookingPage() {
           </div>
           <BookingSummary summary={{
             ...planData,
-            guests: planData.guests.map(g => ({ ...g, name: g.index === 0 ? 'Yourself' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
+            guests: planData.guests.map(g => ({ ...g, name: selfIn && g.index === 0 ? 'Yourself' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
           }}>
             <p className="text-xs text-gray-400 mt-1">
               Pay at the salon.{priceVaries && ' TBD prices are set at the salon.'}
@@ -817,10 +837,10 @@ export default function BookingPage() {
               onChange={v => setCustomer(c => ({ ...c, phone: v }))} className={INPUT} />
             <input required type="email" autoComplete="email" placeholder="Email" value={customer.email}
               onChange={e => setCustomer(c => ({ ...c, email: e.target.value }))} className={INPUT} />
-            {guests.length > 1 && guests.slice(1).map((g, i) => (
-              <input key={i} placeholder={`Guest ${i + 2} name (optional)`} value={g.name}
-                onChange={e => setGuests(gs => gs.map((x, idx) => (idx === i + 1 ? { ...x, name: e.target.value } : x)))} className={INPUT} />
-            ))}
+            {guests.map((g, i) => (selfIn && i === 0 ? null : (
+              <input key={i} placeholder={`Guest ${i + 1} name (optional)`} value={g.name}
+                onChange={e => setGuests(gs => gs.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))} className={INPUT} />
+            )))}
             <textarea rows={2} placeholder="Notes for the salon (optional)" value={customer.notes} maxLength={500}
               onChange={e => setCustomer(c => ({ ...c, notes: e.target.value }))} className={INPUT} />
             {/* Honeypot: hidden from people, bots fill it in */}
@@ -944,14 +964,17 @@ function Progress({ step, steps, canGoTo = () => false, onGo }) {
   )
 }
 
-function FooterBar({ left, onClick, disabled, label }) {
+function FooterBar({ left, onClick, disabled, label, error = '' }) {
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex-1 min-w-0">{left}</div>
-      <button type="button" onClick={onClick} disabled={disabled}
-        className="bg-pink-600 text-white rounded-xl px-8 py-3 text-sm font-semibold hover:bg-pink-700 disabled:opacity-40">
-        {label}
-      </button>
+    <div className="flex flex-col gap-2">
+      {error && <p role="alert" className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
+      <div className="flex items-center gap-3">
+        <div className="flex-1 min-w-0">{left}</div>
+        <button type="button" onClick={onClick} disabled={disabled}
+          className="bg-pink-600 text-white rounded-xl px-8 py-3 text-sm font-semibold hover:bg-pink-700 disabled:opacity-40">
+          {label}
+        </button>
+      </div>
     </div>
   )
 }
@@ -1024,7 +1047,7 @@ function oneStretch(services) {
 }
 
 /** Exact times for every person, shown before the client confirms. */
-function ScheduleBreakdown({ plan, staggered }) {
+function ScheduleBreakdown({ plan, staggered, selfIn = true }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-200 p-4">
       <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-100">
@@ -1042,7 +1065,7 @@ function ScheduleBreakdown({ plan, staggered }) {
         <div key={g.index} className="pt-3">
           {plan.guests.length > 1 && (
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">
-              {g.index === 0 ? 'Yourself' : `Guest ${g.index + 1}`}
+              {selfIn && g.index === 0 ? 'Yourself' : `Guest ${g.index + 1}`}
               {staggered && <span className="normal-case font-normal"> · starts {formatMinutes(g.services[0].start)}</span>}
             </p>
           )}

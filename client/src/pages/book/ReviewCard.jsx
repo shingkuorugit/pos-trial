@@ -13,10 +13,10 @@ const totalText = (total, varies) => (!varies ? fmt(total) : total > 0 ? `${fmt(
  * then the schedule per guest (a guest's name is typed right beside their label), total, and where / credits.
  * `onGuestName(index, value)` + `guestNames` turn the guest labels into optional name boxes.
  */
-export function ReviewCard({ summary, salonName, address, onChange, loyalty = null, onGuestName = null, guestNames = [] }) {
+export function ReviewCard({ summary, salonName, address, onChange, loyalty = null, onGuestName = null, guestNames = [], selfIn = true }) {
   const varies = summary.guests.some(g => g.services.some(x => !(x.price > 0)))
   const taxRate = summary.taxRate ?? 0
-  const group = summary.guests.length > 1
+  const group = summary.guests.length > 1 || !selfIn
   const minutes = (summary.end ?? summary.start) - summary.start
   const subtotal = summary.subtotal ?? summary.total
   const credits = loyalty && loyalty.spend > 0 ? creditsFor(summary.subtotal, loyalty.spend) : 0
@@ -42,8 +42,8 @@ export function ReviewCard({ summary, salonName, address, onChange, loyalty = nu
             <div key={g.index} className={`mt-4 ${gi > 0 ? 'pt-4 border-t border-gray-100' : ''}`}>
               {group && (
                 <div className="flex items-center gap-3 mb-2">
-                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] shrink-0">{g.index === 0 ? 'You' : `Guest ${g.index + 1}`}</p>
-                  {g.index > 0 && onGuestName && (
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] shrink-0">{selfIn && g.index === 0 ? 'You' : `Guest ${g.index + 1}`}</p>
+                  {!(selfIn && g.index === 0) && onGuestName && (
                     <input placeholder="Add name (optional)" value={guestNames[g.index] ?? ''} maxLength={60}
                       onChange={e => onGuestName(g.index, e.target.value)}
                       className="flex-1 min-w-0 rounded-full border border-gray-200 bg-pink-50/40 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
