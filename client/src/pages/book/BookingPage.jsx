@@ -18,6 +18,7 @@ import ScrollRow from './ScrollRow.jsx'
 import { parseRebook } from '../../utils/rebook.mjs'
 import ConfirmationCard from './ConfirmationCard.jsx'
 import { creditsFor } from '../../utils/pointsBar.mjs'
+import { emailCase, nameCase } from '../../utils/textCase.mjs'
 
 // Professionals are chosen on the time step (solo and groups), so the slots update live.
 const STEPS = ['services', 'time', 'details', 'done']
@@ -778,14 +779,14 @@ export default function BookingPage() {
                 <>
                   <div className="grid grid-cols-2 gap-3">
                     <input required autoComplete="given-name" placeholder="First name" value={customer.firstName}
-                      onChange={e => setCustomer(c => ({ ...c, firstName: e.target.value }))} className={INPUT} />
+                      onChange={e => setCustomer(c => ({ ...c, firstName: nameCase(e.target.value) }))} className={INPUT} />
                     <input required autoComplete="family-name" placeholder="Last name" value={customer.lastName}
-                      onChange={e => setCustomer(c => ({ ...c, lastName: e.target.value }))} className={INPUT} />
+                      onChange={e => setCustomer(c => ({ ...c, lastName: nameCase(e.target.value) }))} className={INPUT} />
                   </div>
                   <PhoneField required placeholder="Mobile number" value={customer.phone}
                     onChange={v => setCustomer(c => ({ ...c, phone: v }))} className={INPUT} />
                   <input required type="email" autoComplete="email" placeholder="Email" value={customer.email}
-                    onChange={e => setCustomer(c => ({ ...c, email: e.target.value }))} className={INPUT} />
+                    onChange={e => setCustomer(c => ({ ...c, email: emailCase(e.target.value) }))} className={INPUT} />
                 </>
               ) : (
                 <div className="flex items-center gap-4">
@@ -829,17 +830,17 @@ export default function BookingPage() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <input required autoComplete="given-name" placeholder="First name" value={customer.firstName}
-                onChange={e => setCustomer(c => ({ ...c, firstName: e.target.value }))} className={INPUT} />
+                onChange={e => setCustomer(c => ({ ...c, firstName: nameCase(e.target.value) }))} className={INPUT} />
               <input required autoComplete="family-name" placeholder="Last name" value={customer.lastName}
-                onChange={e => setCustomer(c => ({ ...c, lastName: e.target.value }))} className={INPUT} />
+                onChange={e => setCustomer(c => ({ ...c, lastName: nameCase(e.target.value) }))} className={INPUT} />
             </div>
             <PhoneField required placeholder="Mobile number" value={customer.phone}
               onChange={v => setCustomer(c => ({ ...c, phone: v }))} className={INPUT} />
             <input required type="email" autoComplete="email" placeholder="Email" value={customer.email}
-              onChange={e => setCustomer(c => ({ ...c, email: e.target.value }))} className={INPUT} />
+              onChange={e => setCustomer(c => ({ ...c, email: emailCase(e.target.value) }))} className={INPUT} />
             {guests.map((g, i) => (selfIn && i === 0 ? null : (
               <input key={i} placeholder={`Guest ${i + 1} name (optional)`} value={g.name}
-                onChange={e => setGuests(gs => gs.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))} className={INPUT} />
+                onChange={e => setGuests(gs => gs.map((x, idx) => (idx === i ? { ...x, name: nameCase(e.target.value) } : x)))} className={INPUT} />
             )))}
             <textarea rows={2} placeholder="Notes for the salon (optional)" value={customer.notes} maxLength={500}
               onChange={e => setCustomer(c => ({ ...c, notes: e.target.value }))} className={INPUT} />

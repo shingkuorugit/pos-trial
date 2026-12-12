@@ -8,6 +8,7 @@ import { formatMinutes, formatDuration, salonToUtc, utcToSalon } from '../../uti
 import { suggestTech } from '../../utils/availability.mjs'
 import { buildFairDay, quickPricesOf } from '../../utils/fairDay.js'
 import SearchableSelect from '../SearchableSelect.jsx'
+import { emailCase, nameCase } from '../../utils/textCase.mjs'
 
 const INPUT = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 const SMALL = 'border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -296,9 +297,9 @@ export default function AppointmentForm({
                 <span className="text-xs font-medium text-gray-600 flex items-center gap-1"><UserPlus size={13} /> {t.cal_newClient.replace('+ ', '')}</span>
                 <button type="button" onClick={() => setClient(null)} className="text-xs text-gray-500 hover:underline">{t.cal_cancel}</button>
               </div>
-              <input placeholder={t.cal_name} value={client.name} onChange={e => setClient(c => ({ ...c, name: e.target.value }))} className={INPUT} autoFocus />
+              <input placeholder={t.cal_name} value={client.name} onChange={e => setClient(c => ({ ...c, name: nameCase(e.target.value) }))} className={INPUT} autoFocus />
               <PhoneField placeholder={t.cal_phone} value={client.phone} onChange={v => setClient(c => ({ ...c, phone: v }))} className={INPUT} />
-              <input type="email" placeholder={t.cal_email} value={client.email} onChange={e => setClient(c => ({ ...c, email: e.target.value }))} className={INPUT} />
+              <input type="email" placeholder={t.cal_email} value={client.email} onChange={e => setClient(c => ({ ...c, email: emailCase(e.target.value) }))} className={INPUT} />
             </div>
           ) : (
             <div className="flex flex-col gap-2">
@@ -348,7 +349,7 @@ export default function AppointmentForm({
                 <div className="flex items-center gap-2 flex-1 min-w-0">
                   <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide shrink-0">{t.cal_guest} {gi + 1}</h3>
                   {gi > 0 && (
-                    <input value={g.name} placeholder={t.cal_name} onChange={e => updateGuest(g.key, { name: e.target.value })}
+                    <input value={g.name} placeholder={t.cal_name} onChange={e => updateGuest(g.key, { name: nameCase(e.target.value) })}
                       className="flex-1 min-w-0 border-b border-gray-200 px-1 py-0.5 text-sm focus:outline-none focus:border-pink-500" />
                   )}
                 </div>

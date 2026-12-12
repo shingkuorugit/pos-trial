@@ -11,6 +11,7 @@ import {
 } from '../../utils/appointmentImport.mjs'
 import { looksLikeAddonCategory } from '../../utils/serviceOrder.mjs'
 import { notifySetupReviewChanged } from '../../hooks/useSetupReview.js'
+import { nameCase } from '../../utils/textCase.mjs'
 
 /**
  * Calendar → appointment import (owner only).
@@ -577,7 +578,7 @@ export default function AppointmentImportModal({ onClose, onDone }) {
                         <>
                           <div>
                             <label className="block text-xs font-medium text-gray-600 mb-1">Name</label>
-                            <input value={p.name} onChange={e => set({ name: e.target.value })} className={`${INPUT} w-full`} />
+                            <input value={p.name} onChange={e => set({ name: nameCase(e.target.value) })} className={`${INPUT} w-full`} />
                           </div>
                           <div>
                             <label className="block text-xs font-medium text-gray-600 mb-1">Commission %</label>

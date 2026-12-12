@@ -12,6 +12,7 @@ import { legalInfoFromSettings, privacyPolicy, termsOfService } from '../../util
 import { sanitizeRich, richIsEmpty } from '../../utils/richText.mjs'
 import { isValidEmail } from '../../utils/notifyEmails.mjs'
 import PhoneField from '../../components/PhoneField.jsx'
+import { emailCase } from '../../utils/textCase.mjs'
 
 // Settings → Privacy & terms. The documents themselves are built by
 // utils/legal.mjs (shared with the booking API); this page only stores the
@@ -113,7 +114,7 @@ export default function LegalSettings() {
           <div className="grid sm:grid-cols-2 gap-3">
             <label className="text-sm">
               <span className="block font-medium text-gray-700 mb-1">{t.lg_email}</span>
-              <input type="email" value={draft.legal_contact_email} onChange={e => set('legal_contact_email', e.target.value)}
+              <input type="email" value={draft.legal_contact_email} onChange={e => set('legal_contact_email', emailCase(e.target.value))}
                 className={`${INPUT} w-full ${emailOk ? '' : 'border-red-400'}`} placeholder="hello@yoursalon.ca" />
             </label>
             <label className="text-sm">

@@ -15,6 +15,7 @@ import { ChevronLeft, User, Scissors, CalendarDays, Plane, Plus, Trash2, Copy } 
 import ArchiveTechDialog from '../../components/ArchiveTechDialog.jsx'
 import Switch from '../../components/Switch.jsx'
 import SaveBar, { useSaveGroup } from '../../components/SaveBar.jsx'
+import { nameCase } from '../../utils/textCase.mjs'
 
 const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
@@ -169,7 +170,7 @@ function DetailsCard({ tech, onSaved, report }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-xs font-medium text-gray-600 mb-1">{t.tp_name}</label>
-          <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} className={`${INPUT} w-full`} />
+          <input value={form.name} onChange={e => setForm(f => ({ ...f, name: nameCase(e.target.value) }))} className={`${INPUT} w-full`} />
         </div>
         <div>
           <label className="block text-xs font-medium text-gray-600 mb-1">{t.tp_comm}</label>

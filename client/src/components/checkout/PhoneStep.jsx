@@ -7,6 +7,7 @@ import { formatPhone } from '../../utils/calculations.js'
 import { stepSizes } from '../../utils/viewSize.mjs'
 import { resetZoom } from '../../utils/resetZoom.js'
 import NumberPad from './NumberPad.jsx'
+import { nameCase } from '../../utils/textCase.mjs'
 
 const showPhone = d => (d.length > 6 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : d.length > 3 ? `${d.slice(0, 3)}-${d.slice(3)}` : d)
 const digitsOf = p => String(p ?? '').replace(/\D/g, '').slice(-10)
@@ -30,7 +31,7 @@ function NameCard({ initial, onDone, onCancel }) {
             className="w-12 h-12 rounded-xl text-gray-600 flex items-center justify-center hover:bg-gray-100 active:bg-gray-100"><X size={26} /></button>
         </div>
         <div className="flex gap-3">
-          <input value={name} onChange={e => setName(e.target.value)} placeholder={t.wk_clientName} autoFocus
+          <input value={name} onChange={e => setName(nameCase(e.target.value))} placeholder={t.wk_clientName} autoFocus
             autoComplete="off" autoCapitalize="words" enterKeyHint="done" maxLength={60}
             className="flex-1 min-w-0 min-h-14 rounded-2xl border-2 border-gray-300 px-4 focus:outline-none focus:border-pink-500" style={{ fontSize: 'max(16px, 1.5rem)' }} />
           <button type="submit"

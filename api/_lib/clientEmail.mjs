@@ -182,7 +182,7 @@ ${richToText(extra)}`,
     return `
         <tr><td style="padding:${gi ? '14px' : '0'} 0 0">
           ${gi ? '<div style="border-top:1px solid #f3f4f6;margin:0 0 14px"></div>' : ''}
-          ${guestsList.length > 1 ? `<p style="${F};margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#6b7280">${esc(g.name)}</p>` : ''}
+          ${guestsList.length > 1 ? `<p style="${F};margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${pal?.[700] || deep}">${esc(g.name)}</p>` : ''}
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
             <td valign="top" width="80" style="width:80px"><p style="${F};margin:0;font-size:15px;font-weight:700;color:#111827">${first ? esc(formatTime(fromMinutes(first.start))) : ''}</p>${dur > 0 ? `<p style="${F};margin:0;font-size:13px;color:#6b7280">${dur} min</p>` : ''}</td>
             <td valign="top"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>${who ? `<p style="${F};margin:2px 0 0;font-size:13px;color:#6b7280">${who}</p>` : ''}</td>

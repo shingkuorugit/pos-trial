@@ -17,6 +17,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { addDays, salonToUtc, utcToSalon, techColor, formatTime, fromMinutes } from '../../client/src/utils/schedule.mjs'
 import { buildIcs } from '../../client/src/utils/icsFile.mjs'
+import { nameCase, emailCase } from '../../client/src/utils/textCase.mjs'
 import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
 import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
 import { planMoves } from '../../client/src/utils/flexMove.mjs'
@@ -512,7 +513,8 @@ async function findOrCreateClient(admin, { name, phone, email }) {
     if (!match.email && email && !(await hasVisits(admin, match.id))) await admin.from('clients').update({ email }).eq('id', match.id)
     return match.id
   }
-  return insertClient(admin, { name, phone, email })
+  // New client records are stored tidy even if the browser sent odd capitals
+  return insertClient(admin, { name: nameCase(name), phone, email: email ? emailCase(email) : email })
 }
 
 async function insertClient(admin, { name, phone, email }) {

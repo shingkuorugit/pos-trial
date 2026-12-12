@@ -6,6 +6,7 @@ import { formatMinutes, formatDuration, salonToUtc, salonNowMinutes, techColor }
 import { techsForWalkIn } from '../../utils/availability.mjs'
 import { buildFairDay } from '../../utils/fairDay.js'
 import SearchableSelect from '../SearchableSelect.jsx'
+import { nameCase } from '../../utils/textCase.mjs'
 
 /**
  * "Who can take a walk-in right now?" — pick a service, see every tech's
@@ -73,7 +74,7 @@ export default function WalkInModal({ t, today, techs, services, techServices, c
         <div className="px-5 py-4 flex flex-col gap-3 border-b border-gray-100">
           <SearchableSelect value={serviceId} onChange={setServiceId} placeholder={t.cal_service}
             options={services.map(s => ({ id: s.id, label: `${s.name} — ${formatDuration(s.duration_min ?? 30)}${s.price > 0 ? ` · ${fmt(s.price)}` : ''}` }))} />
-          <input value={name} onChange={e => setName(e.target.value)} placeholder={t.wi_name}
+          <input value={name} onChange={e => setName(nameCase(e.target.value))} placeholder={t.wi_name}
             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
         </div>
 

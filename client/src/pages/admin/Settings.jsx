@@ -20,6 +20,7 @@ import SetupChecklist from '../../components/SetupChecklist.jsx'
 import WalkinSwitch from '../../components/WalkinSwitch.jsx'
 import { CORE_VERSION, BUILD_SHA, BUILD_TIME } from '../../version.js'
 import UpdateCheck from '../../components/UpdateCheck.jsx'
+import { emailCase } from '../../utils/textCase.mjs'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -589,7 +590,7 @@ export default function AdminSettings({ section = 'salon' }) {
             <input
               type="email"
               value={newNotifyEmail}
-              onChange={e => { setNewNotifyEmail(e.target.value); setNotifyError('') }}
+              onChange={e => { setNewNotifyEmail(emailCase(e.target.value)); setNotifyError('') }}
               placeholder={fill(t.ad_eg, { x: 'owner@salon.com' })}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
             />

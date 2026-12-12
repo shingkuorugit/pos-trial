@@ -209,7 +209,7 @@ export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCa
                 const techs = [...new Set(g.services.map(s => s.tech).filter(Boolean))]
                 return (
                   <div key={g.index} className={`mt-4 ${gi > 0 ? 'pt-4 border-t border-gray-100' : ''}`}>
-                    {guests.length > 1 && <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2">{g.name}</p>}
+                    {guests.length > 1 && <p className="text-xs font-semibold text-pink-700 uppercase tracking-[0.12em] mb-2">{g.name}</p>}
                     <div className="flex gap-4">
                       <div className="w-20 shrink-0">
                         <p className="font-semibold text-gray-900">{formatMinutes(first.start)}</p>

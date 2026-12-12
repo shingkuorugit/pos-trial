@@ -13,6 +13,7 @@ import { isFrontDesk } from '../utils/roles.js'
 import { useContactHidden } from '../hooks/useSecurity.js'
 import { maskPhone, maskEmailAddress } from '../utils/security.mjs'
 import { INVITE_DEFAULTS } from '../utils/clientMail.mjs'
+import { emailCase } from '../utils/textCase.mjs'
 
 // The client profile window: contact + notes (editable), appointments, favourite techs, marketing
 // consent, online account and past visits. Used by Clients (click a client) and, through
@@ -350,7 +351,7 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">{t.clients_email}</label>
-                <input type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+                <input type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: emailCase(e.target.value) }))}
                   disabled={!!client.email && !unlocked.email}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500 disabled:bg-gray-100 disabled:text-gray-500" />
                 {client.email && !unlocked.email && (

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Eye, EyeOff, Loader2, UserCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { bookingApi, saveSession } from './bookingApi.js'
+import { emailCase } from '../../utils/textCase.mjs'
 
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 export const PASSWORD_MIN = 8
@@ -93,7 +94,7 @@ export function LoginForm({ onSignedIn, defaultEmail = '', googleEnabled = false
     <form onSubmit={submit} className="flex flex-col gap-3">
       {googleEnabled && <><GoogleButton remember={remember} /><OrDivider /></>}
       <input required type="email" autoComplete="email" placeholder="Email" value={email}
-        onChange={e => setEmail(e.target.value)} className={INPUT} />
+        onChange={e => setEmail(emailCase(e.target.value))} className={INPUT} />
       <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
       <RememberBox checked={remember} onChange={setRemember} />
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}

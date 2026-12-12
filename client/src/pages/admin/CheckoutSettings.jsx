@@ -47,6 +47,7 @@ export default function CheckoutSettings() {
 
   const codeSet = String(settings.kiosk_access_code_set) === 'true'
   const usePins = String(settings.kiosk_use_pins) === 'true'
+  const allowSkip = String(settings.checkout_allow_skip) !== 'false' // default: Skip is offered
   const voidSet = String(settings.kiosk_void_code_set) === 'true'
 
   return (
@@ -94,6 +95,17 @@ export default function CheckoutSettings() {
           )}
         </div>
         {voidCode.length > 0 && voidCode.length < 4 && <p className="text-xs text-red-600 mt-2">{t.ks_codeBad}</p>}
+      </section>
+
+      {/* Name & phone: Skip button or not */}
+      <section className="bg-white rounded-xl border border-gray-200 p-5">
+        <h2 className="flex items-center gap-2 font-semibold text-gray-900"><Users size={18} className="text-pink-600" /> {t.ks_skipTitle}</h2>
+        <label className="flex items-center justify-between gap-3 mt-3 text-sm text-gray-800">
+          <span className="font-medium">{t.ks_skipSwitch}</span>
+          <Switch on={allowSkip} disabled={busy === 'skip'} title={t.ks_skipSwitch}
+            onChange={on => run('skip', () => db.updateSettings({ checkout_allow_skip: on ? 'true' : 'false' }), t.ks_saved)} />
+        </label>
+        <p className="text-xs text-gray-500 mt-1">{t.ks_skipHint}</p>
       </section>
 
       {/* PINs */}

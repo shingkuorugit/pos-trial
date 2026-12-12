@@ -41,7 +41,7 @@ export default function ConfirmationCard({ result, config, credits = 0, selfIn =
           const techs = [...new Set(g.services.map(s => s.tech).filter(Boolean))]
           return (
             <div key={g.index} className={gi > 0 ? 'mt-4 pt-4 border-t border-gray-100' : ''}>
-              {showWho && <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2">{selfIn && g.index === 0 ? 'You' : g.name}</p>}
+              {showWho && <p className="text-xs font-semibold text-pink-700 uppercase tracking-[0.12em] mb-2">{selfIn && g.index === 0 ? 'You' : g.name}</p>}
               <div className="flex gap-4">
                 <div className="w-20 shrink-0">
                   <p className="font-semibold text-gray-900">{formatMinutes(first.start)}</p>

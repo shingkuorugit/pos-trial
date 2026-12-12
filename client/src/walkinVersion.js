@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.27.2'
+export const WALKIN_VERSION = '0.28.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.28.0', notes: [
+    { en: 'New switch in Admin → Checkout: Allow staff to skip the name and phone number (on by default). Turn it off and starting a service or booking a time always asks for a name, then a phone number, with no Skip button. If a customer refuses, staff pick the Walk-In client from the client list', vi: 'Công tắc mới ở Quản trị → Tính tiền: Cho phép bỏ qua tên và số điện thoại (mặc định bật). Tắt đi thì khi bắt đầu làm hoặc đặt giờ luôn hỏi tên rồi số điện thoại, không có nút Bỏ qua. Nếu khách từ chối, nhân viên chọn khách Walk-In trong danh sách khách' },
+  ] },
   { version: '0.27.2', notes: [
     { en: 'The big-button booking window (from a calendar slot) and the calendar picker (from the tech list) are now windows about three quarters of the screen, so the menu and the page behind stay visible', vi: 'Cửa sổ đặt lịch nút lớn (từ ô trên lịch) và cửa sổ chọn lịch (từ danh sách thợ) nay chỉ chiếm khoảng ba phần tư màn hình, vẫn thấy menu và trang phía sau' },
   ] },

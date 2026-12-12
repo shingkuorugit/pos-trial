@@ -242,6 +242,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
   }, [lastSale])
 
   const usePins = String(data?.settings.kiosk_use_pins) === 'true'
+  const allowSkip = String(data?.settings.checkout_allow_skip) !== 'false' // Admin → Checkout: no Skip button on the name / phone questions when off
   // Staff PINs on (and at least one tech has a PIN): the tech taking payment enters their PIN before the total shows
   const payPins = usePins && !!data?.techs.some(x => x.has_pin)
   const codeSet = String(data?.settings.kiosk_access_code_set) === 'true'
@@ -393,8 +394,10 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
   // Then, when there is no phone number on file either, asks once for that too ("Skip" starts anyway).
   function pressStart(c = cartNow, skippedName = false) {
     if (c.appointmentId) return startService(c)
-    if (!c.client && !nameOf(c) && !skippedName) return setNameAsk('name')
-    if (!c.client || (c.client.created && !c.client.phone)) return setNameAsk('phone')
+    // No Skip allowed: go straight to the Name / Phone screen (it carries on to start / book when saved)
+    const ask = which => { if (allowSkip) return setNameAsk(which); setStartAfterName(true); setReturnStep(null); setStep(which === 'phone' ? 'phone' : 'name') }
+    if (!c.client && !nameOf(c) && !skippedName) return ask('name')
+    if (!c.client || (c.client.created && !c.client.phone)) return ask('phone')
     startService(c)
   }
 
@@ -907,7 +910,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
 
           {step === 'phone' && (
             <PhoneStep view={view} defaultName={cart.customerName} editing={cart.client?.created ? cart.client : null} onCancel={() => { setStartAfterName(false); setPendingBook(null); finishInfo() }}
-              onSkip={pendingBook || startAfterName ? () => { if (!bookInfoDone(cart, true)) { setStartAfterName(false); finishInfo(); startService(cart) } } : null}
+              onSkip={allowSkip && (pendingBook || startAfterName) ? () => { if (!bookInfoDone(cart, true)) { setStartAfterName(false); finishInfo(); startService(cart) } } : null}
               onPick={c => { const nc = setClient(cart, c); setCart(nc); if (bookInfoDone(cart, true)) return; finishInfo(); if (startAfterName) { setStartAfterName(false); startService(nc) } }} />
           )}
 

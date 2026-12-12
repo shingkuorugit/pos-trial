@@ -9,6 +9,7 @@ import BookShell from './BookShell.jsx'
 import DateTimePicker from './DateTimePicker.jsx'
 import { BookingSummary } from './BookingPage.jsx'
 import { countdownText } from './visitParts.js'
+import { nameCase } from '../../utils/textCase.mjs'
 
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
@@ -89,7 +90,7 @@ export default function ManageBooking() {
               <PhoneField required placeholder="Mobile number" value={form.phone}
                 onChange={v => setForm(f => ({ ...f, phone: v }))} className={INPUT} />
               <input required autoComplete="family-name" placeholder="Last name" value={form.lastName}
-                onChange={e => setForm(f => ({ ...f, lastName: e.target.value }))} className={INPUT} />
+                onChange={e => setForm(f => ({ ...f, lastName: nameCase(e.target.value) }))} className={INPUT} />
             </>
           )}
           {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}

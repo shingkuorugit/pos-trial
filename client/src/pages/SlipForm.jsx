@@ -18,6 +18,7 @@ import { quickPricesOf } from '../utils/fairDay.js'
 import RebookPrompt from '../components/RebookPrompt.jsx'
 import PhoneField from '../components/PhoneField.jsx'
 import { isLoyaltyOn } from '../hooks/useLoyalty.js'
+import { emailCase, nameCase } from '../utils/textCase.mjs'
 
 function uid() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -590,7 +591,7 @@ export default function SlipForm() {
                     type="text"
                     placeholder={t.form_namePlaceholder}
                     value={newClient.name}
-                    onChange={e => setNewClient(c => ({ ...c, name: e.target.value }))}
+                    onChange={e => setNewClient(c => ({ ...c, name: nameCase(e.target.value) }))}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                   />
                   <PhoneField
@@ -602,7 +603,7 @@ export default function SlipForm() {
                     type="email"
                     placeholder={t.form_emailPlaceholder}
                     value={newClient.email}
-                    onChange={e => setNewClient(c => ({ ...c, email: e.target.value }))}
+                    onChange={e => setNewClient(c => ({ ...c, email: emailCase(e.target.value) }))}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                   />
                   <input

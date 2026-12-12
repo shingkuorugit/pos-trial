@@ -12,6 +12,7 @@ import { formatDate, formatClientId } from '../utils/clientFormat.js'
 import { ClientDetail, VerifiedEmail } from '../components/ClientProfile.jsx'
 import { useContactHidden } from '../hooks/useSecurity.js'
 import { maskPhone, maskEmailAddress } from '../utils/security.mjs'
+import { emailCase, nameCase } from '../utils/textCase.mjs'
 
 function parseClientId(str) {
   const n = parseInt(String(str ?? '').replace(/[,\s]/g, ''), 10)
@@ -657,7 +658,7 @@ export default function Clients() {
               <input
                 required
                 value={form.name}
-                onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                onChange={e => setForm(f => ({ ...f, name: nameCase(e.target.value) }))}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </div>
@@ -674,7 +675,7 @@ export default function Clients() {
               <input
                 type="email"
                 value={form.email}
-                onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+                onChange={e => setForm(f => ({ ...f, email: emailCase(e.target.value) }))}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </div>

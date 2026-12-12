@@ -4,6 +4,7 @@ import { creditsFor } from '../../utils/pointsBar.mjs'
 import { fmt } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes } from '../../utils/schedule.mjs'
 import { withText } from './visitParts.js'
+import { nameCase } from '../../utils/textCase.mjs'
 
 const priceText = p => (p > 0 ? fmt(p) : 'TBD')
 const totalText = (total, varies) => (!varies ? fmt(total) : total > 0 ? `${fmt(total)} + TBD` : 'TBD')
@@ -42,10 +43,10 @@ export function ReviewCard({ summary, salonName, address, onChange, loyalty = nu
             <div key={g.index} className={`mt-4 ${gi > 0 ? 'pt-4 border-t border-gray-100' : ''}`}>
               {group && (
                 <div className="flex items-center gap-3 mb-2">
-                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] shrink-0">{selfIn && g.index === 0 ? 'You' : `Guest ${g.index + 1}`}</p>
+                  <p className="text-xs font-semibold text-pink-700 uppercase tracking-[0.12em] shrink-0">{selfIn && g.index === 0 ? 'You' : `Guest ${g.index + 1}`}</p>
                   {!(selfIn && g.index === 0) && onGuestName && (
                     <input placeholder="Add name (optional)" value={guestNames[g.index] ?? ''} maxLength={60}
-                      onChange={e => onGuestName(g.index, e.target.value)}
+                      onChange={e => onGuestName(g.index, nameCase(e.target.value))}
                       className="flex-1 min-w-0 rounded-full border border-gray-200 bg-pink-50/40 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
                   )}
                 </div>
