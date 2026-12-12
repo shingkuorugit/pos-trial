@@ -354,6 +354,14 @@ export default function Calendar({ pick = null }) {
     })
   }
 
+  // Does dragging this block move only that service (a split visit), or the guest's whole visit?
+  function movesAlone(ev) {
+    if (ev.kind !== 'appt') return false
+    const gi = ev.item.guest_index ?? 0
+    if (splitSet.has(`${ev.appt.id}:${gi}`)) return true
+    return new Set(ev.appt.items.filter(it => it.active !== false && (it.guest_index ?? 0) === gi).map(it => it.tech_id)).size > 1
+  }
+
   async function handleEventDrop(ev, col, newStart) {
     if (pick) return reload()
     const targetDate = col.date
@@ -371,8 +379,7 @@ export default function Calendar({ pick = null }) {
         const delta = Date.parse(startAt) - Date.parse(ev.item.start_at)
         const gi = ev.item.guest_index ?? 0
         const mine = it => it.active !== false && (it.guest_index ?? 0) === gi
-        const guestTechs = new Set(ev.appt.items.filter(mine).map(it => it.tech_id))
-        const alone = splitSet.has(`${ev.appt.id}:${gi}`) || guestTechs.size > 1   // split: only this service moves
+        const alone = movesAlone(ev)   // split: only this service moves
         const items = ev.appt.items.map(it => {
           if (it.id === ev.item.id) return { ...it, tech_id: targetTech, start_at: startAt, end_at: endAt, flexible: !!it.flexible && targetTech === it.tech_id }
           if (alone || !mine(it)) return it
@@ -615,6 +622,7 @@ export default function Calendar({ pick = null }) {
           today={today}
           scrollToMin={scrollToMin}
           onSlotClick={handleSlotClick}
+          isSolo={movesAlone}
           onEventClick={handleEventClick}
           onEventDrop={handleEventDrop}
           onHeaderClick={onHeaderClick}

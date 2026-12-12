@@ -14,7 +14,7 @@ const LONG_PRESS_MS = 350
  */
 export default function CalendarGrid({
   columns, events, startMin, endMin, today, scrollToMin, priceTbdLabel = 'Price TBD', newLabel = 'NEW', newTitle = 'New client: first visit', anyLabel = 'ANY', anyTitle = 'Any professional: can be moved to another tech',
-  onSlotClick, onEventClick, onEventDrop, onHeaderClick,
+  onSlotClick, onEventClick, onEventDrop, onHeaderClick, isSolo,
 }) {
   const scrollRef = useRef(null)
   const colRefs = useRef([])
@@ -56,7 +56,8 @@ export default function CalendarGrid({
 
   // The services that move together with a dragged one (same visit, same guest): the drag preview covers all of them.
   function visitSpan(ev) {
-    if (ev.kind !== 'appt') return { lo: 0, hi: ev.end - ev.start }
+    // A split visit moves one service at a time: the preview is just that service
+    if (ev.kind !== 'appt' || isSolo?.(ev)) return { lo: 0, hi: ev.end - ev.start }
     const same = events.filter(o => o.kind === 'appt' && o.appt.id === ev.appt.id && (o.item?.guest_index ?? 0) === (ev.item?.guest_index ?? 0))
     const from = Math.min(ev.start, ...same.map(o => o.start))
     const to = Math.max(ev.end, ...same.map(o => o.end))
@@ -259,6 +260,7 @@ export default function CalendarGrid({
                   style={{ top: (ghost.start + (ghost.lo ?? 0) - startMin) * PX_PER_MIN, height: Math.max(((ghost.hi ?? ghost.end - ghost.start) - (ghost.lo ?? 0)) * PX_PER_MIN - 2, 18), left: 2, right: 2 }}
                 >
                   {formatMinutes(ghost.start + (ghost.lo ?? 0))} – {formatMinutes(ghost.start + (ghost.hi ?? ghost.end - ghost.start))}
+                  {isSolo?.(ghost.ev) && ghost.ev.item?.service_name ? ` · ${ghost.ev.item.service_name}` : ''}
                 </div>
               )}
             </div>
