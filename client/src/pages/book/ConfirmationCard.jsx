@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
-import { Check, CalendarPlus, MapPin, Settings2, Star } from 'lucide-react'
+import { useState } from 'react'
+import { Check, Copy, CalendarPlus, MapPin, Settings2, Star } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
 import { formatDateLabel, formatMinutes } from '../../utils/schedule.mjs'
 import { downloadIcs } from './visitParts.js'
@@ -11,7 +12,9 @@ const totalText = (total, varies) => (!varies ? fmt(total) : total > 0 ? `${fmt(
  * the schedule per guest, total, Add to calendar / Directions / Manage, and a strip with credits + booking ID.
  * `selfIn` = the booker is one of the guests (else everyone is labelled by name).
  */
-export default function ConfirmationCard({ result, config, credits = 0, selfIn = true }) {
+export default function ConfirmationCard({ result, config, credits = 0, selfIn = true, copyId = false }) {
+  const [copied, setCopied] = useState(false)
+  const copy = () => navigator.clipboard?.writeText(result.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }).catch(() => {})
   const pending = result.status === 'pending'
   const guests = result.guests ?? []
   const minutes = (result.end ?? result.start) - result.start
@@ -73,10 +76,14 @@ export default function ConfirmationCard({ result, config, credits = 0, selfIn =
 
       {(credits > 0 || result.code) && (
         <div className="bg-pink-50/60 px-5 py-3 text-sm text-gray-700 flex items-center justify-between gap-3">
-          {credits > 0
+          {copyId
+            ? <span className="text-gray-600">Booking ID <span className="font-mono font-bold text-gray-900 tracking-wider select-all">{result.code}</span></span>
+            : credits > 0
             ? <span className="flex items-center gap-2"><Star size={14} className="text-pink-700 shrink-0" /><span><b>+{credits} credit{credits === 1 ? '' : 's'}</b> after your visit</span></span>
             : <span />}
-          {result.code && <span className="text-xs text-gray-600 shrink-0">ID <span className="font-mono font-bold text-gray-900 tracking-wider select-all">{result.code}</span></span>}
+          {result.code && (copyId
+            ? <button type="button" onClick={copy} className="min-h-8 font-semibold text-pink-700 flex items-center gap-1 shrink-0">{copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}</button>
+            : <span className="text-xs text-gray-600 shrink-0">ID <span className="font-mono font-bold text-gray-900 tracking-wider select-all">{result.code}</span></span>)}
         </div>
       )}
     </div>

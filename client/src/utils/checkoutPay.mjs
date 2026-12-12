@@ -23,6 +23,21 @@ export const ELECTRONIC_TIP_METHODS = ['credit', 'debit', 'etransfer']
 
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100
 
+/**
+ * Loyalty credits a client can spend on this sale: whole credits, never more than their balance and never
+ * worth more than the bill before tax (subtotal minus the discount already given). value = $ per credit.
+ */
+export function maxCreditsFor({ balance, value, subtotal, discount = 0 }) {
+  const v = Number(value) || 0
+  const bal = Math.max(0, Math.floor(Number(balance) || 0))
+  if (!(v > 0) || !bal) return 0
+  const room = Math.max(0, r2(subtotal) - r2(discount))
+  return Math.min(bal, Math.floor(room / v + 1e-9))
+}
+
+/** What n credits are worth in dollars. */
+export const creditsWorth = (n, value) => r2((Math.floor(Number(n) || 0)) * (Number(value) || 0))
+
 export function computeSale({ subtotal, discount = 0, taxRate = 0, settings = {}, pays = [] }) {
   const taxable = Math.max(r2(subtotal) - r2(discount), 0)
   const tax = r2(taxable * (Number(taxRate) || 0))
@@ -107,7 +122,8 @@ export function cashQuickAmounts(due) {
  * price when it has one (discounts/price changes don't cut a tech's commission),
  * otherwise on the price charged.
  */
-export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTipByTech = {}, taxRate, userId, date, giftCardNumber = null, discountReason = null, collectedBy = null, loyaltySpend = 0 }) {
+export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTipByTech = {}, taxRate, userId, date, giftCardNumber = null, discountReason = null, collectedBy = null, loyaltySpend = 0, creditsUsed = 0, creditsValue = 0 }) {
+  const creditAmt = creditsWorth(creditsUsed, creditsValue)
   const techOf = id => techs.find(t => t.id === id)
   const svcOf = id => services.find(s => s.id === id)
   const subtotal = cart.lines.reduce((s, l) => s + (Number(l.price) || 0), 0)
@@ -130,7 +146,7 @@ export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTip
   return {
     date, clientId: cart.client?.id ?? null, clientName: cart.client?.name || cart.customerName || 'Walk-in',
     created_by: userId, status: 'open', is_voided: false,
-    discount_amount: r2(Math.min(sale.discount, r2(subtotal))), discount_reason: sale.discount > 0 ? (cart.discount?.reason || discountReason) : null,
+    discount_amount: r2(Math.min(sale.discount - creditAmt, r2(subtotal))), discount_reason: sale.discount > 0 ? (cart.discount?.reason || discountReason) : null,
     payment_cash: sale.payment.cash, payment_credit: sale.payment.credit, payment_debit: sale.payment.debit,
     payment_gift_card: sale.payment.gift_card, payment_etransfer: sale.payment.etransfer,
     gift_card_number: sale.payment.gift_card > 0 ? giftCardNumber : null,
@@ -140,7 +156,7 @@ export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTip
     // Who took the payment (staff PINs on): only sent when set, so saving works before migration 056
     ...(collectedBy ? { collected_by_tech_id: collectedBy.id, collected_by_name: collectedBy.name } : {}),
     // Loyalty (same rule as the slip form): floor(subtotal before discount / spend), only for a known client
-    notes: null, referral_credits_used: 0, referral_discount_amount: 0,
+    notes: null, referral_credits_used: creditAmt > 0 ? Math.floor(creditsUsed) : 0, referral_discount_amount: creditAmt,
     loyalty_credits_earned: loyaltySpend > 0 && cart.client?.id ? Math.floor(r2(subtotal) / loyaltySpend) : 0,
     gift_card_sales_total: 0, line_items, tips, gift_card_sales: [],
   }

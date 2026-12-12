@@ -310,6 +310,12 @@ export const db = {
       const { data: c } = await supabase.from('clients').select('referral_credits').eq('id', slip.clientId).maybeSingle()
       if (c) await supabase.from('clients').update({ referral_credits: Math.max(0, (c.referral_credits || 0) - earned) }).eq('id', slip.clientId)
     }
+    // Give back the credits the client spent on this sale
+    const spent = Number(slip.referral_credits_used) || 0
+    if (spent > 0 && slip.clientId) {
+      const { data: c } = await supabase.from('clients').select('referral_credits').eq('id', slip.clientId).maybeSingle()
+      if (c) await supabase.from('clients').update({ referral_credits: (c.referral_credits || 0) + spent }).eq('id', slip.clientId)
+    }
     // A sale that paid a calendar appointment: put the appointment back in the chair.
     if (appointmentId) {
       await supabase.from('appointments').update({ status: 'started', slip_id: null }).eq('id', appointmentId)

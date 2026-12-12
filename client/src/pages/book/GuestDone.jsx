@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom'
 import { UserCheck } from 'lucide-react'
 import ConfirmationCard from './ConfirmationCard.jsx'
 import { GoogleButton, QuickAccountForm } from './AccountForms.jsx'
-import { PointsBar } from './PointsCard.jsx'
-import { creditsFor, pointsMessage } from '../../utils/pointsBar.mjs'
+import { creditsFor } from '../../utils/pointsBar.mjs'
 
 
 /**
@@ -31,7 +30,7 @@ export default function GuestDone({ result, config, offer, emailed, onAnother, o
         </p>
       </div>
 
-      <ConfirmationCard result={result} config={config} credits={earn} selfIn={selfIn} />
+      <ConfirmationCard result={result} config={config} selfIn={selfIn} copyId />
 
       {/* Save to a free account */}
       {offer && offerOpen && (saved ? (
@@ -44,24 +43,18 @@ export default function GuestDone({ result, config, offer, emailed, onAnother, o
           <div className="bg-pink-800 text-white px-5 py-5">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-pink-100">{earn > 0 ? "Don't leave credits behind" : 'Save your booking'}</p>
             <p className="book-heading text-2xl sm:text-3xl font-semibold leading-tight mt-1">
-              {earn > 0 ? `Earn +${earn} credit${earn === 1 ? '' : 's'} with this visit` : 'Manage your visits in a tap'}
+              {earn > 0 ? `Claim ${earn} credit${earn === 1 ? '' : 's'}` : 'Manage your visits in a tap'}
             </p>
             <p className="text-sm text-pink-50 mt-2">
               {earn > 0
-                ? 'Credits are added when you pay, based on your final bill. Save your booking to a free account to keep track of them, and manage visits in a tap.'
+                ? 'Create a free account to claim your credits, manage your bookings and unlock future rewards.'
                 : 'Save your booking to a free account to change or cancel easily, see past visits and book faster next time.'}
             </p>
-            {earn > 0 && config.loyalty?.goal > 0 && (
-              <div className="mt-4">
-                <PointsBar earned={0} pending={earn} goal={config.loyalty.goal} value={config.loyalty.value} />
-                <p className="mt-2 text-sm text-pink-50">{pointsMessage({ pending: earn, goal: config.loyalty.goal, value: config.loyalty.value, when: 'this visit' })}</p>
-              </div>
-            )}
           </div>
           <div className="px-5 py-5 flex flex-col gap-3">
             {config.googleEnabled && (
               <>
-                <GoogleButton label="Save with Google" extra={{ token: offer.token, code: offer.code }} />
+                <GoogleButton dark label="Save with Google" extra={{ token: offer.token, code: offer.code }} />
                 <div className="h-px bg-gray-200" />
               </>
             )}
@@ -96,7 +89,7 @@ export default function GuestDone({ result, config, offer, emailed, onAnother, o
       <div className="text-center text-sm text-gray-600">
         {config.phone && <p className="mb-1">Questions or running late? Call <a href={`tel:${config.phone.replace(/[^\d+]/g, '')}`} className="font-semibold text-pink-700">{config.phone.replace(/^1 /, '')}</a></p>}
         <p>{config.cutoffHours > 0 ? `Free to cancel or reschedule up to ${config.cutoffHours} hour${config.cutoffHours === 1 ? '' : 's'} before.` : 'Free to cancel or reschedule any time before your visit.'}</p>
-        <button type="button" onClick={onAnother} className="mt-1 min-h-10 font-semibold text-pink-700 underline">Book another appointment</button>
+        <button type="button" onClick={onAnother} className="mt-3 w-full min-h-12 rounded-full border border-gray-200 bg-white font-semibold text-gray-900 hover:bg-gray-50">Book another appointment</button>
       </div>
     </div>
   )

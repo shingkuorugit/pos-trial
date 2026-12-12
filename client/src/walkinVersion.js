@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.24.0'
+export const WALKIN_VERSION = '0.25.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.25.0', notes: [
+    { en: 'Loyalty credits can now be spent at the new checkout: on the Pay screen, "Use loyalty credits" opens a keypad to type how many credits (any number up to the client\'s balance and the bill), shown as a discount before tax. The slip form\'s + / − is now a text box too. Undoing a sale gives the credits back', vi: 'Nay có thể dùng điểm thưởng ở màn hình thanh toán mới: bấm "Dùng điểm thưởng" rồi nhập số điểm bằng bàn phím (tối đa bằng số điểm của khách và hóa đơn), được tính là giảm giá trước thuế. Phiếu cũ cũng có ô nhập thay cho nút + / −. Hoàn tác đơn hàng sẽ trả điểm lại' },
+  ] },
   { version: '0.24.0', notes: [
     { en: 'In progress now reaches back 7 days. Today has the customers of the day; the new Previous days tab holds visits from earlier days that were never cleared, and turns yellow (with a count) while anything is left there. Clear each one with Pay, No-show or Cancel service. Visits cleared a day or more late are flagged in the activity log for the owner (needs migration 063)', vi: 'Đang làm nay xem lại được 7 ngày. Thẻ Hôm nay có khách hôm nay; thẻ Các ngày trước mới chứa các lượt từ ngày trước chưa được xử lý, và chuyển màu vàng (kèm số lượng) khi còn lượt nào. Xử lý từng lượt bằng Thanh toán, Không đến hoặc Huỷ dịch vụ. Lượt xử lý trễ một ngày trở lên được ghi dấu trong nhật ký hoạt động cho chủ tiệm (cần chạy migration 063)' },
   ] },
