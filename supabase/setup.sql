@@ -602,7 +602,7 @@ create policy "auth_all" on appointment_items    for all to authenticated using 
 insert into app_settings (key, value) values
   ('booking_enabled',              'false'),  -- public page off until you're ready
   ('booking_slot_interval_min',    '15'),
-  ('booking_min_notice_min',       '120'),
+  ('booking_min_notice_min',       '0'),
   ('booking_max_advance_days',     '60'),
   ('booking_cancel_cutoff_hours',  '24'),
   ('booking_approval_threshold',   '0'),      -- $ pre-tax; 0 = never needs approval

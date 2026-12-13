@@ -68,7 +68,7 @@ function fromAppointment(appt) {
 }
 
 export default function AppointmentForm({
-  t, appt, defaults, techs, archivedTechs = [], services, techServices, isManager, myTechId, maxGroupSize, cleanup = 5,
+  t, appt, defaults, techs, archivedTechs = [], services, techServices, isManager, showFair = false, myTechId, maxGroupSize, cleanup = 5,
   withOverlapConfirm, onSaved, onCancel,
 }) {
   // For looking up/showing who's on an EXISTING line, even if now inactive —
@@ -99,14 +99,14 @@ export default function AppointmentForm({
 
   useEffect(() => { db.getClients().then(setAllClients) }, [])
 
-  // Fair-share data for the chosen date (owner/manager only — techs pick themselves)
+  // Fair-share data for the chosen date (owner only — nobody else sees the suggestion)
   const [dayLoad, setDayLoad] = useState(null)
   useEffect(() => {
-    if (!isManager || !date) return
+    if (!showFair || !date) return
     let cancelled = false
     db.getDayLoad(date).then(d => { if (!cancelled) setDayLoad({ date, ...d }) }).catch(() => {})
     return () => { cancelled = true }
-  }, [date, isManager])
+  }, [date, showFair])
 
   const clientResults = useMemo(() => {
     const q = clientSearch.trim().toLowerCase()

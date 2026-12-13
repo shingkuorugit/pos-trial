@@ -39,7 +39,7 @@ const DEFAULTS = {
   booking_slot_interval_min: 15,
   booking_cleanup_min: 5,
   lunch_duration_min: 30,
-  booking_min_notice_min: 120,
+  booking_min_notice_min: 0,
   booking_max_advance_days: 60,
   booking_cancel_cutoff_hours: 24,
   booking_cancel_anytime: false,

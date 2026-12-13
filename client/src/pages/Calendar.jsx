@@ -717,6 +717,7 @@ export default function Calendar({ pick = null }) {
             )}
             {(panel.mode === 'new' || panel.mode === 'edit') && (
               <AppointmentForm
+                showFair={role === 'owner'}
                 t={t}
                 appt={panel.mode === 'edit' ? panel.appt : null}
                 defaults={panel.defaults ?? {}}

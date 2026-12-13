@@ -135,7 +135,7 @@ async function loadSettings(admin) {
     enabled: s.booking_enabled === 'true',
     salonName: s.salon_name || 'Nail Salon',
     interval: Math.max(5, num(s.booking_slot_interval_min, 15)),
-    minNotice: Math.max(0, num(s.booking_min_notice_min, 120)),
+    minNotice: Math.max(0, num(s.booking_min_notice_min, 0)),
     maxAdvance: Math.max(1, num(s.booking_max_advance_days, 60)),
     cutoffHours: Math.max(0, num(s.booking_cancel_cutoff_hours, 24)),
     // Owner switch (Online booking → rules): clients may cancel online any time before the visit starts,
