@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, AlertTriangle, Footprints, Utensils, FileUp } from 'lucide-react'
+import { Type, ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, AlertTriangle, Footprints, Utensils, FileUp } from 'lucide-react'
 import { db, hasOpenChangeRequest } from '../lib/db.js'
 import { parseEmailPrefs, STAFF_ACTION_EMAIL } from '../utils/emailPrefs.mjs'
 import { useAuth } from '../context/AuthContext'
@@ -13,6 +13,7 @@ import {
 } from '../utils/schedule.mjs'
 import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged, assignApptColors, CLEANUP_HATCH, needsPrice, isLunchBlock } from '../utils/calendar.js'
 import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
+import { TEXT_SIZES, ROW_SIZES, TEXT_KEY, ROW_KEY, cleanText, cleanRow } from '../utils/calendarView.mjs'
 import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
 import Checkout from './Checkout.jsx'
 import BigWindow from '../components/BigWindow.jsx'
@@ -53,6 +54,9 @@ export default function Calendar({ pick = null }) {
   const date = params.get('date') || today
   const view = params.get('view') === 'week' ? 'week' : 'day'
   const [weekTechId, setWeekTechId] = useState(() => readPref('cal_week_tech', ''))
+  const [textSize, setTextSize] = useState(() => cleanText(readPref(TEXT_KEY, '')))
+  const [rowSize, setRowSize] = useState(() => cleanRow(readPref(ROW_KEY, '')))
+  const [displayOpen, setDisplayOpen] = useState(false)
   const [showAll, setShowAll] = useState(() => readPref('cal_show_all', '1') === '1')
 
   // Reference data
@@ -575,6 +579,34 @@ export default function Calendar({ pick = null }) {
           ))}
         </div>
 
+        <div className="relative">
+          <button type="button" onClick={() => setDisplayOpen(o => !o)} aria-expanded={displayOpen}
+            className={`flex items-center gap-1.5 border rounded-lg px-3 py-1.5 text-sm ${textSize !== 'sm' || rowSize !== 'normal' ? 'border-pink-400 bg-pink-50 text-pink-800 font-semibold' : 'border-gray-300 bg-white text-gray-600 hover:bg-gray-50'}`}>
+            <Type size={15} /> {t.cal_display}
+          </button>
+          {displayOpen && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setDisplayOpen(false)} />
+              <div className="absolute right-0 z-40 mt-1 w-72 rounded-xl border border-gray-200 bg-white p-3 shadow-xl flex flex-col gap-3">
+                {[
+                  [t.cal_textSize, TEXT_SIZES, textSize, v => { setTextSize(v); writePref(TEXT_KEY, v) }, { sm: t.cal_szSmall, md: t.cal_szMedium, lg: t.cal_szLarge, xl: t.cal_szXL }],
+                  [t.cal_rowHeight, ROW_SIZES, rowSize, v => { setRowSize(v); writePref(ROW_KEY, v) }, { compact: t.cal_rowCompact, normal: t.cal_rowNormal, tall: t.cal_rowTall, xtall: t.cal_rowXTall }],
+                ].map(([label, list, cur, set, names]) => (
+                  <div key={label}>
+                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{label}</p>
+                    <div className="grid grid-cols-4 overflow-hidden rounded-lg border border-gray-300">
+                      {list.map(v => (
+                        <button key={v} type="button" onClick={() => set(v)} aria-pressed={cur === v}
+                          className={`px-1 py-2 text-xs font-semibold ${cur === v ? 'bg-pink-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}>{names[v]}</button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+
         {view === 'day' ? (
           <button onClick={() => { const v = !showAll; setShowAll(v); writePref('cal_show_all', v ? '1' : '0') }}
             aria-pressed={!showAll} title={t.cal_scheduledOnlyT}
@@ -638,6 +670,8 @@ export default function Calendar({ pick = null }) {
           scrollToMin={scrollToMin}
           onSlotClick={handleSlotClick}
           isSolo={movesAlone}
+          textSize={textSize}
+          rowSize={rowSize}
           onEventClick={handleEventClick}
           onEventDrop={handleEventDrop}
           onHeaderClick={onHeaderClick}
