@@ -298,6 +298,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
 
   const cartMains = useMemo(() => (data ? groupsOf(cart).map(g => data.services.find(s => s.id === g.main.serviceId)).filter(Boolean) : []), [cart, data])
   const svcOf = id => data?.services.find(s => s.id === id)
+  const payBack = useRef(null) // PayScreen's own step-back, used by the top Back button
   const inPay = step === 'pay' || step === 'collector' // paying: the cart is locked except price / discount / name / phone
   const anyPicked = cart.lines.some(l => l.any) // a service was added with "Any professional"
 
@@ -637,7 +638,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
       )}
       <div className="flex items-center gap-5 flex-wrap">
         {(step !== 'home' || cat) && (
-          <button type="button" onClick={step === 'pay' || step === 'collector' ? () => { setPayCart(null); setCollector(null); backToTech() } : step === 'home' ? () => setCat(null) : step === 'pickTech' ? () => { setDraft(null); setStep('home') } : backToTech} className={`${bigBtn} flex items-center gap-2`}>
+          <button type="button" onClick={step === 'pay' || step === 'collector' ? () => { if (step === 'pay' && payBack.current?.()) return; setPayCart(null); setCollector(null); backToTech() } : step === 'home' ? () => setCat(null) : step === 'pickTech' ? () => { setDraft(null); setStep('home') } : backToTech} className={`${bigBtn} flex items-center gap-2`}>
             <ArrowLeft size={28} /> {t.wk_back}
           </button>
         )}
@@ -953,7 +954,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
           )}
 
           {step === 'pay' && (
-            <PayScreen view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} settings={data.settings} taxRate={taxRate} collector={collector}
+            <PayScreen registerBack={fn => { payBack.current = fn }} view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} settings={data.settings} taxRate={taxRate} collector={collector}
               onSaved={(slip, total) => {
                 setLastSale({ slipId: slip?.id, at: Date.now(), total, cart: payCart ?? cart })
                 setNow(Date.now())

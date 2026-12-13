@@ -19,7 +19,7 @@ import NumberPad from './NumberPad.jsx'
  * Saving creates a normal slip (db.addSlip), so payroll, daily close and reports
  * are unchanged. onSaved(slip) runs once the slip exists.
  */
-export default function PayScreen({ cart, techs, services, settings, taxRate, collector = null, onSaved, onNewCustomer, onPreview, view = 'medium' }) {
+export default function PayScreen({ cart, techs, services, settings, taxRate, collector = null, onSaved, onNewCustomer, onPreview, view = 'medium', registerBack = null }) {
   const { user } = useAuth()
   const { t } = useLanguage()
   const z = stepSizes(view)
@@ -78,6 +78,18 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
   [])
 
   function go(next) { setVal(''); setTipVal(''); setField('given'); setErr(''); setStep(next) }
+
+  // The page's top Back button asks first: from a method's screen (cash, amount, tip, gift) it steps back to the payment options
+  // instead of leaving the payment altogether. true = handled here.
+  useEffect(() => {
+    if (!registerBack) return
+    registerBack(() => {
+      if (step === 'choose' || saved || slipSaved || busy) return false
+      setPending(null); go('choose')
+      return true
+    })
+    return () => registerBack(null)
+  }) // no deps: re-points at the latest state on every render
   function apply(p) { setPays(ps => [...ps, { tip: 0, ...p }]); setPending(null); setMethod(null); go('choose') }
   function needTip(p) {
     if (ELECTRONIC_TIP_METHODS.includes(p.method) && sale.cardTips === 0) { setPending(p); go('tip') } else apply(p)
