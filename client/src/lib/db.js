@@ -1209,6 +1209,16 @@ export const db = {
     return data?.minutes_early ?? null
   },
 
+  /** Rename the person on ONE appointment (a walk-in / "no name" visit). Never touches the shared Walk-In client record. */
+  async renameAppointmentCustomer(id, name) {
+    const clean = String(name ?? '').trim()
+    if (!clean) throw new Error('Type a name first.')
+    const { error } = await supabase.from('appointments').update({ customer_name: clean }).eq('id', id)
+    if (error) throw new Error(error.message)
+    // The first guest's own label (if one was stored) follows the appointment's name
+    await supabase.from('appointment_items').update({ guest_name: clean }).eq('appointment_id', id).eq('guest_index', 0).not('guest_name', 'is', null)
+  },
+
   /** "Arrived" on the In progress list: records when the service really started (null = now). Tracking only (migration 060). */
   async setServiceStart(appointmentId, atIso = null) {
     const { error } = await supabase.rpc('set_service_start', { p_appointment: appointmentId, p_at: atIso })

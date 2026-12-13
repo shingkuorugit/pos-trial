@@ -68,8 +68,31 @@ function readDraft() {
   } catch { return null }
 }
 
+// Service picks are also kept on this device for 3 hours, so closing the tab by accident (or a phone reloading the page)
+// doesn't lose a 3-guest cart. Only services, add-ons, guest names and chosen professionals: no contact details, no time.
+const PICKS_KEY = 'book_picks_v1'
+const PICKS_HOURS = 3
+function readPicks(config) {
+  try {
+    const d = JSON.parse(localStorage.getItem(PICKS_KEY) || 'null')
+    if (!d || !(Date.now() - d.at < PICKS_HOURS * 3600000) || !Array.isArray(d.guests)) return null
+    const ok = new Map((config.services ?? []).map(s => [s.id, s]))
+    const techIds = new Set((config.techs ?? []).map(t => t.id))
+    const guests = d.guests.map(g => {
+      const items = (g.items ?? []).filter(it => ok.has(it.mainId)).map(it => ({ mainId: it.mainId, addonIds: (it.addonIds ?? []).filter(a => ok.has(a)) }))
+      const keep = new Set(items.map(it => it.mainId))
+      const techs = Object.fromEntries(Object.entries(g.techs ?? {}).filter(([k, v]) => keep.has(k) && techIds.has(v)))
+      return { name: typeof g.name === 'string' ? g.name : '', items, techs }
+    })
+    if (!guests.length || !guests.some(g => g.items.length)) return null
+    return { guests, selfIn: d.selfIn !== false, soloTechId: techIds.has(d.soloTechId) ? d.soloTechId : null }
+  } catch { return null }
+}
+
 export default function BookingPage() {
   const [draft] = useState(readDraft)
+  const picksReady = useRef(false) // false until the saved picks have been looked at (so an empty cart never overwrites them)
+  const [restoredNote, setRestoredNote] = useState(false)
   useEffect(() => { try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* ignore */ } }, [])
   const [config, setConfig] = useState(null)
   const [loadError, setLoadError] = useState('')
@@ -138,7 +161,11 @@ export default function BookingPage() {
     if (linkApplied.current || draft) return
     linkApplied.current = true
     const link = parseRebook(window.location.search, c.services, c.techs)
-    if (!link) return
+    if (!link) {
+      const saved = readPicks(c)
+      if (saved) { setGuests(saved.guests); setSelfIn(saved.selfIn); setSoloTechId(saved.soloTechId); setRestoredNote(true) }
+      return
+    }
     setSoloTechId(link.techId)
     if (!link.items.length) return
     setGuests([{ ...newGuest(), items: link.items }])
@@ -148,7 +175,7 @@ export default function BookingPage() {
 
   function loadConfig() {
     bookingApi('config')
-      .then(c => { setConfig(c); setLoadError(''); applyLink(c) })
+      .then(c => { setConfig(c); setLoadError(''); applyLink(c); picksReady.current = true })
       .catch(err => setLoadError(err.message))
   }
   useEffect(loadConfig, []) // eslint-disable-line react-hooks/exhaustive-deps -- load once on open
@@ -214,6 +241,14 @@ export default function BookingPage() {
     if (!pendingSlot || !config) return
     queueMicrotask(() => { setPendingSlot(null); selectSlot(pendingSlot) })
   }, [pendingSlot, config]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!picksReady.current) return
+    try {
+      if (result || step === 'done' || serviceCount === 0) localStorage.removeItem(PICKS_KEY)
+      else localStorage.setItem(PICKS_KEY, JSON.stringify({ at: Date.now(), guests, selfIn, soloTechId: effectiveSoloTechId }))
+    } catch { /* ignore */ }
+  }, [guests, selfIn, effectiveSoloTechId, serviceCount, result, step])
 
   function saveDraft() {
     try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), guests, selfIn, soloTechId: effectiveSoloTechId, maxStay, slot })) } catch { /* ignore */ }
@@ -410,7 +445,7 @@ export default function BookingPage() {
   }
 
   function startOver() {
-    setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0); setPreview(null); setSoloTechId(null)
+    setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0); setPreview(null); setSoloTechId(null); setRestoredNote(false)
     setCustomer(c => ({ ...c, notes: '' }))
     setStep('services')
     loadConfig()
@@ -477,6 +512,12 @@ export default function BookingPage() {
       {/* ── 1. Services ── */}
       {step === 'services' && (
         <div>
+          {restoredNote && serviceCount > 0 && (
+            <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-pink-200 bg-pink-50 px-4 py-3 text-sm text-pink-900">
+              <span>We kept your choices from earlier.</span>
+              <button type="button" onClick={startOver} className="shrink-0 font-semibold underline">Start over</button>
+            </div>
+          )}
           {/* Greeting: the salon's own headline/welcome (Admin → Branding), else a friendly default */}
           <div className="mb-5">
             <h1 className="book-heading text-3xl sm:text-4xl font-semibold text-gray-900 leading-tight break-words">

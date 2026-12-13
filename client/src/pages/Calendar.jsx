@@ -577,8 +577,9 @@ export default function Calendar({ pick = null }) {
 
         {view === 'day' ? (
           <button onClick={() => { const v = !showAll; setShowAll(v); writePref('cal_show_all', v ? '1' : '0') }}
-            className="flex items-center gap-1.5 border border-gray-300 bg-white text-gray-600 rounded-lg px-3 py-1.5 text-sm hover:bg-gray-50">
-            <Users size={15} /> {showAll ? t.cal_allTeam : t.cal_workingTeam}
+            aria-pressed={!showAll} title={t.cal_scheduledOnlyT}
+            className={`flex items-center gap-1.5 border rounded-lg px-3 py-1.5 text-sm ${showAll ? 'border-gray-300 bg-white text-gray-600 hover:bg-gray-50' : 'border-pink-400 bg-pink-50 text-pink-800 font-semibold hover:bg-pink-100'}`}>
+            <Users size={15} /> {t.cal_scheduledOnly}
           </button>
         ) : (
           <select value={weekTech?.id ?? ''} onChange={e => { setWeekTechId(e.target.value); writePref('cal_week_tech', e.target.value) }}
@@ -696,6 +697,7 @@ export default function Calendar({ pick = null }) {
                 onClose={() => setPanel(null)}
                 onEdit={() => setPanel({ mode: 'edit', apptId: panelAppt.id, appt: panelAppt })}
                 onStatus={s => changeStatus(panelAppt, s)}
+                onChanged={reload}
                 onApprove={() => changeStatus(panelAppt, 'booked', { approve: true, seen_by_staff: true }, 'approve')}
                 onDecline={() => { const a = panelAppt; setPanel(null); return changeStatus(a, 'cancelled', { cancel_reason: 'Declined by salon' }, 'decline') }}
                 onCancelAppt={reason => { const a = panelAppt; setPanel(null); return changeStatus(a, 'cancelled', { cancel_reason: reason || null }, 'cancel') }}

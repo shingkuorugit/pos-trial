@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.28.1'
+export const WALKIN_VERSION = '0.29.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.29.0', notes: [
+    { en: 'Calendar → open a booking: the same Arrived / Start / Finish / No-show buttons as the In progress list (with Now or a typed time), for today’s visits. A walk-in or "no name" booking can now be renamed with the pencil by its name.', vi: 'Lịch → mở một lịch hẹn: có các nút Đã đến / Bắt đầu / Xong / Không đến giống danh sách Đang làm (chọn Ngay bây giờ hoặc nhập giờ), cho các lượt hôm nay. Lịch của khách vãng lai hoặc "không tên" giờ có thể đổi tên bằng biểu tượng bút chì cạnh tên.' },
+  ] },
   { version: '0.28.1', notes: [
     { en: 'Calendar → Checkout now opens the In progress list with that client selected (card highlighted, their sale in the cart). A booking that is not on the list yet opens on its services as before', vi: 'Từ Lịch bấm Tính tiền nay mở danh sách Đang làm với đúng khách đó được chọn (thẻ sáng, đơn nằm trong giỏ). Lịch hẹn chưa nằm trong danh sách vẫn mở ở phần dịch vụ như trước' },
   ] },

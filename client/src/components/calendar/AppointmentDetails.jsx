@@ -7,16 +7,22 @@ import { useContactHidden } from '../../hooks/useSecurity.js'
 import { maskPhone, maskEmailAddress } from '../../utils/security.mjs'
 import { db, hasOpenChangeRequest } from '../../lib/db.js'
 import { fmt } from '../../utils/calculations.js'
-import { formatMinutes, formatDateLabel, formatDuration, utcToSalon, techColor } from '../../utils/schedule.mjs'
+import { formatMinutes, formatDateLabel, formatDuration, utcToSalon, salonToUtc, techColor } from '../../utils/schedule.mjs'
 import { STATUS_STYLE, priceLabel, totalLabel, needsPrice } from '../../utils/calendar.js'
+import { runningTechs } from '../../utils/inProgress.mjs'
+import { torontoToday } from '../../utils/calculations.js'
+import { nameCase } from '../../utils/textCase.mjs'
+import { toast } from '../Toast.jsx'
 
 // Statuses staff can pick by hand (completed happens through Checkout)
 const MANUAL_STATUSES = ['booked', 'arrived', 'started', 'no_show']
 
 export default function AppointmentDetails({
   t, appt, techs, canEdit, isManager, isNewClient = false, onClose, onEdit, onStatus, onApprove, onDecline, onCancelAppt, onCheckout, onSetPrice,
-  quickPricesFor = () => [], onChangeRequestHandled = null, hoursIssues = null, onSplit = null, onSplitService = null,
+  quickPricesFor = () => [], onChangeRequestHandled = null, hoursIssues = null, onSplit = null, onSplitService = null, onChanged = null,
 }) {
+  const [stage, setStage] = useState(null) // { kind: 'arrive' | 'start', time } : the Now / typed-time box
+  const [renaming, setRenaming] = useState(null) // string while the name box is open
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
@@ -51,6 +57,44 @@ export default function AppointmentDetails({
   }
 
   const statusLabel = s => t[`cal_status_${s}`] ?? s
+
+  // Rename: only for a walk-in / "no name" visit, never a real client (the shared Walk-In record is not touched).
+  const canRename = canEdit && !done && (appt.source === 'walk_in' || !appt.client_id || /^(no name|walk[- ]?in)$/i.test((appt.customer_name || '').trim()))
+  async function saveName() {
+    try {
+      await db.renameAppointmentCustomer(appt.id, renaming)
+      setRenaming(null); toast(t.cal_renameSaved); onChanged?.()
+    } catch (e) { toast(e.message || String(e), 'error') }
+  }
+
+  // Visit stages (same as Checkout → In progress): Arrived / Start / Finish per tech / No-show. Today's open visits only.
+  const todayStr = torontoToday()
+  const showProgress = canEdit && ['booked', 'arrived', 'started'].includes(appt.status) && start?.date === todayStr
+  const running = showProgress ? runningTechs(appt) : []
+  const hhmmAt = iso => iso ? new Date(iso).toLocaleTimeString('en-CA', { timeZone: 'America/Toronto', hour: 'numeric', minute: '2-digit' }) : ''
+  async function markStage(kind, hhmm) {
+    try {
+      let atIso = null
+      if (hhmm) { const [h, m] = hhmm.split(':').map(Number); atIso = salonToUtc(todayStr, h * 60 + m).toISOString() }
+      if (kind === 'arrive') await db.setServiceArrived(appt.id, atIso)
+      else await db.setServiceStart(appt.id, atIso)
+      setStage(null)
+      toast(kind === 'arrive' ? t.wk_arrivedDone : t.wk_startedDone)
+      // The calendar status follows (same as picking it in the status box); the booked time is not touched
+      if (kind === 'arrive' && appt.status === 'booked') await onStatus('arrived')
+      else if (kind === 'start' && appt.status !== 'started') await onStatus('started')
+      else onChanged?.()
+    } catch (e) { toast(e.message || String(e), 'error') }
+  }
+  async function finishTech(techId) {
+    const name = techs.find(x => x.id === techId)?.name ?? ''
+    if (!window.confirm(t.wk_finishConfirm0.replace('{name}', name))) return
+    try { await db.techFinishedEarly(appt.id, techId); toast(t.wk_finishedRecorded); onChanged?.() } catch (e) { toast(e.message || String(e), 'error') }
+  }
+  async function noShow() {
+    if (!window.confirm(t.wk_noShowConfirm.replace('{name}', appt.customer_name || t.cal_walkIn))) return
+    run(() => onStatus('no_show'))
+  }
   // Split Booking: front desk, group bookings, before checkout; never the person who booked.
   const canSplit = !!onSplit && guests.length > 1 && ['pending', 'booked', 'arrived', 'started'].includes(appt.status)
 
@@ -64,7 +108,16 @@ export default function AppointmentDetails({
               {start && formatDateLabel(start.date, { weekday: 'long', month: 'long', day: 'numeric' })}
               {start && ` · ${formatMinutes(start.minutes)}`}
             </p>
-            <h2 className="text-xl font-bold text-gray-900 truncate mt-0.5">{appt.customer_name}{isNewClient && <span className="ml-2 align-middle text-[11px] font-bold px-1.5 py-0.5 rounded bg-pink-600 text-white">{t.cal_newClient}</span>}</h2>
+            {renaming !== null ? (
+              <div className="flex items-center gap-2 mt-0.5">
+                <input autoFocus value={renaming} onChange={e => setRenaming(nameCase(e.target.value))} onKeyDown={e => { if (e.key === 'Enter') saveName(); if (e.key === 'Escape') setRenaming(null) }}
+                  className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-base font-semibold focus:outline-none focus:ring-2 focus:ring-pink-400" />
+                <button type="button" onClick={saveName} disabled={!renaming.trim()} className="rounded-lg bg-pink-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40">{t.cal_save ?? 'Save'}</button>
+                <button type="button" onClick={() => setRenaming(null)} className="text-sm text-gray-600 hover:underline">{t.wk_cancel}</button>
+              </div>
+            ) : (
+            <h2 className="text-xl font-bold text-gray-900 truncate mt-0.5">{appt.customer_name}{canRename && <button type="button" onClick={() => setRenaming(/^(no name|walk[- ]?in)$/i.test((appt.customer_name || '').trim()) ? '' : appt.customer_name || '')} title={t.cal_rename} aria-label={t.cal_rename} className="ml-2 align-middle text-gray-500 hover:text-pink-700"><Pencil size={15} /></button>}{isNewClient && <span className="ml-2 align-middle text-[11px] font-bold px-1.5 py-0.5 rounded bg-pink-600 text-white">{t.cal_newClient}</span>}</h2>
+            )}
             {isNewClient && <p className="text-xs font-semibold text-pink-700 mt-0.5">{t.cal_newClientD}</p>}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-sm text-gray-700">
               {appt.customer_phone && (hide ? <span className="flex items-center gap-1"><Phone size={13} /> {maskPhone(appt.customer_phone)}</span> : <a href={`tel:${appt.customer_phone.replace(/[^\d+]/g, '')}`} className="flex items-center gap-1 hover:underline"><Phone size={13} /> {appt.customer_phone}</a>)}
@@ -164,6 +217,43 @@ export default function AppointmentDetails({
                 <Ban size={15} /> {t.cal_decline}
               </button>
             </div>
+          </div>
+        )}
+
+        {showProgress && (
+          <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 flex flex-col gap-2">
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{t.cal_progress}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => setStage({ kind: 'arrive', time: '' })}
+                className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50">
+                {appt.arrived_at ? t.wk_arrivedAt.replace('{time}', hhmmAt(appt.arrived_at)) : t.wk_arrived}
+              </button>
+              <button type="button" disabled={busy} onClick={() => setStage({ kind: 'start', time: '' })}
+                className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-sm font-semibold text-sky-900 hover:bg-sky-100 disabled:opacity-50">
+                {appt.service_start_marked && appt.service_started_at ? t.wk_startedAtBtn.replace('{time}', hhmmAt(appt.service_started_at)) : t.wk_startBtn}
+              </button>
+              {running.map(r => (
+                <button key={r.techId} type="button" disabled={busy} onClick={() => finishTech(r.techId)}
+                  className="rounded-lg border border-green-300 bg-green-50 px-3 py-1.5 text-sm font-semibold text-green-900 hover:bg-green-100 disabled:opacity-50">
+                  {t.cal_progFinish.replace('{name}', techs.find(x => x.id === r.techId)?.name ?? '')}
+                </button>
+              ))}
+              {!appt.arrived_at && !appt.service_started_at && appt.status !== 'started' && (
+                <button type="button" disabled={busy} onClick={noShow}
+                  className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{t.wk_noShow}</button>
+              )}
+            </div>
+            {stage && (
+              <div className="rounded-lg border border-gray-200 bg-white p-3 flex flex-col gap-2">
+                <p className="text-sm font-semibold text-gray-900">{(stage.kind === 'arrive' ? t.wk_arriveTitle : t.wk_startTitle).replace('{name}', appt.customer_name || t.cal_walkIn)}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => markStage(stage.kind, null)} className="rounded-lg bg-pink-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-pink-700">{t.wk_nowBtn}</button>
+                  <input type="time" value={stage.time} onChange={e => setStage(x => ({ ...x, time: e.target.value }))} className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm" />
+                  <button type="button" disabled={!stage.time} onClick={() => markStage(stage.kind, stage.time)} className="rounded-lg border border-pink-300 bg-pink-50 px-3 py-1.5 text-sm font-semibold text-pink-900 disabled:opacity-40">{t.wk_saveTime}</button>
+                  <button type="button" onClick={() => setStage(null)} className="text-sm text-gray-600 hover:underline">{t.wk_cancel}</button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
