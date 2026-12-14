@@ -66,13 +66,24 @@ export function subtotalOf(cart) {
   return r2(cart.lines.reduce((s, l) => s + (Number(l.price) || 0), 0))
 }
 
-/** Discount in dollars, never more than the subtotal. */
+/** Online promo on the sale (from the booking, or picked by the front desk): a fixed $ snapshot. stack = loyalty credits allowed too. */
+export function setPromo(cart, promo) {
+  return { ...cart, promo: promo && Number(promo.amount) > 0 ? { name: String(promo.name || 'Promo'), amount: r2(promo.amount), stack: promo.stack === true, ...(promo.codeId ? { codeId: promo.codeId } : {}) } : null }
+}
+export function promoOf(cart) {
+  return cart.promo ? Math.min(r2(cart.promo.amount), subtotalOf(cart)) : 0
+}
+/** Why the sale is discounted ("Online promo: Holiday 20%", plus the staff reason if both). */
+export function discountReasonOf(cart) {
+  return [cart.promo ? `Online promo: ${cart.promo.name}` : null, cart.discount?.reason].filter(Boolean).join(' · ') || null
+}
+
+/** Discount in dollars (staff discount + online promo), never more than the subtotal. */
 export function discountOf(cart) {
-  const d = cart.discount
-  if (!d) return 0
   const sub = subtotalOf(cart)
-  const amt = d.mode === 'percent' ? r2(sub * Math.min(100, d.value) / 100) : r2(d.value)
-  return Math.min(amt, sub)
+  const d = cart.discount
+  const manual = !d ? 0 : Math.min(d.mode === 'percent' ? r2(sub * Math.min(100, d.value) / 100) : r2(d.value), sub)
+  return Math.min(r2(manual + promoOf(cart)), sub)
 }
 
 /** Defensive load of a cart saved in sessionStorage. */
@@ -82,7 +93,7 @@ export function sanitizeCart(raw) {
     lines: lines.filter(l => l && typeof l.id === 'string' && l.techId && l.serviceId)
       .map(l => ({ id: l.id, techId: l.techId, serviceId: l.serviceId, price: r2(l.price), parentId: l.parentId ?? null, ...(l.requested === true ? { requested: true } : {}), ...(l.any === true ? { any: true } : {}) })),
   }, raw?.discount), raw?.client)
-  return { ...cart, customerName: typeof raw?.customerName === 'string' ? raw.customerName.trim().slice(0, 60) : '', appointmentId: typeof raw?.appointmentId === 'string' && cart.lines.length ? raw.appointmentId : null,
+  return { ...(raw?.promo && Number(raw.promo.amount) > 0 ? setPromo(cart, raw.promo) : cart), customerName: typeof raw?.customerName === 'string' ? raw.customerName.trim().slice(0, 60) : '', appointmentId: typeof raw?.appointmentId === 'string' && cart.lines.length ? raw.appointmentId : null,
     // picked from the In progress list (not the calendar): no "From the calendar" bar
     ...(raw?.inProgress === true && typeof raw?.appointmentId === 'string' && cart.lines.length ? { inProgress: true } : {}) }
 }

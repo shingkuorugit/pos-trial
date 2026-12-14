@@ -9,6 +9,8 @@ import RichTextEditor from '../components/RichTextEditor.jsx'
 import { ConfirmDialog } from '../components/calendar/Dialogs.jsx'
 import { toast } from '../components/Toast.jsx'
 import { sanitizeRich, richIsEmpty, RICH_SIZES } from '../utils/richText.mjs'
+import PromoBuilder from '../components/PromoBuilder.jsx'
+import { EMPTY_PROMO, promoProblem, promoPayload } from '../utils/promoBuilder.mjs'
 import { promoAudience, inviteAudience, INVITE_DEFAULTS, MAIL_BATCH, SUBJECT_MAX, BUTTON_LABEL_MAX } from '../utils/clientMail.mjs'
 
 // Clients → Email clients (owner only).
@@ -131,7 +133,7 @@ function useSender() {
     setJob(j)
     try {
       if (!j.campaignId) {
-        const { campaignId } = await db.clientMail('start', { kind: j.kind, ...j.msg, plannedCount: j.ids.length })
+        const { campaignId } = await db.clientMail('start', { kind: j.kind, ...j.msg, promo: j.promo, plannedCount: j.ids.length })
         j = { ...j, campaignId }
       }
       while (j.done < j.ids.length) {
@@ -147,7 +149,7 @@ function useSender() {
     setJob(j)
     return j
   }
-  return { job, setJob, start: (kind, msg, ids) => run({ kind, msg, ids, done: 0, sent: 0, skipped: 0 }), resume: () => run(job) }
+  return { job, setJob, start: (kind, msg, ids, promo = null) => run({ kind, msg, ids, promo, done: 0, sent: 0, skipped: 0 }), resume: () => run(job) }
 }
 
 function Progress({ job, onResume, onClose }) {
@@ -255,12 +257,16 @@ function PromoSection({ clients, withAccounts, salonName, disabled, onSent }) {
   const [preview, setPreview] = useState(false)
   const [testing, setTesting] = useState(false)
   const [confirm, setConfirm] = useState(false)
+  const [promoOn, setPromoOn] = useState(false)
+  const [promo, setPromo] = useState(EMPTY_PROMO)
   const sender = useSender()
 
   const ids = filtered.filter(c => selected.has(c.id)).map(c => c.id)
-  const msg = { subject: subject.trim(), body, buttonLabel: withButton ? buttonLabel.trim() : '', buttonUrl: withButton ? buttonUrl.trim() : '' }
+  const ownButton = withButton && !promoOn // with a promo the button is the personal link, made for each client
+  const msg = { subject: subject.trim(), body, buttonLabel: ownButton ? buttonLabel.trim() : '', buttonUrl: ownButton ? buttonUrl.trim() : '' }
   const problem = !msg.subject ? t.ce_needSubject : richIsEmpty(sanitizeRich(body)) ? t.ce_needBody
-    : withButton && (!msg.buttonLabel || !/^https?:\/\/\S+$/i.test(msg.buttonUrl)) ? t.ce_needButton : ''
+    : promoOn && promoProblem(promo, t) ? promoProblem(promo, t)
+    : ownButton && (!msg.buttonLabel || !/^https?:\/\/\S+$/i.test(msg.buttonUrl)) ? t.ce_needButton : ''
 
   async function test() {
     setTesting(true)
@@ -269,8 +275,8 @@ function PromoSection({ clients, withAccounts, salonName, disabled, onSent }) {
   }
   async function send() {
     setConfirm(false)
-    const j = await sender.start('promo', msg, ids)
-    if (!j.error) { setSubject(''); setBody('') }
+    const j = await sender.start('promo', msg, ids, promoOn ? promoPayload(promo) : null)
+    if (!j.error) { setSubject(''); setBody(''); setPromoOn(false); setPromo(EMPTY_PROMO) }
     onSent()
   }
 
@@ -310,10 +316,11 @@ function PromoSection({ clients, withAccounts, salonName, disabled, onSent }) {
           <RichTextEditor value={body} onChange={setBody} placeholder={t.ce_bodyPh} />
           <p className="text-xs text-gray-500 mt-1">{t.ce_firstNameTip}</p>
         </div>
-        <label className="flex items-center gap-2 text-sm text-gray-700">
+        <PromoBuilder on={promoOn} setOn={setPromoOn} promo={promo} setPromo={setPromo} />
+        {!promoOn && <label className="flex items-center gap-2 text-sm text-gray-700">
           <input type="checkbox" checked={withButton} onChange={e => setWithButton(e.target.checked)} className="w-4 h-4 accent-pink-600" /> {t.ce_addButton}
-        </label>
-        {withButton && (
+        </label>}
+        {ownButton && (
           <div className="grid sm:grid-cols-[180px_1fr] gap-2">
             <input value={buttonLabel} maxLength={BUTTON_LABEL_MAX} onChange={e => setButtonLabel(e.target.value)} placeholder={t.ce_buttonLabel} className={INPUT} />
             <input value={buttonUrl} onChange={e => setButtonUrl(e.target.value)} placeholder="https://" className={INPUT} />

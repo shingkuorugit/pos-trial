@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
+import { commissionBasis, commissionBases, commissionOf } from "../utils/commission.mjs"
 import { useContactHidden } from '../hooks/useSecurity.js'
 import { maskPhone } from '../utils/security.mjs'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -7,7 +8,7 @@ import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import {
   calcSubtotal, calcDiscount, calcTax, calcTotal,
-  calcTipsTotal, calcPaymentTotal, calcCommission,
+  calcTipsTotal, calcPaymentTotal,
   calcCreditSurcharge, calcCashDiscount, fmt, torontoToday,
   formatPhone, phoneDigits
 } from '../utils/calculations.js'
@@ -75,6 +76,9 @@ export default function SlipForm() {
   const [error,            setError]            = useState('')
   const [referralCreditsToUse, setReferralCreditsToUse] = useState(0)
   const [fromAppointment, setFromAppointment] = useState(null)
+  // Online promo that came with the booking (already worked out; may not stack with loyalty credits)
+  const apptPromo = fromAppointment && Number(fromAppointment.promo_discount) > 0
+    ? { name: fromAppointment.promo_name || 'Promo', amount: Number(fromAppointment.promo_discount), stack: fromAppointment.promo_loyalty_stack === true } : null
 
   useEffect(() => {
     async function load() {
@@ -307,7 +311,8 @@ export default function SlipForm() {
   const referralDiscountAmt = referralCreditsToUse > 0
     ? parseFloat((referralCreditsToUse * loyaltyCreditValue).toFixed(2))
     : 0
-  const totalDiscountAmt   = parseFloat((discountAmt + referralDiscountAmt).toFixed(2))
+  const promoAmt = apptPromo ? Math.min(apptPromo.amount, Math.max(subtotal - discountAmt, 0)) : 0
+  const totalDiscountAmt   = parseFloat((discountAmt + promoAmt + referralDiscountAmt).toFixed(2))
   const taxAmt         = calcTax(subtotal, totalDiscountAmt, taxRate)
   const serviceTotal   = calcTotal(subtotal, totalDiscountAmt, taxAmt)
   const tipsTotal      = calcTipsTotal(tips)
@@ -382,8 +387,6 @@ export default function SlipForm() {
       .map(l => {
         const tech        = techs.find(t => t.id === l.techId)
         const svc         = services.find(s => s.id === l.serviceId)
-        const actualPrice = parseFloat(l.price) || 0
-        const origPrice   = (svc?.price > 0) ? svc.price : actualPrice
         const commPct     = l._lockedCommPct !== undefined ? l._lockedCommPct : (tech?.commission_pct ?? 0)
         return {
           id:               l._id,
@@ -394,10 +397,16 @@ export default function SlipForm() {
           serviceName:      svc?.name ?? '',
           serviceCategory:  svc?.category ?? '',
           price:            parseFloat(l.price) || 0,
-          commission_base:  origPrice,
-          commission_amount: calcCommission(origPrice, commPct),
+          commission_base:  0,
+          commission_amount: 0,
+          _catalog:         svc?.price,
         }
       })
+    {
+      const basis = commissionBasis(settings)
+      const bases = commissionBases(builtLines.map(l => ({ price: l.price, catalogPrice: l._catalog })), totalDiscountAmt, basis)
+      builtLines.forEach((l, i) => { l.commission_base = bases[i]; l.commission_amount = commissionOf(bases[i], l.techCommissionPct); delete l._catalog })
+    }
 
     const builtTips = uniqueTechIds.map(techId => {
       const tech = techs.find(t => t.id === techId)
@@ -421,8 +430,9 @@ export default function SlipForm() {
       created_by:        user.id,
       status:            'open',
       is_voided:         false,
-      discount_amount:   discountAmt,
-      discount_reason:   discount.reason || null,
+      discount_amount:   parseFloat((discountAmt + promoAmt).toFixed(2)),
+      commission_basis:  commissionBasis(settings),
+      discount_reason:   [apptPromo ? `Online promo: ${apptPromo.name}` : null, discount.reason || null].filter(Boolean).join(' · ') || null,
       payment_cash:      parseFloat(payment.cash)       || 0,
       payment_credit:    parseFloat(payment.credit)     || 0,
       payment_debit:     parseFloat(payment.debit)      || 0,
@@ -538,7 +548,7 @@ export default function SlipForm() {
                 </div>
                 <button type="button" onClick={() => { setSelectedClient(null); setReferralCreditsToUse(0) }} className="text-xs text-pink-600 hover:underline">{t.form_change}</button>
               </div>
-              {loyaltyOn && !isEdit && (selectedClient.credits || 0) > 0 && (
+              {loyaltyOn && !isEdit && (selectedClient.credits || 0) > 0 && !(apptPromo && !apptPromo.stack) && (
                 <div className="flex items-center gap-3 p-3 bg-green-50 rounded-lg border border-green-200">
                   <span className="text-sm text-green-800 font-medium">{t.form_redeemCredits}</span>
                   <div className="flex items-center gap-2 ml-auto">
@@ -777,6 +787,7 @@ export default function SlipForm() {
           <div className="flex flex-col gap-1.5 text-sm">
             {[
               [t.form_subtotal, fmt(subtotal), ''],
+              promoAmt > 0 ? [`Online promo: ${apptPromo.name}`, `-${fmt(promoAmt)}`, 'text-green-700'] : null,
               discountAmt > 0 ? [t.form_discountLabel, `-${fmt(discountAmt)}`, 'text-green-700'] : null,
               referralDiscountAmt > 0 ? [`${t.form_loyalty} (${referralCreditsToUse} ${referralCreditsToUse !== 1 ? t.form_credits : t.form_credit})`, `-${fmt(referralDiscountAmt)}`, 'text-green-700'] : null,
               [`${t.form_tax} (${(taxRate * 100).toFixed(0)}%)`, fmt(taxAmt), ''],

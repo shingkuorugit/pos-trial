@@ -1,3 +1,5 @@
+import { commissionBases, commissionOf } from './commission.mjs'
+import { discountReasonOf } from './checkoutCart.mjs'
 // Pay-screen math for the walk-in checkout — pure, so it can be tested and so the
 // saved slip always balances: Σ payment columns = slip.total + tips.
 //
@@ -122,20 +124,21 @@ export function cashQuickAmounts(due) {
  * price when it has one (discounts/price changes don't cut a tech's commission),
  * otherwise on the price charged.
  */
-export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTipByTech = {}, taxRate, userId, date, giftCardNumber = null, discountReason = null, collectedBy = null, loyaltySpend = 0, creditsUsed = 0, creditsValue = 0 }) {
+export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTipByTech = {}, taxRate, userId, date, giftCardNumber = null, discountReason = null, collectedBy = null, loyaltySpend = 0, creditsUsed = 0, creditsValue = 0, commissionBasis = 'before' }) {
   const creditAmt = creditsWorth(creditsUsed, creditsValue)
   const techOf = id => techs.find(t => t.id === id)
   const svcOf = id => services.find(s => s.id === id)
   const subtotal = cart.lines.reduce((s, l) => s + (Number(l.price) || 0), 0)
-  const line_items = cart.lines.map(l => {
+  const bases = commissionBases(cart.lines.map(l => ({ price: l.price, catalogPrice: svcOf(l.serviceId)?.price })), Math.min(sale.discount, r2(subtotal)), commissionBasis)
+  const line_items = cart.lines.map((l, i) => {
     const tech = techOf(l.techId)
     const svc = svcOf(l.serviceId)
     const pct = Number(tech?.commission_pct) || 0
-    const base = Number(svc?.price) > 0 ? Number(svc.price) : r2(l.price)
+    const base = bases[i]
     return {
       id: l.id, techId: l.techId, techName: tech?.name ?? '', techCommissionPct: pct,
       serviceId: l.serviceId, serviceName: svc?.name ?? '', serviceCategory: svc?.category ?? '',
-      price: r2(l.price), commission_base: base, commission_amount: r2(base * pct),
+      price: r2(l.price), commission_base: base, commission_amount: commissionOf(base, pct),
       techRequested: !!l.requested,
     }
   })
@@ -145,8 +148,8 @@ export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTip
 
   return {
     date, clientId: cart.client?.id ?? null, clientName: cart.client?.name || cart.customerName || 'Walk-in',
-    created_by: userId, status: 'open', is_voided: false,
-    discount_amount: r2(Math.min(sale.discount - creditAmt, r2(subtotal))), discount_reason: sale.discount > 0 ? (cart.discount?.reason || discountReason) : null,
+    created_by: userId, status: 'open', is_voided: false, commission_basis: commissionBasis,
+    discount_amount: r2(Math.min(sale.discount - creditAmt, r2(subtotal))), discount_reason: sale.discount > 0 ? (discountReasonOf(cart) || discountReason) : null,
     payment_cash: sale.payment.cash, payment_credit: sale.payment.credit, payment_debit: sale.payment.debit,
     payment_gift_card: sale.payment.gift_card, payment_etransfer: sale.payment.etransfer,
     gift_card_number: sale.payment.gift_card > 0 ? giftCardNumber : null,

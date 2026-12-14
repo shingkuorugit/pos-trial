@@ -28,6 +28,7 @@ import { parseEmailPrefs } from '../../client/src/utils/emailPrefs.mjs'
 import { brandFromSettings } from '../../client/src/utils/branding.mjs'
 import { normalizeGtmId } from '../../client/src/utils/tracking.mjs'
 import { normalizePhone } from '../../client/src/utils/phone.mjs'
+import { promoDiscount, codeUsable } from '../../client/src/utils/promo.mjs'
 import { legalInfoFromSettings, legalDocument } from '../../client/src/utils/legal.mjs'
 import { sendStaffNotification, sendClientEmail, emailConfigured } from './email.mjs'
 import { randomUUID } from 'node:crypto'
@@ -442,7 +443,7 @@ function normalizeGuests(raw, catalog, settings) {
         if (techId && !isAddon && !catalog.qualified.has(`${techId}:${svc.id}`)) {
           throw new PublicError(400, 'That team member is no longer available for this service. Please choose again.', 'STALE')
         }
-        return { serviceId: svc.id, techId, duration: svc.duration_min ?? 30, price: Number(svc.price) || 0, name: svc.name, isAddon }
+        return { serviceId: svc.id, techId, duration: svc.duration_min ?? 30, price: Number(svc.price) || 0, name: svc.name, category: svc.category || '', isAddon }
       }),
     }
   })
@@ -497,7 +498,32 @@ function sameName(a, b) {
  * in the other's "My Appointments". Staff see clients sharing a phone/email
  * under Clients → duplicates and can merge them if it's really one person.
  */
-async function findOrCreateClient(admin, { name, phone, email }) {
+/**
+ * The online promo behind a link token, with its discount for these guests' services.
+ * null = no token sent. A bad / used / expired token, or one that doesn't apply to the services, is a clear error.
+ */
+async function promoFor(admin, token, guests) {
+  const t = String(token ?? '').trim()
+  if (!t) return null
+  const gone = new PublicError(400, 'This offer is no longer available.', 'PROMO_GONE')
+  if (!/^[A-Za-z0-9_-]{20,200}$/.test(t)) throw gone
+  const { data: row } = await admin.from('promo_codes').select('*, promo:online_promos(*)').eq('token_hash', hashToken(t)).maybeSingle()
+  if (!row?.promo) throw gone
+  let heldBy = null
+  if (row.appointment_id) {
+    const { data: a } = await admin.from('appointments').select('status').eq('id', row.appointment_id).maybeSingle()
+    if (a && !['cancelled', 'no_show'].includes(a.status)) throw new PublicError(409, 'This offer has already been used for a booking.', 'PROMO_USED')
+    heldBy = row.appointment_id
+  }
+  if (!codeUsable({ ...row, appointment_id: heldBy ? null : row.appointment_id })) throw gone
+  const p = row.promo
+  const promo = { discountType: p.discount_type, discountValue: Number(p.discount_value), categories: p.categories ?? [] }
+  const discount = promoDiscount(promo, guests.flatMap(g => g.lines))
+  if (!(discount > 0)) throw new PublicError(400, 'This offer doesn\'t apply to the services you picked.', 'PROMO_NOT_APPLICABLE')
+  return { codeId: row.id, clientId: row.client_id, name: p.name, discount, allowLoyaltyStack: !!p.allow_loyalty_stack, heldBy, promo }
+}
+
+async function findClient(admin, { name, phone, email }) {
   const digits = phoneDigits(phone)
   const emailLike = String(email ?? '').replace(/[\\%_]/g, '\\$&')
   const [byPhone, byEmail] = await Promise.all([
@@ -507,6 +533,11 @@ async function findOrCreateClient(admin, { name, phone, email }) {
   const match =
     check(byPhone, 'clients').find(c => phoneDigits(c.phone) === digits && sameName(c.name, name)) ??
     check(byEmail, 'clients').find(c => sameName(c.name, name))
+  return match ?? null
+}
+
+async function findOrCreateClient(admin, { name, phone, email }) {
+  const match = await findClient(admin, { name, phone, email })
   if (match) {
     // Fill a blank email only for a client with no visits yet: on a client with history, an email typed by
     // whoever knows their name + phone must not become "theirs" (it would unlock an online account).
@@ -713,9 +744,12 @@ export function summarize(appt, techMap, allTechs, taxRate = 0) {
   // Custom-price ("TBD") services aren't in this subtotal; their tax is added
   // at checkout along with their price — same as the tax-TBD display rule below.
   const subtotal = items.reduce((s, it) => s + (Number(it.price) || 0), 0)
-  const taxAmount = round2(subtotal * taxRate)
+  const promoDiscount = Math.min(round2(Number(appt.promo_discount) || 0), subtotal)
+  const taxAmount = round2((subtotal - promoDiscount) * taxRate)
   return {
     code: appt.booking_code ?? null,
+    promoName: promoDiscount > 0 ? (appt.promo_name || 'Promo') : null,
+    promoDiscount,
     // Open change request (migration 030); handled ones aren't shown to the client
     changeRequest: appt.change_request && !appt.change_request_handled_at
       ? { message: appt.change_request, at: appt.change_requested_at }
@@ -727,7 +761,7 @@ export function summarize(appt, techMap, allTechs, taxRate = 0) {
     subtotal,
     taxRate,
     taxAmount,
-    total: round2(subtotal + taxAmount),
+    total: round2(subtotal - promoDiscount + taxAmount),
     guests,
   }
 }
@@ -973,7 +1007,8 @@ const actions = {
     if (!date) throw new PublicError(400, 'Please pick a date.')
     const assignment = await planAt(admin, catalog, settings, guests, date, body.start, null, validMaxStay(body.maxStay, guests))
     const rows = itemRows(null, guests, assignment, date, settings.flexAny)
-    return { plan: summarize({ customer_name: 'Yourself', status: 'booked', items: rows }, catalog.techMap, new Map(), settings.taxRate) }
+    const promo = await promoFor(admin, body.promoToken, guests)
+    return { plan: summarize({ customer_name: 'Yourself', status: 'booked', items: rows, promo_name: promo?.name, promo_discount: promo?.discount }, catalog.techMap, new Map(), settings.taxRate) }
   },
 
   async book(admin, body, req) {
@@ -994,6 +1029,12 @@ const actions = {
     const total = guests.reduce((s, g) => s + g.lines.reduce((x, l) => x + l.price, 0), 0)
     const status = settings.threshold > 0 && total > settings.threshold ? 'pending' : 'booked'
     const name = `${customer.firstName} ${customer.lastName}`
+    // Online promo: personal and single-use. It must be the client the offer was emailed to (checked BEFORE a new client could be created).
+    const promo = await promoFor(admin, body.promoToken, guests)
+    if (promo) {
+      const who = await findClient(admin, { name, phone: customer.phone, email: customer.email })
+      if (!who || who.id !== promo.clientId) throw new PublicError(403, 'This offer was sent to a different client. Please book with the same name and email it was sent to, or book without the offer.', 'PROMO_CLIENT')
+    }
     const clientId = await findOrCreateClient(admin, { name, phone: customer.phone, email: customer.email })
     // Ticked "Send me news and offers" (never unticks an earlier yes)
     if (body.marketingOptIn === true) await setMarketing(admin, clientId, true, 'online')
@@ -1008,14 +1049,24 @@ const actions = {
       total_price: total,
       customer_notes: customer.notes || null,
       seen_by_staff: false,
+      ...(promo ? { promo_code_id: promo.codeId, promo_name: promo.name, promo_discount: promo.discount, promo_loyalty_stack: promo.allowLoyaltyStack } : {}),
     }).select('*').single()
     if (error) throw new Error(`appointment insert: ${error.message}`)
+    if (promo) {
+      // Reserve the code for this booking (first booking wins; a cancelled booking frees it again)
+      const held = await admin.from('promo_codes').update({ appointment_id: appt.id }).eq('id', promo.codeId).is('redeemed_at', null)
+        .or(promo.heldBy ? `appointment_id.is.null,appointment_id.eq.${promo.heldBy}` : 'appointment_id.is.null').select('id')
+      if (held.error || !held.data?.length) {
+        await admin.from('appointments').delete().eq('id', appt.id)
+        throw new PublicError(409, 'This offer was just used. Please book without it.', 'PROMO_USED')
+      }
+    }
 
     const rows = itemRows(appt.id, guests, assignment, date, settings.flexAny)
     await applyMoves(admin, assignment.moves, catalog.techMap)
     const ins = await insertItems(admin, rows)
     if (ins.error) {
-      await admin.from('appointments').delete().eq('id', appt.id)
+      await admin.from('appointments').delete().eq('id', appt.id) // the FK frees a reserved promo code
       if (ins.error.code === '23P01') throw new PublicError(409, 'Sorry, that time was just taken. Please pick another time.', 'TAKEN')
       throw new Error(`items insert: ${ins.error.message}`)
     }
@@ -1044,6 +1095,23 @@ const actions = {
       // Whether a confirmation email went out (the client confirmation switch + "confirmed" type on, Resend set up)
       emailed: !settings.clientEmailsBlocked && !!customer.email && settings.emailPrefs?.client_confirm === true && emailConfigured(),
     }
+  },
+
+  /** What a promo link offers (shown on /book before anything is picked). Never says whose it is. */
+  async 'promo-info'(admin, body) {
+    const t = String(body.token ?? '').trim()
+    if (!/^[A-Za-z0-9_-]{20,200}$/.test(t)) return { valid: false }
+    const { data: row } = await admin.from('promo_codes').select('*, promo:online_promos(*)').eq('token_hash', hashToken(t)).maybeSingle()
+    if (!row?.promo) return { valid: false }
+    let heldBy = null
+    if (row.appointment_id) {
+      const { data: a } = await admin.from('appointments').select('status').eq('id', row.appointment_id).maybeSingle()
+      if (a && !['cancelled', 'no_show'].includes(a.status)) return { valid: false, reason: 'used' }
+      heldBy = row.appointment_id
+    }
+    if (!codeUsable({ ...row, appointment_id: heldBy ? null : row.appointment_id })) return { valid: false, reason: row.redeemed_at ? 'used' : 'expired' }
+    const p = row.promo
+    return { valid: true, promo: { name: p.name, discountType: p.discount_type, discountValue: Number(p.discount_value), categories: p.categories ?? [], allowLoyaltyStack: !!p.allow_loyalty_stack, expires: row.expires_at } }
   },
 
   async lookup(admin, body, req) {
@@ -1563,6 +1631,7 @@ const actions = {
       cancel_reason: 'Cancelled by client online', seen_by_staff: false,
     }).eq('id', appt.id)
     if (error) throw new Error(error.message)
+    await admin.from('promo_codes').update({ appointment_id: null }).eq('appointment_id', appt.id).is('redeemed_at', null) // frees the offer
     await notifyStaff(settings, 'staff_cancel', {
       subject: `Cancelled — ${appt.customer_name || 'booking'}${appt.booking_code ? ` (${appt.booking_code})` : ''}`,
       text: [

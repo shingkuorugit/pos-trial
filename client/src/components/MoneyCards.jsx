@@ -20,7 +20,7 @@ function Row({ label, hint, children }) {
   )
 }
 
-/** Payments tab: till float, tax rate, daily close flag, currency, credit card surcharge, cash discount. */
+/** Payments tab: till float, tax rate, daily close flag, currency, credit card surcharge. */
 export function PaymentsTab({ draft, set }) {
   const { t } = useLanguage()
   const mode = draft.credit_surcharge_mode
@@ -66,15 +66,57 @@ export function PaymentsTab({ draft, set }) {
           )}
         </div>
       </section>
-
-      <section className={CARD}>
-        <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2"><Banknote size={16} /> {t.settings_cashDiscount}</h2>
-        <p className="text-xs text-gray-500 mb-4">{t.ad_cashDiscD}</p>
-        <Row label={t.ad_cashDiscLbl} hint={t.ad_cashDiscHint}>{fieldNum('cash_discount_pct', { step: 0.1, min: 0, max: 100, placeholder: t.ad_zeroOff })}</Row>
-        {parseFloat(draft.cash_discount_pct) > 0 && <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 mt-4">{fill(t.ad_cashDiscN, { x: draft.cash_discount_pct })}</p>}
-      </section>
     </>
   )
+}
+
+/** Discounts tab, first card: % off when the customer pays cash (saved with the page's Save bar). */
+export function CashDiscountCard({ draft, set }) {
+  const { t } = useLanguage()
+  return (
+    <section className={CARD}>
+      <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2"><Banknote size={16} /> {t.settings_cashDiscount}</h2>
+      <p className="text-xs text-gray-500 mb-4">{t.ad_cashDiscD}</p>
+      <Row label={t.ad_cashDiscLbl} hint={t.ad_cashDiscHint}>
+        <input type="number" step="0.1" min="0" max="100" value={draft.cash_discount_pct} onChange={e => set('cash_discount_pct', e.target.value)}
+          onFocus={e => e.target.select()} placeholder={t.ad_zeroOff} className={`w-40 ${INPUT}`} />
+      </Row>
+      {parseFloat(draft.cash_discount_pct) > 0 && <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 mt-4">{fill(t.ad_cashDiscN, { x: draft.cash_discount_pct })}</p>}
+    </section>
+  )
+}
+
+/** Commission rule: does a discount lower what the tech is paid? Same setting wherever it is shown. */
+export function CommissionBasisCard({ value, onChange }) {
+  const { t } = useLanguage()
+  const opts = [['before', t.cb_before, t.cb_beforeD], ['after', t.cb_after, t.cb_afterD]]
+  return (
+    <section className={CARD}>
+      <h2 className="font-semibold text-gray-800 mb-1">{t.cb_title}</h2>
+      <p className="text-xs text-gray-500 mb-3">{t.cb_intro}</p>
+      <div className="space-y-2">
+        {opts.map(([v, label, desc]) => (
+          <label key={v} className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer ${value === v ? 'border-pink-500 bg-pink-50' : 'border-gray-200'}`}>
+            <input type="radio" name="commission_basis" checked={value === v} onChange={() => onChange(v)} className="mt-1 accent-pink-600" />
+            <span><span className="block text-sm font-medium text-gray-800">{label}</span><span className="block text-xs text-gray-500">{desc}</span></span>
+          </label>
+        ))}
+      </div>
+      <p className="text-xs text-gray-400 mt-3">{t.cb_note}</p>
+    </section>
+  )
+}
+
+/** Same card, saves the moment it is changed (Nail techs page). */
+export function CommissionBasisInstant() {
+  const [value, setValue] = useState(null)
+  useEffect(() => { db.getSettings().then(s => setValue(s.commission_basis === 'after' ? 'after' : 'before')) }, [])
+  if (value === null) return null
+  const change = async v => {
+    const old = value; setValue(v)
+    try { await db.updateSettings({ commission_basis: v }); toast('✓', 'ok') } catch (e) { setValue(old); toast(e.message, 'error') }
+  }
+  return <CommissionBasisCard value={value} onChange={change} />
 }
 
 /** Discount buttons shown on the slip form / checkout: add, delete and drag to reorder (all save at once). */

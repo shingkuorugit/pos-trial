@@ -43,7 +43,7 @@ function buildPayslipSheet(tech, slips, from, to) {
     if (!hasTech && !hasTip) return
     if (!dayMap[slip.date]) dayMap[slip.date] = { revenue: 0, cashTip: 0, cardTip: 0 }
     slip.line_items?.forEach(li => {
-      if (li.techId === tech.id) dayMap[slip.date].revenue += li.price || 0
+      if (li.techId === tech.id) dayMap[slip.date].revenue += (slip.commission_basis === 'after' ? li.commission_base : li.price) || 0
     })
     slip.tips?.forEach(t => {
       if (t.techId === tech.id) {

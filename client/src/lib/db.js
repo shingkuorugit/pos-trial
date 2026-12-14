@@ -532,6 +532,19 @@ export const db = {
     return all
   },
 
+  /** Map(clientId -> total paid on non-voided slips, tax included, tips not). Manager+ only in practice (RLS hides other slips from techs). */
+  async getClientSpend() {
+    const spend = new Map()
+    const PAGE = 1000
+    for (let start = 0; ; start += PAGE) {
+      const { data, error } = await supabase.from('slips').select('client_id, total, is_voided').not('client_id', 'is', null).order('id').range(start, start + PAGE - 1)
+      if (error) throw new Error(error.message)
+      for (const r of data ?? []) if (!r.is_voided) spend.set(r.client_id, (spend.get(r.client_id) || 0) + (Number(r.total) || 0))
+      if (!data || data.length < PAGE) break
+    }
+    return spend
+  },
+
   async getNextClientId() {
     // Auto-generated IDs stay below 100,000,000 to avoid overlap with imported client IDs
     const { data } = await supabase
@@ -1493,6 +1506,20 @@ export const db = {
     const { error } = await supabase.from('appointments')
       .update({ status: 'completed', slip_id: slipId }).eq('id', id)
     if (error) throw new Error(error.message)
+    // An online promo reserved by this booking is used up now (migration 068; best effort, never blocks the sale)
+    try { await supabase.rpc('redeem_promo', { p_slip_id: slipId, p_appointment_id: id }) } catch { /* 068 not run yet */ }
+  },
+
+  /** Online promos this client may use at the front desk (the owner ticked "allow the front desk to redeem it"). */
+  async getFrontDeskPromos(clientId) {
+    const { data, error } = await supabase.rpc('front_desk_promos', { p_client_id: clientId })
+    if (error) return []
+    return data ?? []
+  },
+  async redeemPromo({ slipId, codeId }) {
+    const { data, error } = await supabase.rpc('redeem_promo', { p_slip_id: slipId, p_code_id: codeId })
+    if (error) throw new Error(error.message)
+    return !!data
   },
 
   async getClientById(id) {
@@ -1704,6 +1731,12 @@ export const db = {
       .select()
       .single()
     // "Collected by" needs migration 056: if it hasn't been run, still save the sale without it
+    if (error && /commission_basis/.test(error.message ?? '')) {
+      // migration 067 not run yet: save without it (old rule)
+      const plain = { ...rest }
+      delete plain.commission_basis
+      ;({ data: slip, error } = await supabase.from('slips').insert({ ...plain, client_id: clientId ?? null, client_name: clientName ?? null }).select().single())
+    }
     if (error && /collected_by/.test(error.message ?? '')) {
       const plain = { ...rest }
       delete plain.collected_by_tech_id

@@ -18,6 +18,21 @@ import { sanitizeRich, richIsEmpty } from '../../client/src/utils/richText.mjs'
 
 import { MAIL_BATCH as BATCH_SIZE } from '../../client/src/utils/clientMail.mjs'
 export const INVITE_DAYS = 30
+const PROMO_BUTTON = 'Book with this offer'
+
+/** The online promo the owner built with this email (optional). Throws a plain message when something is off. */
+function cleanPromo(raw) {
+  if (!raw) return null
+  const name = String(raw.name ?? '').trim().slice(0, 80)
+  const type = raw.discountType === 'amount' ? 'amount' : 'percent'
+  const value = Math.round((Number(raw.discountValue) || 0) * 100) / 100
+  if (!name) throw new HttpError(400, 'Give the promo a name.')
+  if (!(value > 0)) throw new HttpError(400, 'Enter how much the promo takes off.')
+  if (type === 'percent' && value > 100) throw new HttpError(400, 'A percent promo can\'t be more than 100%.')
+  const categories = [...new Set((Array.isArray(raw.categories) ? raw.categories : []).map(c => String(c).trim()).filter(Boolean))].slice(0, 60)
+  const validDays = Math.max(1, Math.min(365, Math.floor(Number(raw.validDays) || 14)))
+  return { name, discount_type: type, discount_value: value, categories, valid_days: validDays, allow_loyalty_stack: raw.allowLoyaltyStack === true, allow_front_desk: raw.allowFrontDesk === true }
+}
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 class HttpError extends Error {
@@ -150,6 +165,7 @@ const actions = {
     const salon = await loadSalon(admin)
     checkReady(salon)
     const msg = cleanMessage(body, kind)
+    const promo = kind === 'promo' ? cleanPromo(body.promo) : null
     const planned = Math.max(0, Math.min(100000, Math.floor(Number(body.plannedCount) || 0)))
     if (!planned) throw new HttpError(400, 'No clients selected.')
     const { data, error } = await admin.from('email_campaigns').insert({
@@ -158,6 +174,10 @@ const actions = {
       created_by: owner.id, created_by_name: owner.name, planned_count: planned,
     }).select('id').single()
     if (error) throw new Error(`campaign insert: ${error.message}`)
+    if (promo) {
+      const p = await admin.from('online_promos').insert({ ...promo, campaign_id: data.id })
+      if (p.error) { await admin.from('email_campaigns').delete().eq('id', data.id); throw new Error(`promo insert: ${p.error.message}`) }
+    }
     return { campaignId: data.id }
   },
 
@@ -173,16 +193,31 @@ const actions = {
     const salon = await loadSalon(admin)
     checkReady(salon)
     const msg = { subject: camp.subject, body: camp.body, buttonLabel: camp.button_label, buttonUrl: camp.button_url }
-    const rows = await eligible(admin, camp.kind, ids)
+    const { data: promo } = camp.kind === 'promo' ? await admin.from('online_promos').select('*').eq('campaign_id', camp.id).maybeSingle() : { data: null }
+    let rows = await eligible(admin, camp.kind, ids)
+    // One personal code per client per promo: someone who already has one (a resumed send) is skipped, never given a second
+    if (promo && rows.length) {
+      const { data: have } = await admin.from('promo_codes').select('client_id').eq('promo_id', promo.id).in('client_id', rows.map(c => c.id))
+      const done = new Set((have ?? []).map(r => r.client_id))
+      rows = rows.filter(c => !done.has(c.id))
+    }
     const base = siteBaseUrl(req)
     const tokens = await tokensFor(admin, rows.map(c => c.id))
 
     const invites = []
+    const codes = []
     const emails = rows.map(c => {
       const unsub = unsubscribeLinks(base, tokens.get(c.id))
       const client = { name: c.name, email: normEmail(c.email) }
       if (camp.kind === 'promo') {
-        return { to: client.email, ...buildPromoEmail({ msg, client, salon, unsubscribeUrl: unsub.url }), headers: unsub.headers, replyTo: salon.replyTo }
+        let m = msg
+        if (promo) {
+          // A personal, single-use link: it only works through online booking, for this client
+          const token = newSessionToken()
+          codes.push({ promo_id: promo.id, client_id: c.id, token_hash: hashToken(token), expires_at: new Date(Date.now() + promo.valid_days * 86400000).toISOString() })
+          m = { ...msg, buttonLabel: msg.buttonLabel || PROMO_BUTTON, buttonUrl: `${base}/book?promo=${encodeURIComponent(token)}` }
+        }
+        return { to: client.email, ...buildPromoEmail({ msg: m, client, salon, unsubscribeUrl: unsub.url }), headers: unsub.headers, replyTo: salon.replyTo }
       }
       const token = newSessionToken()
       invites.push({ token_hash: hashToken(token), client_id: c.id, email: client.email, expires_at: new Date(Date.now() + INVITE_DAYS * 86400000).toISOString() })
@@ -194,8 +229,13 @@ const actions = {
       const ins = await admin.from('client_invites').insert(invites)
       if (ins.error) throw new Error(`invites: ${ins.error.message}`)
     }
+    if (codes.length) {
+      const ins = await admin.from('promo_codes').insert(codes)
+      if (ins.error) throw new Error(`promo codes: ${ins.error.message}`)
+    }
     const r = await sendEmailBatch({ fromName: salon.name, emails })
     if (!r.ok) {
+      if (codes.length) await admin.from('promo_codes').delete().in('token_hash', codes.map(i => i.token_hash))
       if (invites.length) await admin.from('client_invites').delete().in('token_hash', invites.map(i => i.token_hash))
       throw new HttpError(502, r.error === 'rate_limited'
         ? 'The email service is busy or this month\'s sending limit was reached. Nothing in this batch was sent; try again later.'

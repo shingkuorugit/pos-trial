@@ -59,6 +59,7 @@ export default function ConfirmationCard({ result, config, credits = 0, selfIn =
         })}
 
         <div className="mt-4 pt-4 border-t border-gray-100">
+          {result.promoDiscount > 0 && <p className="text-sm text-green-700 font-medium mb-1">{result.promoName}: −{fmt(result.promoDiscount)}</p>}
           <div className="flex justify-between text-lg font-bold text-gray-900"><span>Total</span><span>{totalText(result.total, varies)}</span></div>
           <p className="text-sm text-gray-500">
             {taxRate > 0 ? `${totalText(subtotal, varies)} + ${varies && !(result.taxAmount > 0) ? 'TBD' : fmt(result.taxAmount ?? 0)} tax · ` : ''}pay at the salon

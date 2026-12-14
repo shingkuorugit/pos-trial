@@ -1,6 +1,6 @@
-import { X, Tag, Percent, Phone, UserRound, UserPen, Play, CalendarClock } from 'lucide-react'
+import { X, Gift, Tag, Percent, Phone, UserRound, UserPen, Play, CalendarClock } from 'lucide-react'
 import { useLanguage } from '../../context/LanguageContext'
-import { groupsOf, subtotalOf, discountOf } from '../../utils/checkoutCart.mjs'
+import { groupsOf, subtotalOf, discountOf, discountReasonOf } from '../../utils/checkoutCart.mjs'
 import { computeSale } from '../../utils/checkoutPay.mjs'
 import { fmt } from '../../utils/calculations.js'
 import { fill } from '../../utils/adminTranslations.js'
@@ -19,7 +19,7 @@ const SIZES = {
   large: { head: 'text-3xl', tech: 'text-xl', item: 'text-2xl', sum: 'text-2xl', total: 'text-4xl', extra: 'min-h-16 text-lg', start: 'min-h-16 text-2xl', pay: 'min-h-20 text-4xl' },
 }
 
-export default function CartPanel({ bookSlot = false, view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, allowEdits = false, paySale = null, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, onRemoveClient, onName, onRemoveName, onStart, onBookTime }) {
+export default function CartPanel({ bookSlot = false, view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, allowEdits = false, paySale = null, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, onRemoveClient, promoCount = 0, onPromo, onRemovePromo, onName, onRemoveName, onStart, onBookTime }) {
   const { t, svcName } = useLanguage()
   const techOf = id => techs.find(x => x.id === id)
   const svcOf = id => services.find(x => x.id === id)
@@ -86,7 +86,7 @@ export default function CartPanel({ bookSlot = false, view = 'medium', cart, tec
         {(taxRate > 0 || discount > 0) && groups.length > 0 && (
           <p className="flex justify-between text-gray-500"><span>{t.wk_subtotal}</span><span>{fmt(subtotal)}</span></p>
         )}
-        {discount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_discount}{cart.discount?.reason ? ` (${cart.discount.reason})` : ''}</span><span>−{fmt(discount)}</span></p>}
+        {discount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_discount}{discountReasonOf(cart) ? ` (${discountReasonOf(cart)})` : ''}</span><span>−{fmt(discount)}</span></p>}
         {locked && paySale?.creditAmt > 0 && <p className="flex justify-between text-green-700"><span>{fill(t.wk_creditsLine, { n: paySale.credits })}</span><span>−{fmt(paySale.creditAmt)}</span></p>}
         {taxRate > 0 && groups.length > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_tax}</span><span>{fmt(locked && paySale ? paySale.tax : tax)}</span></p>}
         {locked && paySale?.cardFee > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_cardFee}</span><span>+{fmt(paySale.cardFee)}</span></p>}
@@ -98,6 +98,8 @@ export default function CartPanel({ bookSlot = false, view = 'medium', cart, tec
       {(!locked || allowEdits) && groups.length > 0 && (
         <div className="px-5 pb-2 grid grid-cols-2 gap-2 short:grid-cols-4 short:px-3 short:gap-1.5 short:pb-1.5">
           <button type="button" onClick={onPrice} className={extra}><Tag size={24} className="short:w-5 short:h-5" />{t.wk_changePrice}</button>
+          {!bookSlot && !locked && onPromo && !cart.promo && promoCount > 0 && <button type="button" onClick={onPromo} className={extra}><Gift size={24} className="short:w-5 short:h-5" />{t.wk_promoBtn} ({promoCount})</button>}
+          {!bookSlot && !locked && cart.promo?.codeId && <button type="button" onClick={onRemovePromo} className={extra}><X size={24} className="short:w-5 short:h-5" />{t.wk_promoRemove}</button>}
           {!bookSlot && <button type="button" onClick={onDiscount} className={extra}><Percent size={24} className="short:w-5 short:h-5" />{t.wk_discount}</button>}
           <button type="button" onClick={onName} className={extra}><UserPen size={24} className="short:w-5 short:h-5" />{cart.client && !cart.client.created ? t.wk_nameBtn : t.wk_addName}</button>
           <button type="button" onClick={onPhone} className={extra}><Phone size={24} className="short:w-5 short:h-5" />{cart.client ? t.wk_phone : t.wk_addPhone}</button>

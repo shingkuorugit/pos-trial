@@ -67,6 +67,7 @@ export function ReviewCard({ summary, salonName, address, onChange, loyalty = nu
           )
         })}
         <div className="mt-4 pt-4 border-t border-gray-100">
+          {summary.promoDiscount > 0 && <p className="text-sm text-green-700 font-medium mb-1">{summary.promoName}: −{fmt(summary.promoDiscount)}</p>}
           <div className="flex justify-between text-lg font-bold text-gray-900"><span>Total</span><span>{totalText(summary.total, varies)}</span></div>
           <p className="text-sm text-gray-500">
             {taxRate > 0 ? `${totalText(subtotal, varies)} + ${varies && !(summary.taxAmount > 0) ? 'TBD' : fmt(summary.taxAmount ?? 0)} tax · ` : ''}

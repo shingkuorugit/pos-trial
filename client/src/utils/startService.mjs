@@ -104,5 +104,7 @@ export function cartFromAppointment(appt, { services, isAddon }) {
   }
   const client = appt.client_id ? { id: appt.client_id, name: appt.customer_name ?? '' } : null
   const typed = !client && appt.customer_name && appt.customer_name !== 'Walk-in' ? appt.customer_name : ''
-  return { cart: { lines, discount: null, client, customerName: typed, appointmentId: appt.id } }
+  // An online promo that came with the booking: its discount is already worked out (and may not stack with loyalty credits)
+  const promo = Number(appt.promo_discount) > 0 ? { name: appt.promo_name || 'Promo', amount: Number(appt.promo_discount), stack: appt.promo_loyalty_stack === true } : null
+  return { cart: { lines, discount: null, promo, client, customerName: typed, appointmentId: appt.id } }
 }

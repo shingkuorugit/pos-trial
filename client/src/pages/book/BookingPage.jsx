@@ -18,6 +18,7 @@ import ScrollRow from './ScrollRow.jsx'
 import { parseRebook } from '../../utils/rebook.mjs'
 import ConfirmationCard from './ConfirmationCard.jsx'
 import { creditsFor } from '../../utils/pointsBar.mjs'
+import { promoLabel } from '../../utils/promo.mjs'
 import { emailCase, nameCase } from '../../utils/textCase.mjs'
 
 // Professionals are chosen on the time step (solo and groups), so the slots update live.
@@ -95,6 +96,15 @@ export default function BookingPage() {
   const [restoredNote, setRestoredNote] = useState(false)
   useEffect(() => { try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* ignore */ } }, [])
   const [config, setConfig] = useState(null)
+  // Online promo from an emailed link (/book?promo=<token>): kept for this tab so Google sign-in and reloads don't lose it
+  const [promo, setPromo] = useState(null) // { token, info } | null
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('promo') || sessionStorage.getItem('book_promo_v1')
+    if (!t) return
+    sessionStorage.setItem('book_promo_v1', t)
+    bookingApi('promo-info', { token: t }).then(r => setPromo({ token: t, info: r })).catch(() => setPromo({ token: t, info: { valid: false } }))
+  }, [])
+  const promoToken = promo?.info?.valid ? promo.token : undefined
   const [loadError, setLoadError] = useState('')
   const [step, setStep] = useState(() => (draft?.slot ? 'details' : draft ? 'time' : 'services'))
   const [guests, setGuests] = useState(() => draft?.guests ?? [newGuest()])
@@ -260,7 +270,7 @@ export default function BookingPage() {
     setPlanError('')
     const req = ++planReq.current
     try {
-      const res = await bookingApi('plan', { guests: payloadGuests, date: s.date, start: s.start, maxStay: stay })
+      const res = await bookingApi('plan', { guests: payloadGuests, date: s.date, start: s.start, maxStay: stay, promoToken })
       if (req === planReq.current) setPlan({ date: s.date, start: s.start, data: res.plan })
     } catch (err) {
       if (req !== planReq.current) return
@@ -415,8 +425,9 @@ export default function BookingPage() {
       const res = await bookingApi('book', {
         guests: payloadGuests, date: slot.date, start: slot.start, maxStay: stay,
         customer: { ...customer, phone: customer.phone }, website: customer.website,
-        marketingOptIn,
+        marketingOptIn, promoToken,
       })
+      sessionStorage.removeItem('book_promo_v1')
       saveContact(customer)
       setRemembered(true)
       setResult(res.summary)
@@ -512,6 +523,18 @@ export default function BookingPage() {
       {/* ── 1. Services ── */}
       {step === 'services' && (
         <div>
+          {promo && (
+            <div className={`mb-4 rounded-xl border px-4 py-3 text-sm ${promo.info?.valid ? 'border-green-200 bg-green-50 text-green-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+              {promo.info?.valid ? (
+                <>
+                  <p className="font-semibold">Your offer: {promo.info.promo.name}</p>
+                  <p>{promoLabel(promo.info.promo)}. Applied automatically when you book online, using the name and email we sent it to.</p>
+                </>
+              ) : (
+                <p>{promo.info?.reason === 'used' ? 'This offer has already been used.' : promo.info?.reason === 'expired' ? 'This offer has expired.' : 'This offer is no longer available.'} You can still book as usual.</p>
+              )}
+            </div>
+          )}
           {restoredNote && serviceCount > 0 && (
             <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-pink-200 bg-pink-50 px-4 py-3 text-sm text-pink-900">
               <span>We kept your choices from earlier.</span>
@@ -1299,9 +1322,12 @@ export function BookingSummary({ summary, children }) {
         const taxAmount = summary.taxAmount ?? 0
         if (taxRate <= 0) {
           return (
+            <>
+            {summary.promoDiscount > 0 && <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 text-sm text-green-700"><span>{summary.promoName}</span><span>−{fmt(summary.promoDiscount)}</span></div>}
             <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 font-semibold text-gray-900 text-sm">
               <span>Total</span><span>{totalText(summary.total, varies)}</span>
             </div>
+            </>
           )
         }
         const pct = (taxRate * 100).toFixed(2).replace(/\.?0+$/, '')
@@ -1310,6 +1336,9 @@ export function BookingSummary({ summary, children }) {
             <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 text-sm text-gray-700">
               <span>Subtotal</span><span>{totalText(subtotal, varies)}</span>
             </div>
+            {summary.promoDiscount > 0 && (
+              <div className="flex justify-between text-sm text-green-700"><span>{summary.promoName}</span><span>−{fmt(summary.promoDiscount)}</span></div>
+            )}
             <div className="flex justify-between text-sm text-gray-700">
               <span>Tax ({pct}%)</span>
               <span>{varies ? (taxAmount > 0 ? `${fmt(taxAmount)} + TBD` : 'TBD') : fmt(taxAmount)}</span>

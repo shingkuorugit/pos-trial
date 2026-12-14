@@ -12,6 +12,7 @@ import { atLeast } from '../utils/roles.js'
 import ViewSwitch from '../components/checkout/ViewSwitch.jsx'
 import { cleanView, gridClass, cartColsClass, stepSizes, bigSizes, VIEW_KEY } from '../utils/viewSize.mjs'
 import CartPanel from '../components/checkout/CartPanel.jsx'
+import PromoPicker from '../components/checkout/PromoPicker.jsx'
 import PinStep from '../components/checkout/PinStep.jsx'
 import PriceStep from '../components/checkout/PriceStep.jsx'
 import PayScreen from '../components/checkout/PayScreen.jsx'
@@ -28,7 +29,7 @@ import { TechTile, ServiceTile } from '../components/checkout/Tiles.jsx'
 import { buildAddonResolver } from '../utils/addons.mjs'
 import {
   addGroup, removeGroup, emptyCart, groupsOf, sanitizeCart, subtotalOf,
-  setLinePrice, setDiscount, setClient, setCustomerName, nameOf,
+  setLinePrice, setDiscount, setClient, setCustomerName, nameOf, setPromo,
 } from '../utils/checkoutCart.mjs'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { salonNowMinutes, formatMinutes, utcToSalon, salonToUtc } from '../utils/schedule.mjs'
@@ -99,6 +100,8 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
   const [view, setViewState] = useState(() => { try { return cleanView(localStorage.getItem(VIEW_KEY)) } catch { return cleanView() } })
   const setView = v => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } }
   const [profileClient, setProfileClient] = useState(null) // { id, name } — "View client profile" on an In progress card
+  const [deskPromos, setDeskPromos] = useState([]) // online promos this client may use at the front desk
+  const [promoOpen, setPromoOpen] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)   // read-only details of the client already on the sale
   const [returnStep, setReturnStep] = useState(null) // after Add name / Add phone, go back here instead of the first screen
   const [bookPrompt, setBookPrompt] = useState(null) // { date, min } waiting for Yes
@@ -156,6 +159,15 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
       })
     }).catch(e => setError(e.message || String(e)))
   }, [])
+
+  // Online promos the client has that the front desk may redeem (owner's checkbox); none for an unknown client
+  const promoClientId = cart.client?.id ?? null
+  useEffect(() => {
+    let live = true
+    if (!promoClientId) { Promise.resolve().then(() => live && setDeskPromos([])); return () => { live = false } }
+    db.getFrontDeskPromos(promoClientId).then(r => { if (live) setDeskPromos(r) }).catch(() => {})
+    return () => { live = false }
+  }, [promoClientId])
 
   // Put an appointment (Calendar → Checkout, or the In progress list) into the cart, ready to pay.
   // stay = keep the current screen (the In progress list) so staff can click through customers.
@@ -788,6 +800,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
               onApply={d => { setCart(c => setDiscount(c, d)); backToTech() }} />
           )}
 
+          {promoOpen && <PromoPicker promos={deskPromos} cart={cart} services={data.services} onClose={() => setPromoOpen(false)} onPick={p => { setCart(c => setPromo(c, p)); setPromoOpen(false) }} />}
           {infoOpen && cart.client && <ClientInfo client={cart.client} onClose={() => setInfoOpen(false)} />}
           {profileClient && <ClientProfile clientId={profileClient.id} onClose={() => setProfileClient(null)} />}
 
@@ -977,6 +990,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
           onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setCollector(null); setStep(payPins ? 'collector' : 'pay') }} onStartOver={newCustomer}
           onPrice={() => { setResumePay(inPay); needsCode('pickLine') }} onDiscount={() => { setResumePay(inPay); needsCode('discount') }} onPhone={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
           onRemoveClient={() => setCart(c => setClient(c, null))}
+          promoCount={deskPromos.length} onPromo={() => setPromoOpen(true)} onRemovePromo={() => setCart(c => setPromo(c, null))}
           onStart={(slot || String(data.settings.use_appointments) !== 'false') && !startBusy ? () => pressStart() : null}
           onBookTime={String(data.settings.use_appointments) !== 'false' ? () => setStep('slots') : null} />
 

@@ -8,6 +8,7 @@ import { pressKey } from '../../utils/keypad.mjs'
 import { subtotalOf, discountOf } from '../../utils/checkoutCart.mjs'
 import { computeSale, dueWith, maxCreditsFor, creditsWorth, splitTip, cashQuickAmounts, cashHandover, buildSlip, ELECTRONIC_TIP_METHODS } from '../../utils/checkoutPay.mjs'
 import { fmt, torontoToday } from '../../utils/calculations.js'
+import { commissionBasis as commissionBasisOf } from '../../utils/commission.mjs'
 import { fill } from '../../utils/adminTranslations.js'
 import { stepSizes, bigSizes } from '../../utils/viewSize.mjs'
 import NumberPad from './NumberPad.jsx'
@@ -59,7 +60,7 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
     return () => { live = false }
   }, [loyaltyOn, clientId])
   const manualDiscount = discountOf(cart)
-  const maxCredits = loyaltyOn && clientId ? maxCreditsFor({ balance, value: creditValue, subtotal: subtotalOf(cart), discount: manualDiscount }) : 0
+  const maxCredits = loyaltyOn && clientId && !(cart.promo && !cart.promo.stack) ? maxCreditsFor({ balance, value: creditValue, subtotal: subtotalOf(cart), discount: manualDiscount }) : 0
   const creditAmt = creditsWorth(credits, creditValue)
   const args = { subtotal: subtotalOf(cart), discount: manualDiscount + creditAmt, taxRate, settings, pays }
   const sale = computeSale(args)
@@ -128,13 +129,14 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
         cart, techs, services, sale, taxRate, userId: user.id, date: torontoToday(), collectedBy: collector,
         tipByTech: splitTip(cardTipTotal, cart.lines), cashTipByTech: splitTip(sale.cashTips, cart.lines), giftCardNumber: giftNumber, discountReason: 'Discount',
         loyaltySpend: isLoyaltyOn(settings) ? parseFloat(settings?.loyalty_spend_threshold) || 0 : 0,
-        creditsUsed: credits, creditsValue: creditValue,
+        creditsUsed: credits, creditsValue: creditValue, commissionBasis: commissionBasisOf(settings),
       })
       const d = steps.current
       if (!d.slip) { d.slip = await db.addSlip(slipData); setSlipSaved(true) }
       if (!d.gift && sale.payment.gift_card > 0 && giftNumber) { await db.redeemGiftCard(giftNumber, sale.payment.gift_card); d.gift = true }
       if (!d.visit && slipData.clientId) { await db.incrementVisit(slipData.clientId).catch(() => {}); d.visit = true }
       if (!d.redeemed && credits > 0 && slipData.clientId) { await db.redeemReferralCredits(slipData.clientId, credits).catch(() => {}); d.redeemed = true }
+      if (!d.promo && cart.promo?.codeId) { await db.redeemPromo({ slipId: d.slip.id, codeId: cart.promo.codeId }).catch(() => {}); d.promo = true }
       if (!d.credits && slipData.loyalty_credits_earned > 0) { await db.awardLoyaltyCredits(slipData.clientId, slipData.loyalty_credits_earned).catch(() => {}); d.credits = true }
       if (!d.appt && cart.appointmentId) {
         await db.completeAppointment(cart.appointmentId, d.slip.id)

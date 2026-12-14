@@ -5,7 +5,7 @@ import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import Switch from '../../components/Switch.jsx'
 import { toast } from '../../components/Toast.jsx'
-import { PaymentsTab, DiscountPresetsCard } from '../../components/MoneyCards.jsx'
+import { PaymentsTab, CashDiscountCard, DiscountPresetsCard, CommissionBasisCard } from '../../components/MoneyCards.jsx'
 import { paymentDraft, paymentPatch } from '../../utils/paymentSettings.mjs'
 import PageTabs from '../../components/PageTabs.jsx'
 import SaveBar, { useSaveStatus } from '../../components/SaveBar.jsx'
@@ -89,7 +89,7 @@ export default function CheckoutSettings() {
       ]} className="-mb-1" />
 
       {tab === 'payments' && draft && <PaymentsTab draft={draft} set={setField} />}
-      {tab === 'discounts' && <DiscountPresetsCard />}
+      {tab === 'discounts' && draft && <><CashDiscountCard draft={draft} set={setField} /><CommissionBasisCard value={draft.commission_basis} onChange={v => setField('commission_basis', v)} /><DiscountPresetsCard /></>}
 
       {tab === 'screen' && <>
       {/* Access code */}
@@ -191,7 +191,7 @@ export default function CheckoutSettings() {
       </section>
       </>}
 
-      {tab === 'payments' && <SaveBar dirty={dirty} {...saveState} onSave={savePayments} onDiscard={() => setDraft({ ...base })} />}
+      {(tab === 'payments' || tab === 'discounts') && <SaveBar dirty={dirty} {...saveState} onSave={savePayments} onDiscard={() => setDraft({ ...base })} />}
     </div>
   )
 }

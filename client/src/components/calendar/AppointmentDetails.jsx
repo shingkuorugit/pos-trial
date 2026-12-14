@@ -320,6 +320,11 @@ export default function AppointmentDetails({
           </div>
         ))}
 
+        {Number(appt.promo_discount) > 0 && (
+          <p className="rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-800">
+            Online promo: <strong>{appt.promo_name}</strong> −{fmt(appt.promo_discount)} (applied at checkout{appt.promo_loyalty_stack ? "" : "; loyalty credits can't be used with it"})
+          </p>
+        )}
         <div className="flex items-center justify-between border-t border-gray-100 pt-3">
           <span className="text-sm text-gray-600">{t.cal_total}</span>
           <span className="text-lg font-bold text-gray-900">{totalLabel(appt.items, fmt)}</span>

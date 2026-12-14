@@ -17,6 +17,7 @@ import { toast } from '../components/Toast.jsx'
 import { useDragSort, moveItem, DragHandle, OrderArrows } from '../components/DragSort.jsx'
 import { emailCase, nameCase } from '../utils/textCase.mjs'
 import SecurityOptions from './admin/SecuritySettings.jsx'
+import { CommissionBasisInstant } from '../components/MoneyCards.jsx'
 
 
 const ROLE_COLORS = {
@@ -469,6 +470,7 @@ export default function StaffSettings({ section = 'techs' }) {
         <ArchiveTechDialog tech={archiving} onClose={() => setArchiving(null)}
           onDone={async () => { setArchiving(null); await refreshTechs() }} />
       )}
+      <div className="mt-8 mb-6"><CommissionBasisInstant /></div>
       <p className="text-xs text-gray-500 text-center -mt-6">
         {t.st_loginsMoved} <Link to="/admin/logins" className="text-pink-600 hover:underline">{t.ad_linkLogins}</Link>
       </p>

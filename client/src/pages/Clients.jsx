@@ -10,6 +10,9 @@ import { useLoyaltyOn } from '../hooks/useLoyalty.js'
 import * as XLSX from 'xlsx'
 import { formatDate, formatClientId } from '../utils/clientFormat.js'
 import { ClientDetail, VerifiedEmail } from '../components/ClientProfile.jsx'
+import { useAuth } from '../context/AuthContext'
+import { atLeast } from '../utils/roles.js'
+import { applyClientView, VISIT_STEPS, SPEND_STEPS } from '../utils/clientView.mjs'
 import { useContactHidden } from '../hooks/useSecurity.js'
 import { maskPhone, maskEmailAddress } from '../utils/security.mjs'
 import { emailCase, nameCase } from '../utils/textCase.mjs'
@@ -262,6 +265,11 @@ export default function Clients() {
   const [expandedGroups, setExpandedGroups] = useState(new Set())
   const [sortBy,         setSortBy]         = useState('name')
   const [filterBy,       setFilterBy]       = useState(null)
+  const [minVisits,      setMinVisits]      = useState(0)
+  const [minSpend,       setMinSpend]       = useState(0)
+  const [spend,          setSpend]          = useState(() => new Map())
+  const { role } = useAuth()
+  const canSeeSpend = atLeast(role, 'manager')
   const [showImportMenu, setShowImportMenu] = useState(false)
   const fileRef = useRef(null)
   const importTypeRef = useRef('pos')
@@ -271,9 +279,10 @@ export default function Clients() {
       setClients(data)
       setLoading(false)
     })
+    if (canSeeSpend) db.getClientSpend().then(setSpend).catch(() => {})
     db.getVerifiedClientIds().then(ids => setVerifiedIds(new Set(ids)))
     db.getTechs().then(ts => setTechNames(new Map(ts.map(x => [x.id, x.name])))).catch(() => {})
-  }, [])
+  }, [canSeeSpend])
 
   async function refresh() {
     const data = await db.getClients()
@@ -493,47 +502,8 @@ export default function Clients() {
   const filtered = useMemo(() => {
     const cutoff = new Date(torontoToday())
     cutoff.setDate(cutoff.getDate() - 90)
-    const cutoffStr = cutoff.toISOString().slice(0, 10)
-
-    let base = [...clients]
-
-    if (filterBy === 'hasCredits') {
-      base = base.filter(c => (c.referral_credits || 0) > 0)
-    } else if (filterBy === 'neverVisited') {
-      base = base.filter(c => !c.visit_count)
-    } else if (filterBy === 'inactive') {
-      base = base.filter(c => !c.last_visit_date || c.last_visit_date < cutoffStr)
-    }
-
-    if (search.trim()) {
-      const q = search.toLowerCase()
-      base = base.filter(c =>
-        c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
-      )
-    }
-
-    if (sortBy === 'visits') {
-      base.sort((a, b) => (b.visit_count || 0) - (a.visit_count || 0))
-    } else if (sortBy === 'lastVisit') {
-      base.sort((a, b) => {
-        if (!a.last_visit_date && !b.last_visit_date) return 0
-        if (!a.last_visit_date) return 1
-        if (!b.last_visit_date) return -1
-        return b.last_visit_date.localeCompare(a.last_visit_date)
-      })
-    } else if (sortBy === 'recentlyAdded') {
-      base.sort((a, b) => {
-        if (!a.created_at && !b.created_at) return 0
-        if (!a.created_at) return 1
-        if (!b.created_at) return -1
-        return b.created_at.localeCompare(a.created_at)
-      })
-    } else {
-      base.sort((a, b) => a.name.localeCompare(b.name))
-    }
-
-    return base
-  }, [clients, search, sortBy, filterBy])
+    return applyClientView(clients, { search, sortBy, filterBy, minVisits, minSpend, spend, cutoffStr: cutoff.toISOString().slice(0, 10) })
+  }, [clients, search, sortBy, filterBy, minVisits, minSpend, spend])
 
   // Clients sharing a phone number OR an email (online bookings with a
   // different name get their own record, so they show up here for review).
@@ -574,7 +544,7 @@ export default function Clients() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{t.clients_title}</h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            {(filterBy || search.trim()) ? `${filtered.length} of ${clients.length}` : clients.length} {t.clients_total}
+            {(filterBy || minVisits || minSpend || search.trim()) ? `${filtered.length} of ${clients.length}` : clients.length} {t.clients_total}
           </p>
         </div>
         <div className="flex gap-2 flex-wrap justify-end">
@@ -716,7 +686,18 @@ export default function Clients() {
           <option value="visits">{t.clients_mostVisits}</option>
           <option value="lastVisit">{t.clients_lastVisitSort}</option>
           <option value="recentlyAdded">{t.clients_recentlyAdded}</option>
+          {canSeeSpend && <option value="spend">{t.clients_topSpend}</option>}
         </select>
+        <select value={minVisits} onChange={e => setMinVisits(Number(e.target.value))} aria-label={t.clients_visitsFilter}
+          className="text-sm border border-gray-200 rounded-lg px-2.5 py-1.5 text-gray-600 bg-white focus:outline-none focus:ring-2 focus:ring-pink-500">
+          {VISIT_STEPS.map(n => <option key={n} value={n}>{n ? `${n}+ ${t.clients_visitsWord}` : t.clients_anyVisits}</option>)}
+        </select>
+        {canSeeSpend && (
+          <select value={minSpend} onChange={e => setMinSpend(Number(e.target.value))} aria-label={t.clients_spendFilter}
+            className="text-sm border border-gray-200 rounded-lg px-2.5 py-1.5 text-gray-600 bg-white focus:outline-none focus:ring-2 focus:ring-pink-500">
+            {SPEND_STEPS.map(n => <option key={n} value={n}>{n ? `$${n}+ ${t.clients_spentWord}` : t.clients_anySpend}</option>)}
+          </select>
+        )}
         {[
           ...(loyaltyOn ? [['hasCredits',   t.clients_hasCredits]] : []),
           ['neverVisited', t.clients_neverVisited],
@@ -854,6 +835,7 @@ export default function Clients() {
                   {/* Right: visits, last visit, credits, client number */}
                   <div className="text-right shrink-0 row-start-1 col-start-2 md:col-start-3">
                     <p className="text-base font-semibold text-gray-800">{client.visit_count || 0} visits</p>
+                    {canSeeSpend && (spend.get(client.id) || 0) > 0 && <p className="text-sm text-gray-600">${(spend.get(client.id)).toFixed(2)} {t.clients_spentWord}</p>}
                     {recentDates[0] && (
                       <p className="text-sm text-gray-500">{t.clients_lastLabel} {formatDate(recentDates[0])}</p>
                     )}
