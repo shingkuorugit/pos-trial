@@ -89,6 +89,41 @@ async function tellOwnerCampaignStarted(salon, owner, { kind, subject, planned }
   }
 }
 
+export const REVIEW_DEFAULT_MESSAGE = 'Hi {first name}, thank you for visiting {salon}! If you enjoyed your visit, a quick Google review helps us a lot. It only takes a minute.'
+const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
+/**
+ * Ask one visit's client for a Google review (Clients -> Reviews). Used by the owner's buttons (source 'manual').
+ * Returns { ok, reason? }.
+ */
+export async function sendReviewRequest(admin, { slipId, source = 'manual', req, sentBy = '' }) {
+  const { data: rows } = await admin.from('app_settings').select('key, value').in('key', ['review_google_url', 'review_message'])
+  const s = Object.fromEntries((rows ?? []).map(r => [r.key, r.value]))
+  const reviewUrl = safeUrl(s.review_google_url)
+  if (!reviewUrl) return { ok: false, reason: 'no_url' }
+  const salon = await loadSalon(admin)
+  checkReady(salon)
+  const { data: slip } = await admin.from('slips').select('id, client_id, is_voided').eq('id', slipId).maybeSingle()
+  if (!slip || slip.is_voided || !slip.client_id) return { ok: false, reason: 'no_client' }
+  const { data: client } = await admin.from('clients').select('id, name, email, marketing_consent_source').eq('id', slip.client_id).maybeSingle()
+  if (!client || !EMAIL_RE.test(normEmail(client.email))) return { ok: false, reason: 'no_email' }
+  if (client.marketing_consent_source === 'unsubscribe') return { ok: false, reason: 'unsubscribed' }
+  const { data: existing } = await admin.from('review_requests').select('id').eq('slip_id', slip.id).maybeSingle()
+  if (existing) return { ok: false, reason: 'already' }
+  const { data: row, error } = await admin.from('review_requests').insert({ slip_id: slip.id, client_id: client.id, source, sent_by_name: sentBy || null }).select('id, token').single()
+  if (error) throw new Error(`review insert: ${error.message}`)
+  const base = siteBaseUrl(req)
+  const tokens = await tokensFor(admin, [client.id])
+  const unsub = unsubscribeLinks(base, tokens.get(client.id))
+  const text = String(s.review_message || REVIEW_DEFAULT_MESSAGE)
+  const body = sanitizeRich(text.split(/\n{2,}/).map(p => `<p>${escHtml(p.trim()).replace(/\n/g, '<br>')}</p>`).join(''))
+  const msg = { subject: `How was your visit to ${salon.name}?`, body, buttonLabel: 'Leave a review', buttonUrl: `${base}/api/booking?review=${row.token}` }
+  const email = buildPromoEmail({ msg, client: { name: client.name, email: normEmail(client.email) }, salon, unsubscribeUrl: unsub.url })
+  const r = await sendEmailBatch({ fromName: salon.name, emails: [{ to: normEmail(client.email), ...email, headers: unsub.headers, replyTo: salon.replyTo }] })
+  if (!r.ok) { await admin.from('review_requests').delete().eq('id', row.id); return { ok: false, reason: 'send_failed' } }
+  return { ok: true }
+}
+
 async function loadSalon(admin) {
   const { data: rows, error } = await admin.from('app_settings').select('key, value')
   if (error) throw new Error(`settings: ${error.message}`)
@@ -175,7 +210,24 @@ async function eligible(admin, kind, ids) {
   return rows.filter(c => { const e = normEmail(c.email); if (seen.has(e)) return false; seen.add(e); return true })
 }
 
+const REVIEW_REASONS = {
+  no_url: 'Add your Google review link in the review settings first.',
+  no_client: 'This visit has no client on it.',
+  no_email: 'This client has no valid email address.',
+  unsubscribed: 'This client unsubscribed from emails.',
+  already: 'A review request was already sent for this visit.',
+  too_soon: 'This client was asked recently.',
+  send_failed: 'The email could not be sent. Please try again later.',
+}
+
 const actions = {
+  /** Owner: ask this visit's client for a Google review. */
+  async 'review-send'(admin, body, req, owner) {
+    const r = await sendReviewRequest(admin, { slipId: String(body.slipId ?? ''), source: 'manual', req, sentBy: owner.name })
+    if (!r.ok) throw new HttpError(r.reason === 'send_failed' ? 502 : 400, REVIEW_REASONS[r.reason] ?? 'Could not send.')
+    return { ok: true }
+  },
+
   /** The send window asks for the password first; this tells it whether it was right. */
   async 'check-password'(admin, body, req, owner) {
     if (!(await checkOwnerPassword(owner, body.password))) throw new HttpError(403, 'That password is not right.')

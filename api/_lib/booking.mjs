@@ -1914,12 +1914,33 @@ async function icsFile(admin, token, res) {
   }
 }
 
+/** /api/booking?review=<token>: record the first open and send the client to the salon's review page (set in Clients -> Reviews). */
+async function reviewRedirect(admin, token, res) {
+  try {
+    if (!UUID_RE.test(String(token))) return res.status(404).send('Link not found.')
+    const { data: row } = await admin.from('review_requests').select('id, opened_at').eq('token', token).maybeSingle()
+    const { data: set } = await admin.from('app_settings').select('value').eq('key', 'review_google_url').maybeSingle()
+    const url = String(set?.value ?? '').trim()
+    if (!row || !/^https:\/\/\S+$/i.test(url)) return res.status(404).send('Link not found.')
+    if (!row.opened_at) await admin.from('review_requests').update({ opened_at: new Date().toISOString() }).eq('id', row.id)
+    res.statusCode = 302
+    res.setHeader('Location', url)
+    return res.end()
+  } catch (err) {
+    console.error('[booking] review redirect', err)
+    return res.status(500).send('Something went wrong.')
+  }
+}
+
 export function createBookingHandler(getAdmin) {
   return async function bookingHandler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
     if (req.method === 'GET') {
       const ics = req.query?.ics ?? new URL(req.url ?? '/', 'http://x').searchParams.get('ics')
       if (ics) return icsFile(getAdmin(), ics, res)
+      // Review-request email button: note that it was opened, then go to the salon's own Google review page
+      const review = req.query?.review ?? new URL(req.url ?? '/', 'http://x').searchParams.get('review')
+      if (review) return reviewRedirect(getAdmin(), review, res)
       return googleRedirect(getAdmin(), req, res)
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })

@@ -10,6 +10,7 @@ import { buildFairDay } from '../utils/fairDay.js'
 import { planMoves } from '../utils/flexMove.mjs'
 import { planSplit, unitsOf } from '../utils/splitServices.mjs'
 import { buildAddonResolver } from '../utils/addons.mjs'
+import { reviewBlocked } from '../utils/reviews.mjs'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
 // Supabase returns snake_case. Pages use camelCase for nested objects.
@@ -543,6 +544,34 @@ export const db = {
       if (!data || data.length < PAGE) break
     }
     return spend
+  },
+
+  /** Clients -> Reviews: recent visits with the client's email state and any review request already sent (migration 070). */
+  async getReviewVisits(days = 45) {
+    const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10)
+    const { data: slips, error } = await supabase.from('slips')
+      .select('id, date, client_id, client_name, is_voided, line_items:slip_line_items(service_name)')
+      .eq('is_voided', false).not('client_id', 'is', null).gte('date', since).order('date', { ascending: false }).limit(300)
+    if (error) throw new Error(error.message)
+    const ids = [...new Set((slips ?? []).map(s => s.client_id))]
+    const { data: clients } = ids.length ? await supabase.from('clients').select('id, name, email, marketing_consent_source').in('id', ids) : { data: [] }
+    const byClient = new Map((clients ?? []).map(c => [c.id, c]))
+    const { data: reqs, error: rErr } = (slips ?? []).length
+      ? await supabase.from('review_requests').select('*').in('slip_id', slips.map(s => s.id)) : { data: [] }
+    const bySlip = new Map((reqs ?? []).map(r => [r.slip_id, r]))
+    const list = (slips ?? []).map(s => {
+      const c = byClient.get(s.client_id)
+      return {
+        slipId: s.id, date: s.date, clientName: c?.name || s.client_name || 'Client',
+        services: [...new Set((s.line_items ?? []).map(l => l.service_name).filter(Boolean))].join(', '),
+        request: bySlip.get(s.id) ?? null, blocked: reviewBlocked(c),
+      }
+    })
+    return { migrated: !rErr, list }
+  },
+  async markReviewDone(id, done) {
+    const { error } = await supabase.rpc('mark_review_done', { p_id: id, p_done: !!done })
+    if (error) throw new Error(error.message)
   },
 
   async getNextClientId() {

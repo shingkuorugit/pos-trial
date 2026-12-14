@@ -17,6 +17,7 @@ export const SETTINGS_PAGES = {
   '/admin/legal': { en: 'Privacy & terms', vi: 'Quyền riêng tư & điều khoản' },
   '/admin/logins': { en: 'Logins & Security', vi: 'Tài khoản & Bảo mật' },
   '/activity': { en: 'Activity log', vi: 'Nhật ký hoạt động' },
+  '/clients/reviews': { en: 'Reviews', vi: 'Đánh giá' },
   '/staff-hours': { en: 'Staff hours', vi: 'Giờ làm' },
 }
 
@@ -116,6 +117,9 @@ export const SETTINGS_INDEX = [
   S('sec-hide', '/admin/logins', 'Hide client phone and email', 'Ẩn số điện thoại và email khách', 'privacy mask'),
   S('sec-track', '/admin/logins', 'Record staff sign-ins', 'Ghi lại đăng nhập của nhân viên', 'devices'),
   S('sec-review', '/admin/logins', 'Staff money review', 'Xem xét tiền của nhân viên', 'discounts audit'),
+  // ── Reviews (Clients tab)
+  S('review-link', '/clients/reviews', 'Google review link', 'Liên kết đánh giá Google', 'reviews url'),
+  S('review-message', '/clients/reviews', 'Review request email wording', 'Nội dung email xin đánh giá', 'message text'),
   // ── Activity
   S('activity', '/activity', 'Staff activity log', 'Nhật ký hoạt động nhân viên', 'history flags cancel void audit'),
 ]

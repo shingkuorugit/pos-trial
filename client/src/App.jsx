@@ -38,6 +38,7 @@ import JoinAccount from './pages/book/JoinAccount'
 import ClaimCredits from './pages/book/ClaimCredits'
 import { ForgotPassword, ResetPassword } from './pages/book/PasswordReset'
 import VerifyLink from './pages/book/VerifyLink'
+import ClientReviews from './pages/ClientReviews'
 import Today from './pages/Today.jsx'
 import Branding from './pages/admin/Branding.jsx'
 import RotationSettings from './pages/admin/RotationSettings.jsx'
@@ -121,6 +122,10 @@ function AppRoutes() {
                 <Route
                   path="/clients"
                   element={<ProtectedRoute requiredRole="owner"><Clients /></ProtectedRoute>}
+                />
+                <Route
+                  path="/clients/reviews"
+                  element={<ProtectedRoute requiredRole="owner"><ClientReviews /></ProtectedRoute>}
                 />
                 <Route
                   path="/clients/email"
