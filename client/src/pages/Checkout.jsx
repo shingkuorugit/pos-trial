@@ -4,7 +4,7 @@ import Calendar from './Calendar.jsx'
 import BigWindow from '../components/BigWindow.jsx'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Undo2, Search, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote, MoreHorizontal } from 'lucide-react'
-import { runningTechs, visitStage, VISIT_STAGES } from '../utils/inProgress.mjs'
+import { runningTechs, visitStage, serviceProgress, VISIT_STAGES } from '../utils/inProgress.mjs'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
@@ -189,6 +189,8 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
   }
 
   // In progress list: is another customer's sale (or a half-built walk-in) on screen that would be lost?
+  const usePins = String(data?.settings.kiosk_use_pins) === 'true'
+  const payPins = usePins && !!data?.techs.some(x => x.has_pin)
   function blocksSwitch(apptId) {
     if (cart.appointmentId === apptId || cart.lines.length === 0) return false
     if (!cart.appointmentId) return true
@@ -225,7 +227,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
   useEffect(() => {
     if (!data || !apptParam) return
     let alive = true
-    // Calendar → Checkout lands on the In progress list with that client selected (their card highlighted, their sale on the right).
+    // Calendar → Checkout behaves as if Pay was tapped on that visit's In progress card (payment screen, or the PIN step first).
     // A booking that is not on that list yet (later today) opens straight on its services instead.
     Promise.all([db.getAppointment(apptParam), db.getStartedAppointments(apptParam).catch(() => [])]).then(([appt, list]) => {
       if (!alive) return
@@ -234,8 +236,8 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
       const card = list.find(x => x.id === apptParam)
       if (card && !slot) {
         setStarted(list); setNow(Date.now()); setProgTab(card.previous ? 'previous' : 'today')
-        loadAppointment(appt, { inProgress: true, stay: true })
-        setStep('inProgress')
+        // Same as tapping Pay on that card: straight to the payment screen (or the PIN step first when PINs are on)
+        payStarted(card)
       } else loadAppointment(appt)
     }).catch(e => { if (alive) setNotice(e.message || String(e)) })
     return () => { alive = false }
@@ -275,7 +277,6 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
     return () => clearInterval(id)
   }, [lastSale])
 
-  const usePins = String(data?.settings.kiosk_use_pins) === 'true'
   // Referral bonus (migration 073): needs the loyalty program on and a bonus above 0 (Loyalty settings)
   const referralBonus = Math.max(0, parseInt(data?.settings.referral_bonus_credits, 10) || 0)
   const referralOn = String(data?.settings.loyalty_enabled).toLowerCase() === 'true' && referralBonus > 0
@@ -288,7 +289,6 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
   }, [referralClientId])
   const allowSkip = String(data?.settings.checkout_allow_skip) !== 'false' // Admin → Checkout: no Skip button on the name / phone questions when off
   // Staff PINs on (and at least one tech has a PIN): the tech taking payment enters their PIN before the total shows
-  const payPins = usePins && !!data?.techs.some(x => x.has_pin)
   const codeSet = String(data?.settings.kiosk_access_code_set) === 'true'
   const voidCodeSet = String(data?.settings.kiosk_void_code_set) === 'true'
   const taxRate = Number(data?.settings.tax_rate) || 0
@@ -907,6 +907,19 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
                               if (!finished && !a.arrived_at && !a.service_started_at) return null
                               const [txt, col] = finished ? [t.wk_stageFinished, 'text-green-700'] : a.service_started_at ? [t.wk_stageWorking, 'text-sky-700'] : [t.wk_stageWaiting, 'text-amber-700']
                               return <span className={`${b.progSub} font-semibold ${col}`}>{txt}</span>
+                            })()}
+                            {(() => {
+                              // In service: how far through the booked time (service start -> now)
+                              const p = serviceProgress(a, now)
+                              if (!p) return null
+                              return (
+                                <span className="mt-1 flex flex-col gap-1">
+                                  <span className={`${b.progSub} font-semibold ${p.over ? 'text-amber-700' : 'text-sky-700'}`}>{fill(t.wk_progressOf, { done: p.elapsedMin, total: p.totalMin })}</span>
+                                  <span className="block h-2.5 w-full rounded-full bg-sky-100 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p.pct)}>
+                                    <span className={`block h-full rounded-full ${p.over ? 'bg-amber-500' : 'bg-sky-600'}`} style={{ width: `${p.pct}%` }} />
+                                  </span>
+                                </span>
+                              )
                             })()}
                             {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(a.soon ? t.wk_startsAtSoon : a.dueOnly ? t.wk_bookedAt : t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
                           </button>

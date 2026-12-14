@@ -175,7 +175,7 @@ export default function Layout({ children }) {
       ...(isFrontDesk(role) ? [{ to: '/today', label: t.nav_today, icon: Home }] : []),
       ...(walkinOn ? [
         { to: '/checkout', label: t.wk_checkout, icon: ShoppingBag, fresh: true },   // every click starts a clear booking
-        { to: '/checkout?inprogress=1', label: t.wk_inProgress, icon: Users, sub: true },   // straight to the In progress screen
+        { to: '/checkout?inprogress=1', label: t.wk_inProgress, icon: Users, inProg: true },   // its own menu item: straight to the In progress screen
       ] : []),
       { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: isFrontDesk(role) ? bookingAlerts : 0 },
       ...(techId && !isOwner ? [{ to: '/my-schedule', label: t.ms_nav, icon: CalendarClock }] : []),
@@ -228,9 +228,9 @@ export default function Layout({ children }) {
     location.pathname === p ||
     (location.pathname.startsWith(p + '/') && !(p === '/slips' && location.pathname.startsWith('/slips/new'))))
 
-  // Checkout and its "In progress" sub-item share a path; the address' ?inprogress=1 tells them apart.
+  // New booking and the In progress item share a path; the address' ?inprogress=1 tells them apart.
   const onInProgress = onCheckout && new URLSearchParams(location.search).get('inprogress') === '1'
-  const isActive = item => item.sub ? onInProgress
+  const isActive = item => item.inProg ? onInProgress
     : item.to === '/checkout' ? navActive(item.to, item.also) && !onInProgress
     : navActive(item.to, item.also)
 
@@ -405,7 +405,7 @@ export default function Layout({ children }) {
 
 /** One menu entry; compact = icon only (collapsed sidebar), with the name as a tooltip. */
 function NavLink({ item, active, compact, onClick }) {
-  const { to, label, icon: Icon, badge, badgeRed, warn, sub, fresh } = item
+  const { to, label, icon: Icon, badge, badgeRed, warn, fresh } = item
   const navigate = useNavigate()
   return (
     <Link
@@ -415,7 +415,7 @@ function NavLink({ item, active, compact, onClick }) {
       title={compact ? label : undefined}
       aria-current={active ? 'page' : undefined}
       className={`relative flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors ${
-        compact ? 'justify-center px-2 py-2.5' : sub ? 'ml-5 px-3 py-1.5' : 'px-3 py-2'
+        compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
       } ${active ? 'bg-pink-50 text-pink-700' : 'text-gray-600 hover:bg-gray-100'}`}
     >
       <Icon size={17} className="shrink-0" />

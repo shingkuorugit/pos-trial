@@ -85,3 +85,13 @@ test('visitStage groups visits by where they are', () => {
   assert.equal(visitStage({ status: 'booked', service_started_at: '2026-12-14T17:00:00Z', items: [{ ...item, end_at: '2026-12-14T19:00:00Z' }] }, now), 'working')
   assert.equal(visitStage({ status: 'started', service_end_marked: true, items: [item] }, now), 'ready')
 })
+
+import { serviceProgress } from './inProgress.mjs'
+test('serviceProgress: minutes since the service started against the booked length', () => {
+  const appt = { status: 'started', service_started_at: '2026-12-14T19:00:00Z', items: [{ start_at: '2026-12-14T19:00:00Z', end_at: '2026-12-14T19:30:00Z' }, { start_at: '2026-12-14T19:30:00Z', end_at: '2026-12-14T20:00:00Z' }] }
+  const p = serviceProgress(appt, Date.parse('2026-12-14T19:15:00Z'))
+  assert.equal(p.elapsedMin, 15); assert.equal(p.totalMin, 60); assert.equal(Math.round(p.pct), 25); assert.equal(p.over, false)
+  const late = serviceProgress(appt, Date.parse('2026-12-14T20:10:00Z'))
+  assert.equal(late.pct, 100); assert.equal(late.over, true)
+  assert.equal(serviceProgress({ status: 'booked', items: appt.items }, Date.now()), null)
+})

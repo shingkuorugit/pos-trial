@@ -100,3 +100,18 @@ export function visitStage(appt, nowMs = Date.now()) {
   if (appt.arrived_at || appt.status === 'arrived') return 'waiting'
   return 'expected'
 }
+
+/**
+ * How far through the booked time an in-service visit is: minutes since the service started (Start pressed, else the first booked
+ * start) against the total length of its services. null when it is not being worked on or has no length.
+ * -> { elapsedMin, totalMin, pct (0-100), over }
+ */
+export function serviceProgress(appt, nowMs = Date.now()) {
+  if (!appt || (appt.status !== 'started' && !appt.service_started_at)) return null
+  const items = (appt.items ?? []).filter(i => i.active !== false && i.start_at && i.end_at)
+  const totalMs = items.reduce((n, i) => n + Math.max(0, Date.parse(i.end_at) - Date.parse(i.start_at)), 0)
+  const startIso = appt.service_started_at || items.map(i => i.start_at).sort()[0]
+  if (!(totalMs > 0) || !startIso) return null
+  const elapsedMs = Math.max(0, nowMs - Date.parse(startIso))
+  return { elapsedMin: Math.floor(elapsedMs / 60000), totalMin: Math.round(totalMs / 60000), pct: Math.min(100, (elapsedMs / totalMs) * 100), over: elapsedMs > totalMs }
+}

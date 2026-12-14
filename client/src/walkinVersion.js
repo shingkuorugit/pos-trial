@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.37.0'
+export const WALKIN_VERSION = '0.37.3'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,15 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.37.3', notes: [
+    { en: 'Calendar → Checkout now goes straight to payment (or the PIN step first), as if Pay was tapped on the In progress card.', vi: 'Từ Lịch bấm Thanh toán nay đi thẳng đến màn hình thanh toán (hoặc nhập mã PIN trước), như khi bấm Thanh toán trên thẻ Đang phục vụ.' },
+  ] },
+  { version: '0.37.2', notes: [
+    { en: 'In progress is now its own menu item instead of being indented under New booking.', vi: 'Đang phục vụ nay là mục menu riêng, không còn thụt vào dưới Đặt lịch mới.' },
+  ] },
+  { version: '0.37.1', notes: [
+    { en: 'In service cards show a progress bar and "12 of ~35 min", counted from when the service started.', vi: 'Thẻ Đang làm có thanh tiến độ và "12 trên ~35 phút", tính từ lúc bắt đầu dịch vụ.' },
+  ] },
   { version: '0.37.0', notes: [
     { en: 'In progress cards now show ONE big button for the next step (Arrived, then Start, then Finish, then Pay). Edit, View client, No-show and Cancel service moved under the ... menu, and Pay only appears once the earlier steps are done.', vi: 'Thẻ Đang phục vụ nay chỉ có MỘT nút lớn cho bước tiếp theo (Đã đến, rồi Bắt đầu, rồi Xong, rồi Thanh toán). Sửa, Xem khách, Không đến và Hủy dịch vụ nằm trong menu ..., và nút Thanh toán chỉ hiện khi các bước trước đã xong.' },
   ] },
