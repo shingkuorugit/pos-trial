@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.29.0'
+export const WALKIN_VERSION = '0.29.1'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.29.1', notes: [
+    { en: 'New booking now always starts empty, even when you come to it from another page (Reports, Calendar…) while a customer was still on the sale. Before, the old customer could still show on the right.', vi: 'Nút Lịch hẹn mới giờ luôn bắt đầu trống, kể cả khi bạn vào từ trang khác (Báo cáo, Lịch…) lúc đang có khách trong giỏ. Trước đây khách cũ vẫn có thể hiện bên phải.' },
+  ] },
   { version: '0.29.0', notes: [
     { en: 'Calendar → open a booking: the same Arrived / Start / Finish / No-show buttons as the In progress list (with Now or a typed time), for today’s visits. A walk-in or "no name" booking can now be renamed with the pencil by its name.', vi: 'Lịch → mở một lịch hẹn: có các nút Đã đến / Bắt đầu / Xong / Không đến giống danh sách Đang làm (chọn Ngay bây giờ hoặc nhập giờ), cho các lượt hôm nay. Lịch của khách vãng lai hoặc "không tên" giờ có thể đổi tên bằng biểu tượng bút chì cạnh tên.' },
   ] },

@@ -780,6 +780,7 @@ export default function Calendar({ pick = null }) {
       {bigBook && (
         <BigWindow>
           <Checkout slot={bigBook} onClose={() => setBigBook(null)}
+            onDetailed={() => { const d = bigBook; setBigBook(null); setPanel({ mode: 'new', defaults: d }) }}
             onBooked={row => { setBigBook(null); reload(); setPanel({ mode: 'view', apptId: row.id }) }} />
         </BigWindow>
       )}

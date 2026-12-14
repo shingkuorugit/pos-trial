@@ -67,7 +67,7 @@ const writeJson = (key, v) => { try { if (v == null) sessionStorage.removeItem(k
  */
 // slot = { date, startMin, techId }: opened from a Calendar slot as an overlay. Same big-button menu, but the last button books
 // the services into that slot (clicked tech first) instead of taking payment. onClose / onBooked(appointment) belong to the Calendar.
-export default function Checkout({ slot = null, onClose = null, onBooked = null }) {
+export default function Checkout({ slot = null, onClose = null, onBooked = null, onDetailed = null }) {
   const { t, svcName, lang } = useLanguage()
   const { role } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -77,16 +77,21 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
   const freshKey = location.state?.fresh ?? null
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
-  const [seenFresh, setSeenFresh] = useState(() => {
-    if (freshKey != null) { try { sessionStorage.setItem(FRESH_KEY, String(freshKey)) } catch { /* ignore */ } }
-    return freshKey
+  // Is this arrival a "New booking" click we have not handled yet? Decided ONCE, before anything is remembered: opening Checkout
+  // from another tab (Reports, Calendar...) must start empty, while a plain reload (same click, already handled) keeps the cart.
+  const [freshNew] = useState(() => {
+    let handled = null
+    try { handled = sessionStorage.getItem(FRESH_KEY) } catch { /* ignore */ }
+    return freshKey != null && String(freshKey) !== handled
   })
+  const [seenFresh, setSeenFresh] = useState(freshKey)
+  useEffect(() => {
+    if (freshKey != null) { try { sessionStorage.setItem(FRESH_KEY, String(freshKey)) } catch { /* ignore */ } }
+  }, [freshKey])
   const [cart, setCart] = useState(() => {
     // A reload keeps location.state: only start empty for a click we have not handled yet
     if (slot) return emptyCart()
-    let handled = null
-    try { handled = sessionStorage.getItem(FRESH_KEY) } catch { /* ignore */ }
-    return freshKey != null && String(freshKey) !== handled ? emptyCart() : sanitizeCart(readJson(CART_KEY))
+    return freshNew ? emptyCart() : sanitizeCart(readJson(CART_KEY))
   })
   // home = the service groups (first screen) | pickTech | pin | addons | price | pay | code | pickLine | linePrice | discount | name | phone | inProgress | slots | undo | void
   const [step, setStep] = useState(() => (!slot && searchParams.get('inprogress') === '1' ? 'inProgress' : 'home'))
@@ -648,6 +653,10 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
             <span className="rounded-xl bg-pink-50 border-2 border-pink-200 px-4 py-2 text-lg font-bold text-pink-900">
               {whenText(slot.date, slot.startMin)} · {data.techs.find(x => x.id === slot.techId)?.name}
             </span>
+            {onDetailed && (
+              <button type="button" onClick={onDetailed} title={t.cal_fullFormT}
+                className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-semibold text-gray-600 hover:bg-gray-50">{t.cal_fullForm}</button>
+            )}
             <button type="button" onClick={onClose} aria-label={t.wk_cancel} className="min-h-12 rounded-xl border-2 border-gray-300 bg-white px-4 text-lg font-semibold text-gray-700 flex items-center gap-2 hover:bg-gray-100 active:bg-gray-100"><X size={22} /> {t.wk_cancel}</button>
           </>
         )}
