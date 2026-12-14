@@ -7,10 +7,11 @@ import { describeWindow } from '../../utils/waitlist.mjs'
 import { isAddonCategory } from '../../utils/serviceOrder.mjs'
 import { nameCase, emailCase } from '../../utils/textCase.mjs'
 import { toast } from '../Toast.jsx'
+import TimeWindowPicker from '../TimeWindowPicker.jsx'
+import { DEFAULT_WINDOW, windowMinutes, windowError } from '../../utils/timeWindow.mjs'
 
 const INPUT = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']]
-const TIMES = [['any', 0, 1440], ['morning', 0, 720], ['afternoon', 720, 1020], ['evening', 1020, 1440]]
 
 /** Calendar → Waitlist (front desk): who is waiting for a time, add someone by hand, check for openings now. */
 export default function WaitlistModal({ t, today, lastDate, techs, services, techServices, onClose }) {
@@ -24,7 +25,7 @@ export default function WaitlistModal({ t, today, lastDate, techs, services, tec
   const [from, setFrom] = useState(today)
   const [to, setTo] = useState(addDays(today, 13))
   const [days, setDays] = useState([])
-  const [time, setTime] = useState('any')
+  const [time, setTime] = useState(DEFAULT_WINDOW)
   const [c, setC] = useState({ firstName: '', lastName: '', phone: '', email: '' })
 
   useEffect(() => {
@@ -47,11 +48,12 @@ export default function WaitlistModal({ t, today, lastDate, techs, services, tec
     e.preventDefault()
     if (!svcIds.length) { setError(t.wl_pickService); return }
     setBusy(true); setError('')
-    const win = TIMES.find(x => x[0] === time)
+    if (windowError(time)) { setError(t.wl_t_bad); return }
+    const win = windowMinutes(time)
     try {
       await db.waitlistStaff('waitlist-add', {
         lines: svcIds.map(id => ({ serviceId: id, techId: techId || null })),
-        customer: c, dateFrom: from, dateTo: to, days, startMin: win[1], endMin: win[2],
+        customer: c, dateFrom: from, dateTo: to, days, startMin: win.startMin, endMin: win.endMin,
       })
       toast(t.wl_added)
       setAdding(false); setSvcIds([]); setTechId(''); setC({ firstName: '', lastName: '', phone: '', email: '' }); reload()
@@ -122,12 +124,7 @@ export default function WaitlistModal({ t, today, lastDate, techs, services, tec
                   ))}
                 </div>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {TIMES.map(([id]) => (
-                  <button key={id} type="button" onClick={() => setTime(id)}
-                    className={`px-2.5 py-1 rounded-full border text-xs ${time === id ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700'}`}>{t[`wl_t_${id}`]}</button>
-                ))}
-              </div>
+              <TimeWindowPicker small value={time} onChange={setTime} labels={{ any: t.wl_t_any, between: t.wl_t_between, from: t.wl_t_from, to: t.wl_t_and, bad: t.wl_t_bad }} />
               <div className="grid grid-cols-2 gap-2">
                 <input required placeholder={t.wl_first} value={c.firstName} onChange={e => setC(v => ({ ...v, firstName: nameCase(e.target.value) }))} className={INPUT} />
                 <input required placeholder={t.wl_last} value={c.lastName} onChange={e => setC(v => ({ ...v, lastName: nameCase(e.target.value) }))} className={INPUT} />

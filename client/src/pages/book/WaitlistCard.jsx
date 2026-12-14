@@ -1,18 +1,14 @@
 import { useState } from 'react'
 import { BellRing, Check, Loader2 } from 'lucide-react'
 import PhoneField from '../../components/PhoneField.jsx'
+import TimeWindowPicker from '../../components/TimeWindowPicker.jsx'
+import { DEFAULT_WINDOW, windowMinutes, windowError } from '../../utils/timeWindow.mjs'
 import { bookingApi } from './bookingApi.js'
 import { addDays, formatDateLabel } from '../../utils/schedule.mjs'
 import { emailCase, nameCase } from '../../utils/textCase.mjs'
 
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']]
-const TIMES = [
-  { id: 'any', label: 'Any time', startMin: 0, endMin: 1440 },
-  { id: 'morning', label: 'Morning', startMin: 0, endMin: 720 },
-  { id: 'afternoon', label: 'Afternoon', startMin: 720, endMin: 1020 },
-  { id: 'evening', label: 'Evening', startMin: 1020, endMin: 1440 },
-]
 
 /**
  * "Notify me if a time opens" (solo bookings). Sends the same services the client picked, the dates / weekdays /
@@ -25,7 +21,7 @@ function HowItWorks({ minutes, replace }) {
     <div className="bg-pink-50/60 border border-pink-100 rounded-xl p-3 text-xs text-gray-700">
       <p className="font-semibold text-gray-900 mb-1">How the waitlist works</p>
       <ol className="list-decimal pl-4 flex flex-col gap-1">
-        <li>We keep an eye out for cancellations that match the dates, days and time of day you choose.</li>
+        <li>We keep an eye out for cancellations that match the dates, days and times you choose.</li>
         <li>When one opens, we email you a <strong>Take this time</strong> button. The offer lasts {minutes || 30} minutes.</li>
         <li>A few people may get the same email. <strong>The first person to press the button gets the time.</strong> If it's already gone, you stay on the waitlist and we'll email you when another one opens.</li>
         {replace && <li>You keep your current booking until then. If you take the earlier time, your booking moves to it (same booking ID).</li>}
@@ -41,7 +37,7 @@ export default function WaitlistCard({ guests = null, customer: known = null, to
   const [from, setFrom] = useState(first)
   const [to, setTo] = useState([addDays(first, 13), lastDate].sort()[0])
   const [days, setDays] = useState([])
-  const [time, setTime] = useState('any')
+  const [time, setTime] = useState(DEFAULT_WINDOW)
   const [c, setC] = useState({ firstName: known?.firstName ?? '', lastName: known?.lastName ?? '', phone: known?.phone ?? '', email: known?.email ?? '' })
   const [honey, setHoney] = useState('')
   const [busy, setBusy] = useState(false)
@@ -50,8 +46,9 @@ export default function WaitlistCard({ guests = null, customer: known = null, to
 
   async function submit(e) {
     e.preventDefault()
+    if (windowError(time)) { setError('Please choose a latest time that is after the earliest time.'); return }
     setBusy(true); setError('')
-    const t = TIMES.find(x => x.id === time)
+    const t = windowMinutes(time)
     try {
       await bookingApi('waitlist-join', {
         dateFrom: from, dateTo: to, days, startMin: t.startMin, endMin: t.endMin, website: honey,
@@ -104,13 +101,8 @@ export default function WaitlistCard({ guests = null, customer: known = null, to
         </div>
       </div>
       <div>
-        <p className="text-xs text-gray-600 mb-1">Time of day</p>
-        <div className="flex flex-wrap gap-1.5">
-          {TIMES.map(x => (
-            <button key={x.id} type="button" onClick={() => setTime(x.id)}
-              className={`px-3 py-1.5 rounded-full border text-sm ${time === x.id ? 'bg-pink-600 border-pink-600 text-white' : 'bg-white border-gray-200 text-gray-700'}`}>{x.label}</button>
-          ))}
-        </div>
+        <p className="text-xs text-gray-600 mb-1">Times you can start</p>
+        <TimeWindowPicker value={time} onChange={setTime} labels={{ any: 'Any time', between: 'Between', from: 'Earliest start', to: 'and', bad: 'The second time must be after the first.' }} />
       </div>
       {!replace && <>
       <div className="grid grid-cols-2 gap-2">
