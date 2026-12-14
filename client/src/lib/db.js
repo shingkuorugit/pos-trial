@@ -1292,6 +1292,16 @@ export const db = {
     return data?.minutes_early ?? null
   },
 
+  /** A walk-in visit that is already on the calendar gets a customer (picked or created at checkout): the appointment now points at that client. */
+  async attachClientToAppointment(id, client) {
+    const patch = { client_id: client.id, customer_name: String(client.name ?? '').trim() || 'Walk-in' }
+    if (client.phone) patch.customer_phone = client.phone
+    if (client.email) patch.customer_email = client.email
+    const { error } = await supabase.from('appointments').update(patch).eq('id', id)
+    if (error) throw new Error(error.message)
+    await supabase.from('appointment_items').update({ guest_name: patch.customer_name }).eq('appointment_id', id).eq('guest_index', 0).not('guest_name', 'is', null)
+  },
+
   /** Rename the person on ONE appointment (a walk-in / "no name" visit). Never touches the shared Walk-In client record. */
   async renameAppointmentCustomer(id, name) {
     const clean = String(name ?? '').trim()

@@ -835,13 +835,14 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
                 ? ((cart.client.name || '').replace(/\D/g, '') === (cart.client.phone || '').replace(/\D/g, '') ? '' : cart.client.name)
                 : cart.customerName}
               onCancel={() => { setStartAfterName(false); setPendingBook(null); finishInfo() }}
-              onPick={c => { const nc = setClient(cart, c); setCart(nc); if (bookInfoDone(nc, false)) return; finishInfo(); if (startAfterName) { setStartAfterName(false); pressStart(nc) } }}
+              onPick={c => { const nc = setClient(cart, c); setCart(nc); if (cart.appointmentId) db.attachClientToAppointment(cart.appointmentId, c).catch(() => {}); if (bookInfoDone(nc, false)) return; finishInfo(); if (startAfterName) { setStartAfterName(false); pressStart(nc) } }}
               onSave={n => {
                 // a client created on this sale: renaming changes that client, not a loose name
                 let nc
                 if (cart.client?.created) { db.updateClient(cart.client.id, { name: n }).catch(() => {}); nc = { ...cart, client: { ...cart.client, name: n } } }
                 else nc = setCustomerName(cart, n)
                 setCart(nc)
+                if (cart.appointmentId && !cart.client) db.renameAppointmentCustomer(cart.appointmentId, n).catch(() => {})
                 if (bookInfoDone(nc, false)) return
                 finishInfo()
                 if (startAfterName) { setStartAfterName(false); pressStart(nc) }
@@ -966,7 +967,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
           {step === 'phone' && (
             <PhoneStep view={view} defaultName={cart.customerName} editing={cart.client?.created ? cart.client : null} onCancel={() => { setStartAfterName(false); setPendingBook(null); finishInfo() }}
               onSkip={allowSkip && (pendingBook || startAfterName) ? () => { if (!bookInfoDone(cart, true)) { setStartAfterName(false); finishInfo(); startService(cart) } } : null}
-              onPick={c => { const nc = setClient(cart, c); setCart(nc); if (bookInfoDone(cart, true)) return; finishInfo(); if (startAfterName) { setStartAfterName(false); startService(nc) } }} />
+              onPick={c => { const nc = setClient(cart, c); setCart(nc); if (cart.appointmentId) db.attachClientToAppointment(cart.appointmentId, c).catch(() => {}); if (bookInfoDone(cart, true)) return; finishInfo(); if (startAfterName) { setStartAfterName(false); startService(nc) } }} />
           )}
 
           {step === 'undo' && lastSale && (

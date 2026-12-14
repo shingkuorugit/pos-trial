@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.33.0'
+export const WALKIN_VERSION = '0.33.1'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.33.1', notes: [
+    { en: 'The name question has a Walk-In button instead of Skip. A walk-in can get a name and phone number at any time (even after Start service); the appointment then follows the new customer profile.', vi: 'Câu hỏi tên có nút Khách vãng lai thay cho Bỏ qua. Khách vãng lai có thể được thêm tên và số điện thoại bất cứ lúc nào (kể cả sau khi bấm Bắt đầu); lịch hẹn sẽ theo hồ sơ khách mới.' },
+  ] },
   { version: '0.33.0', notes: [
     { en: 'Search box on the services screen: type part of a name, group or a price ("bio" finds Biogel, Bionail, Tribio; "40" finds everything that costs $40 or has 40 in its name). Tapping a result works like tapping it in the menu, so the add-ons still appear.', vi: 'Ô tìm kiếm trên màn hình dịch vụ: gõ một phần tên, nhóm hoặc giá ("bio" ra Biogel, Bionail, Tribio; "40" ra mọi dịch vụ giá $40 hoặc có 40 trong tên). Chạm vào kết quả giống như chọn trong menu nên vẫn hiện phần dịch vụ thêm.' },
   ] },
