@@ -19,7 +19,7 @@ const SIZES = {
   large: { head: 'text-3xl', tech: 'text-xl', item: 'text-2xl', sum: 'text-2xl', total: 'text-4xl', extra: 'min-h-16 text-lg', start: 'min-h-16 text-2xl', pay: 'min-h-20 text-4xl' },
 }
 
-export default function CartPanel({ bookSlot = false, view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, allowEdits = false, paySale = null, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, onRemoveClient, promoCount = 0, onPromo, onRemovePromo, onName, onRemoveName, onStart, onBookTime }) {
+export default function CartPanel({ bookSlot = false, view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, allowEdits = false, paySale = null, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, referralOn = false, referrer = '', onReferrer, onRemoveClient, promoCount = 0, onPromo, onRemovePromo, onName, onRemoveName, onStart, onBookTime }) {
   const { t, svcName } = useLanguage()
   const techOf = id => techs.find(x => x.id === id)
   const svcOf = id => services.find(x => x.id === id)
@@ -103,6 +103,8 @@ export default function CartPanel({ bookSlot = false, view = 'medium', cart, tec
           {!bookSlot && <button type="button" onClick={onDiscount} className={extra}><Percent size={24} className="short:w-5 short:h-5" />{t.wk_discount}</button>}
           <button type="button" onClick={onName} className={extra}><UserPen size={24} className="short:w-5 short:h-5" />{cart.client && !cart.client.created ? t.wk_nameBtn : t.wk_addName}</button>
           <button type="button" onClick={onPhone} className={extra}><Phone size={24} className="short:w-5 short:h-5" />{cart.client ? t.wk_phone : t.wk_addPhone}</button>
+          {!bookSlot && referralOn && cart.client && !referrer && onReferrer && <button type="button" onClick={onReferrer} className={extra}><Gift size={24} className="short:w-5 short:h-5" />{t.wk_referBtn}</button>}
+          {!bookSlot && referralOn && referrer && <p className={`${extra} col-span-full flex items-center justify-center rounded-xl bg-green-50 text-green-800 font-semibold`}>{t.wk_referredBy.replace('{name}', referrer)}</p>}
         </div>
       )}
       {!locked && (

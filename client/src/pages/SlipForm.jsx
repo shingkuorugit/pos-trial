@@ -474,6 +474,7 @@ export default function SlipForm() {
         }
         if (clientId) await db.incrementVisit(clientId)
         if (creditsEarned > 0) await db.awardLoyaltyCredits(clientId, creditsEarned)
+        if (clientId) await db.awardReferralForSlip(savedId)
         if (referralCreditsToUse > 0 && clientId) await db.redeemReferralCredits(clientId, referralCreditsToUse)
         if (fromAppointment) {
           await db.completeAppointment(fromAppointment.id, savedId)

@@ -53,7 +53,7 @@ function emailSetupFrom(s) {
  * They share loading and the floating Save bar; each page only shows its own cards.
  */
 // Settings typed into number boxes: held as text while typing, so clearing the box doesn't snap back to 0
-const NUMBER_KEYS = ['till_float', 'close_variance_flag', 'credit_surcharge_value', 'cash_discount_pct']
+const NUMBER_KEYS = ['till_float', 'close_variance_flag', 'credit_surcharge_value', 'cash_discount_pct', 'referral_bonus_credits']
 
 export default function AdminSettings({ section = 'salon' }) {
   const { t } = useLanguage()
@@ -348,6 +348,15 @@ export default function AdminSettings({ section = 'salon' }) {
                 value={settings.loyalty_credit_value ?? ''}
                 onChange={e => set('loyalty_credit_value', parseFloat(e.target.value) || 0)}
                 placeholder={fill(t.ad_eg, { x: '10.00' })}
+                className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+            </SettingRow>
+            <SettingRow label={t.ad_referralBonus} hint={t.ad_referralBonusH}>
+              <input
+                type="number" step="1" min="0"
+                value={settings.referral_bonus_credits ?? ''}
+                onChange={e => set('referral_bonus_credits', Math.max(0, parseInt(e.target.value, 10) || 0))}
+                placeholder={t.ad_zeroOff}
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </SettingRow>

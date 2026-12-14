@@ -19,6 +19,7 @@ import PayScreen from '../components/checkout/PayScreen.jsx'
 import CodeStep from '../components/checkout/CodeStep.jsx'
 import DiscountStep from '../components/checkout/DiscountStep.jsx'
 import PhoneStep from '../components/checkout/PhoneStep.jsx'
+import ReferrerStep from '../components/checkout/ReferrerStep.jsx'
 import NameStep from '../components/checkout/NameStep.jsx'
 import ClientInfo from '../components/checkout/ClientInfo.jsx'
 import ClientProfile from '../components/ClientProfile.jsx'
@@ -123,6 +124,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
   const [turnLoad, setTurnLoad] = useState(null)
   const [askReq, setAskReq] = useState(null)       // tech tapped who isn't next
   const [bookAny, setBookAny] = useState(false)    // Book a time: "Any professional" (flexible_any switch) — the system picks the techs
+  const [referrer, setReferrer] = useState({ id: null, name: '' })   // who referred the cart's client ("Referred by")
   const [nameAsk, setNameAsk] = useState(false)   // Start service pressed with no name: "add a name?" (or skip = walk-in)
   const [resumePay, setResumePay] = useState(false)
   const [paySale, setPaySale] = useState(null) // bill as it stands with the payment method chosen on the Pay screen // an edit (price / discount / name / phone) was opened from the Pay screen: come back to it afterwards
@@ -268,6 +270,16 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
   }, [lastSale])
 
   const usePins = String(data?.settings.kiosk_use_pins) === 'true'
+  // Referral bonus (migration 073): needs the loyalty program on and a bonus above 0 (Loyalty settings)
+  const referralBonus = Math.max(0, parseInt(data?.settings.referral_bonus_credits, 10) || 0)
+  const referralOn = String(data?.settings.loyalty_enabled).toLowerCase() === 'true' && referralBonus > 0
+  const referralClientId = referralOn ? cart.client?.id ?? null : null
+  useEffect(() => {
+    if (!referralClientId) return undefined
+    let alive = true
+    db.getReferrerName(referralClientId).then(name => { if (alive) setReferrer({ id: referralClientId, name }) }).catch(() => {})
+    return () => { alive = false }
+  }, [referralClientId])
   const allowSkip = String(data?.settings.checkout_allow_skip) !== 'false' // Admin → Checkout: no Skip button on the name / phone questions when off
   // Staff PINs on (and at least one tech has a PIN): the tech taking payment enters their PIN before the total shows
   const payPins = usePins && !!data?.techs.some(x => x.has_pin)
@@ -964,6 +976,11 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
           {step === 'slots' && <SlotsStep view={view} cart={cart} data={data} refreshKey={slotsKey} onPick={askBook}
             any={bookAny || anyPicked} onAny={String(data.settings.flexible_any) === 'true' ? setBookAny : null} />}
 
+          {step === 'referrer' && cart.client && (
+            <ReferrerStep view={view} clientId={cart.client.id} bonus={referralBonus}
+              onCancel={() => setStep('home')} onDone={name => { setReferrer({ id: cart.client.id, name }); toast(t.wk_referSaved.replace('{name}', name)); setStep('home') }} />
+          )}
+
           {step === 'phone' && (
             <PhoneStep view={view} defaultName={cart.customerName} editing={cart.client?.created ? cart.client : null} onCancel={() => { setStartAfterName(false); setPendingBook(null); finishInfo() }}
               onSkip={allowSkip && (pendingBook || startAfterName) ? () => { if (!bookInfoDone(cart, true)) { setStartAfterName(false); finishInfo(); startService(cart) } } : null}
@@ -1016,6 +1033,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
           onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setCollector(null); setStep(payPins ? 'collector' : 'pay') }} onStartOver={newCustomer}
           onPrice={() => { setResumePay(inPay); needsCode('pickLine') }} onDiscount={() => { setResumePay(inPay); needsCode('discount') }} onPhone={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
           onRemoveClient={() => setCart(c => setClient(c, null))}
+          referralOn={referralOn} referrer={referrer.id === cart.client?.id ? referrer.name : ''} onReferrer={() => setStep('referrer')}
           promoCount={deskPromos.length} onPromo={() => setPromoOpen(true)} onRemovePromo={() => setCart(c => setPromo(c, null))}
           onStart={(slot || String(data.settings.use_appointments) !== 'false') && !startBusy ? () => pressStart() : null}
           onBookTime={String(data.settings.use_appointments) !== 'false' ? () => setStep('slots') : null} />

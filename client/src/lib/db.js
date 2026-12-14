@@ -341,6 +341,7 @@ export const db = {
     const { error } = await supabase.from('slips')
       .update({ is_voided: true, void_reason: reason ? `Undone at checkout: ${reason}` : 'Undone at checkout' }).eq('id', slipId)
     if (error) throw new Error(error.message)
+    await db.revokeReferralForSlip(slipId)
     const gc = Number(slip.payment_gift_card) || 0
     if (gc > 0 && slip.gift_card_number) {
       const { data: card } = await supabase.from('gift_cards').select('remaining_balance').eq('code', slip.gift_card_number).maybeSingle()
@@ -800,6 +801,28 @@ export const db = {
       totalEarned,
       totalDiscounts,
     }
+  },
+
+  // ── Referral bonus (migration 073): who sent this new client; the reward is paid when their first visit is paid ──
+  async setReferrer(clientId, phone) {
+    const { data, error } = await supabase.rpc('set_client_referrer', { p_client_id: clientId, p_referrer_phone: String(phone ?? '') })
+    if (error) throw new Error(/set_client_referrer/.test(error.message) && /find the function|schema cache/i.test(error.message) ? 'Run migration 073 in the database first.' : error.message)
+    return data
+  },
+  async getReferrerName(clientId) {
+    const { data: c } = await supabase.from('clients').select('referred_by_id').eq('id', clientId).maybeSingle()
+    if (!c?.referred_by_id) return ''
+    const { data: r } = await supabase.from('clients').select('name').eq('id', c.referred_by_id).maybeSingle()
+    return r?.name ?? ''
+  },
+  /** After a slip is saved: pays the referrer when it is the referred client's first paid visit (best effort, 0 = nothing due). */
+  async awardReferralForSlip(slipId) {
+    const { data, error } = await supabase.rpc('award_referral_for_slip', { p_slip_id: slipId })
+    return error ? 0 : (data ?? 0)
+  },
+  async revokeReferralForSlip(slipId) {
+    const { data, error } = await supabase.rpc('revoke_referral_for_slip', { p_slip_id: slipId })
+    return error ? 0 : (data ?? 0)
   },
 
   async awardLoyaltyCredits(clientId, count) {
@@ -1988,6 +2011,7 @@ export const db = {
     const slip = await db.getSlip(id)
     if (!slip || slip.is_voided) return
     await supabase.from('slips').update({ is_voided: true, void_reason: reason || null }).eq('id', id)
+    await db.revokeReferralForSlip(id)
 
     // Reverse loyalty credits earned — remove from client
     if ((slip.loyalty_credits_earned || 0) > 0 && slip.clientId) {

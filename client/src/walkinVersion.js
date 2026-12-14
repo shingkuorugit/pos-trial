@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.33.1'
+export const WALKIN_VERSION = '0.34.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.34.0', notes: [
+    { en: 'Referral bonus: after the client\'s phone number, press "Referred by" and type the phone number of the client who sent them. When the new client\'s first visit is paid, the referring client gets the loyalty credits set in Loyalty settings (0 = off). Undoing or voiding that visit takes the credits back.', vi: 'Thưởng giới thiệu: sau số điện thoại của khách, bấm "Người giới thiệu" và nhập số điện thoại của khách đã giới thiệu. Khi lần đến đầu tiên của khách mới được thanh toán, khách giới thiệu nhận số điểm đặt trong cài đặt Tích điểm (0 = tắt). Hoàn tác hoặc hủy lần đến đó sẽ thu hồi điểm.' },
+  ] },
   { version: '0.33.1', notes: [
     { en: 'The name question has a Walk-In button instead of Skip. A walk-in can get a name and phone number at any time (even after Start service); the appointment then follows the new customer profile.', vi: 'Câu hỏi tên có nút Khách vãng lai thay cho Bỏ qua. Khách vãng lai có thể được thêm tên và số điện thoại bất cứ lúc nào (kể cả sau khi bấm Bắt đầu); lịch hẹn sẽ theo hồ sơ khách mới.' },
   ] },

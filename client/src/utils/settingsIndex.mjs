@@ -82,6 +82,7 @@ export const SETTINGS_INDEX = [
   // ── Loyalty
   S('loyalty-switch', '/admin/loyalty', 'Loyalty program on/off', 'Bật/tắt tích điểm', 'rewards points credits'),
   S('loyalty-rules', '/admin/loyalty', 'Spend needed per credit and credit value', 'Số tiền cho mỗi điểm và giá trị điểm', 'earn redeem'),
+  S('loyalty-referral', '/admin/loyalty', 'Referral bonus (credits for referring a new client)', 'Điểm thưởng giới thiệu khách mới', 'refer referred by friend'),
   S('loyalty-goal', '/admin/loyalty', 'Reward goal', 'Mục tiêu thưởng', 'bar progress'),
   S('loyalty-reset', '/admin/loyalty', 'Reset all credits', 'Đặt lại toàn bộ điểm', 'zero clear'),
   // ── Online booking

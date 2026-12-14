@@ -138,6 +138,8 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
       if (!d.redeemed && credits > 0 && slipData.clientId) { await db.redeemReferralCredits(slipData.clientId, credits).catch(() => {}); d.redeemed = true }
       if (!d.promo && cart.promo?.codeId) { await db.redeemPromo({ slipId: d.slip.id, codeId: cart.promo.codeId }).catch(() => {}); d.promo = true }
       if (!d.credits && slipData.loyalty_credits_earned > 0) { await db.awardLoyaltyCredits(slipData.clientId, slipData.loyalty_credits_earned).catch(() => {}); d.credits = true }
+      // The referrer is paid at the same moment, when this is the referred client's first paid visit (checked in the database)
+      if (!d.referral && slipData.clientId) { await db.awardReferralForSlip(d.slip.id); d.referral = true }
       if (!d.appt && cart.appointmentId) {
         await db.completeAppointment(cart.appointmentId, d.slip.id)
         if (slipData.clientId) await db.updateAppointment(cart.appointmentId, { client_id: slipData.clientId }).catch(() => {})
