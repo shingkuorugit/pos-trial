@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.36.1'
+export const WALKIN_VERSION = '0.36.2'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.36.2', notes: [
+    { en: 'Fixed In progress cards being cut off inside the stage columns: they now keep their full height, so every button shows.', vi: 'Đã sửa thẻ Đang làm bị cắt trong các cột giai đoạn: thẻ giữ đủ chiều cao nên mọi nút đều hiện.' },
+  ] },
   { version: '0.36.1', notes: [
     { en: 'In progress is now a board: one vertical column per stage (Expected, Arrived waiting, In service, Ready to pay) side by side, with the customers stacked under each. Columns wrap on a narrow screen.', vi: 'Màn hình Đang làm nay là một bảng: mỗi giai đoạn (Sắp đến, Đã đến đang chờ, Đang làm, Sẵn sàng thanh toán) là một cột dọc đặt cạnh nhau, khách xếp dọc bên dưới. Các cột tự xuống hàng trên màn hình hẹp.' },
   ] },

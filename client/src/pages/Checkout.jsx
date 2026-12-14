@@ -889,7 +889,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
                       const first = items.map(i => i.start_at).sort()[0]
                       const sd = first ? utcToSalon(first) : null
                       return (
-                        <div key={a.id} className={`${b.progCard} rounded-3xl border-2 bg-white flex flex-col overflow-hidden ${cart.appointmentId === a.id ? 'border-pink-500 ring-4 ring-pink-200' : 'border-gray-200'}`}>
+                        <div key={a.id} className={`${b.progCard} shrink-0 rounded-3xl border-2 bg-white flex flex-col overflow-hidden ${cart.appointmentId === a.id ? 'border-pink-500 ring-4 ring-pink-200' : 'border-gray-200'}`}>
                           <button type="button" aria-pressed={cart.appointmentId === a.id}
                             onClick={() => selectStarted(a)}
                             className={`${b.progMain} flex-1 text-left flex flex-col hover:bg-pink-50 active:bg-pink-50 select-none ${cart.appointmentId === a.id ? 'bg-pink-50' : ''}`}>
@@ -978,7 +978,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
                     return (
                       <div className="grid gap-4 items-start grid-cols-[repeat(auto-fit,minmax(17rem,1fr))]">
                         {sections.map(([stage, list]) => (
-                          <div key={stage} className="flex flex-col gap-3 rounded-3xl bg-gray-100 p-3 min-h-40">
+                          <div key={stage} className="flex flex-col gap-3 rounded-3xl bg-gray-100 p-3 min-h-40 shrink-0">
                             <div className="flex items-center gap-2.5 px-1">
                               <span className={`w-3.5 h-3.5 rounded-full shrink-0 ${dots[stage]}`} />
                               <h3 className={`${b.progName} font-bold text-gray-900 min-w-0`}>{t[`wk_stage_${stage}`]}</h3>
