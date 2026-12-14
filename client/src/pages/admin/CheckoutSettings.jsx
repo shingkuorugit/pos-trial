@@ -12,6 +12,7 @@ import SaveBar, { useSaveStatus } from '../../components/SaveBar.jsx'
 import { useWalkinOn } from '../../hooks/useWalkin.js'
 import { useRecentPassword } from '../../hooks/useRecentPassword.jsx'
 import GiftCardSettings from '../../components/GiftCardSettings.jsx'
+import CloseCashModeCard from '../../components/CloseCashModeCard.jsx'
 
 const input = 'w-32 border border-gray-300 rounded-lg px-3 py-2 text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-pink-500'
 const btn = 'rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-40'
@@ -89,6 +90,7 @@ export default function CheckoutSettings() {
         ...(walkinOn ? [{ to: '/admin/checkout?tab=screen', label: t.ks_tabScreen, match: () => tab === 'screen' }] : []),
       ]} className="-mb-1" />
 
+      {tab === 'payments' && <CloseCashModeCard />}
       {tab === 'payments' && <GiftCardSettings />}
       {tab === 'payments' && draft && <PaymentsTab draft={draft} set={setField} />}
       {tab === 'discounts' && draft && <><CashDiscountCard draft={draft} set={setField} /><CommissionBasisCard value={draft.commission_basis} onChange={v => setField('commission_basis', v)} /><DiscountPresetsCard /></>}

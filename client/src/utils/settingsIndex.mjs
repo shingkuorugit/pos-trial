@@ -80,6 +80,7 @@ export const SETTINGS_INDEX = [
   S('skip-name', '/admin/checkout', 'Skip button for name and phone', 'Nút bỏ qua tên và số điện thoại', 'walk-in customer', { tab: 'screen', walkin: true }),
   S('undo-window', '/admin/checkout', 'Undo last sale time', 'Thời gian hoàn tác bán hàng', 'void', { tab: 'screen', walkin: true }),
   // ── Loyalty
+  S('close-cash-mode', '/admin/checkout', 'Daily close: count the envelope or the whole drawer', 'Đóng ngày: đếm phong bì hay cả ngăn kéo', 'daily close float till drawer envelope count', { tab: 'payments' }),
   S('gift-cards', '/admin/checkout', 'Gift cards on/off', 'Bật/tắt thẻ quà tặng', 'gift card certificate sell', { tab: 'payments' }),
   S('gift-card-digits', '/admin/checkout', 'Gift card number length (7 or 8 digits)', 'Độ dài số thẻ quà tặng (7 hoặc 8 số)', 'gift card serial number digits', { tab: 'payments' }),
   S('loyalty-switch', '/admin/loyalty', 'Loyalty program on/off', 'Bật/tắt tích điểm', 'rewards points credits'),

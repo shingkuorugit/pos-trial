@@ -2111,13 +2111,16 @@ export const db = {
       .select('id')
       .eq('date', payload.date)
       .limit(1)
-    if (existing?.[0]) {
-      const { error } = await supabase.from('daily_closes').update(payload).eq('id', existing[0].id)
-      if (error) throw new Error(error.message)
-    } else {
-      const { error } = await supabase.from('daily_closes').insert(payload)
-      if (error) throw new Error(error.message)
+    const write = p => existing?.[0]
+      ? supabase.from('daily_closes').update(p).eq('id', existing[0].id)
+      : supabase.from('daily_closes').insert(p)
+    let { error } = await write(payload)
+    if (error && /cash_expense_lines|cash_counted|cash_mode|etransfer_checked/.test(error.message)) {
+      // migration 075 not run yet: save without the new columns
+      const { cash_expense_lines, cash_counted, cash_mode, etransfer_checked, ...rest } = payload // eslint-disable-line no-unused-vars
+      ;({ error } = await write(rest))
     }
+    if (error) throw new Error(error.message)
   },
 
   // ── Payroll ────────────────────────────────────────────────────────────────
