@@ -29,18 +29,16 @@ export function EmailStatus({ verified, emailEnabled }) {
   const [error, setError] = useState('')
   async function send() {
     setSending(true); setError('')
-    try { await bookingApi('account-verify-send', { session: getSession() }); setSent(true) } catch (err) { setError(err.message) }
+    try { await bookingApi(emailEnabled ? 'account-verify-send' : 'account-verify-link-send', { session: getSession() }); setSent(true) } catch (err) { setError(err.message) }
     setSending(false)
   }
   if (verified) return <span className="inline-flex items-center gap-1 text-xs font-semibold text-green-700 bg-green-50 rounded-full px-2 py-0.5"><Check size={12} /> Verified</span>
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className="text-xs font-semibold text-amber-800 bg-amber-50 rounded-full px-2 py-0.5">Unverified</span>
-      {emailEnabled ? (
-        sent
-          ? <span className="text-xs text-green-700">Check your email: tap the link or enter the code.</span>
-          : <button type="button" onClick={send} disabled={sending} className="text-xs font-semibold text-pink-700 hover:underline disabled:opacity-60">{sending ? 'Sending…' : 'Verify email'}</button>
-      ) : <span className="text-xs text-gray-500">Ask the salon to verify it.</span>}
+      {sent
+        ? <span className="text-xs text-green-700">Check your email and tap the link{emailEnabled ? ' (or enter the code)' : ''}.</span>
+        : <button type="button" onClick={send} disabled={sending} className="text-xs font-semibold text-pink-700 hover:underline disabled:opacity-60">{sending ? 'Sending…' : 'Verify email'}</button>}
       {error && <span className="text-xs text-red-600">{error}</span>}
     </span>
   )

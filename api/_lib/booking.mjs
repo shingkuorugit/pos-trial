@@ -32,7 +32,7 @@ import { promoDiscount, codeUsable } from '../../client/src/utils/promo.mjs'
 import { legalInfoFromSettings, legalDocument } from '../../client/src/utils/legal.mjs'
 import { sendStaffNotification, sendClientEmail, emailConfigured } from './email.mjs'
 import { randomUUID } from 'node:crypto'
-import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, VERIFY_LINK_HOURS, alertEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
+import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, verifyLinkEmail, VERIFY_LINK_HOURS, alertEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
 import { buildClientEmail, siteBaseUrl, salonLinks } from './clientEmail.mjs'
 import {
   googleConfigured, newState, buildAuthUrl, redirectUri, stateCookie, clearStateCookie, readStateCookie, readIdToken, landingUrl, failUrl, GOOGLE_TOKEN_URL,
@@ -1490,6 +1490,20 @@ const actions = {
     let baseUrl = null
     try { baseUrl = siteBaseUrl(req) } catch { /* no link, code only */ }
     await sendAccountCode(admin, { accountId: acct.id, purpose: 'verify', email: acct.email, baseUrl })
+    return { ok: true }
+  },
+
+  /** Client asks for a verify LINK only (works even when the salon hasn\'t switched on account security emails; needs email sending set up). */
+  async 'account-verify-link-send'(admin, body, req) {
+    const acct = await loadSession(admin, body.session)
+    if (acct.email_verified_at) return { ok: true, alreadyVerified: true }
+    if (!emailConfigured()) throw new PublicError(503, 'This salon cannot send emails yet. Please call the salon.')
+    const key = `verify-send:${acct.id}`
+    if (await overLimit(admin, key, EMAIL_SEND_LIMIT)) throw new PublicError(429, 'Too many requests. Please try again in an hour.')
+    await recordHit(admin, key)
+    const settings = await loadSettings(admin)
+    const token = await issueVerifyLink(admin, acct.id, acct.email)
+    await sendClientEmail({ to: acct.email, salonName: settings.salonName, ...verifyLinkEmail({ salonName: settings.salonName, url: `${siteBaseUrl(req)}/book/verify?t=${encodeURIComponent(token)}` }) })
     return { ok: true }
   },
 
