@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { supabase } from '../lib/supabase.js'
 import { reportLogin } from '../lib/loginEvent.js'
+import { emailCase } from '../utils/textCase.mjs'
 
 export default function Login() {
   const { user, loading } = useAuth()
@@ -56,7 +57,7 @@ export default function Login() {
                 autoComplete="email"
                 autoFocus
                 value={email}
-                onChange={e => setEmail(e.target.value)}
+                onChange={e => setEmail(emailCase(e.target.value))}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </div>

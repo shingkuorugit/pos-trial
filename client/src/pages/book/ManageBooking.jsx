@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Loader2, Search, CalendarX, History, MessageSquare, PhoneCall } from 'lucide-react'
 import PhoneField from '../../components/PhoneField.jsx'
 import { formatDateLabel } from '../../utils/schedule.mjs'
 import { bookingApi, loadSavedContact, getSession } from './bookingApi.js'
-import { CreateAccountForm } from './AccountForms.jsx'
+import { CreateAccountForm, GoogleButton } from './AccountForms.jsx'
 import BookShell from './BookShell.jsx'
 import DateTimePicker from './DateTimePicker.jsx'
 import { BookingSummary } from './BookingPage.jsx'
+import { countdownText } from './visitParts.js'
+import { nameCase } from '../../utils/textCase.mjs'
 
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
@@ -16,6 +18,7 @@ export default function ManageBooking() {
   // The "Manage booking" button in confirmation emails links here with ?code=<booking ID>,
   // which opens the booking straight away (the same as typing the ID).
   const [params] = useSearchParams()
+  const linkContact = String(useLocation().state?.contact ?? '').slice(0, 120)
   const linkCode = (params.get('code') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
   const [form, setForm] = useState(() => {
     const saved = loadSavedContact()
@@ -38,7 +41,8 @@ export default function ManageBooking() {
     setSearching(true)
     try {
       setData(await bookingApi('lookup', method === 'code'
-        ? { code: form.code }
+        // From the header pop-up the phone/email used travels along and must match the booking
+        ? { code: form.code, ...(linkContact && form.code === linkCode ? { contact: linkContact } : {}) }
         : { phone: form.phone, lastName: form.lastName }))
     } catch (err) {
       setError(err.message)
@@ -60,7 +64,7 @@ export default function ManageBooking() {
 
   return (
     <BookShell salonName={salon?.salonName} brand={salon?.brand} gtmId={salon?.tracking?.gtmId} title="Manage booking">
-      {!data && (
+      {!data && (<>
         <form onSubmit={search} className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col gap-3">
           <div className="grid grid-cols-2 gap-1 bg-gray-100 rounded-xl p-1" role="tablist">
             {[['code', 'Booking ID'], ['phone', 'Phone & last name']].map(([m, label]) => (
@@ -86,7 +90,7 @@ export default function ManageBooking() {
               <PhoneField required placeholder="Mobile number" value={form.phone}
                 onChange={v => setForm(f => ({ ...f, phone: v }))} className={INPUT} />
               <input required autoComplete="family-name" placeholder="Last name" value={form.lastName}
-                onChange={e => setForm(f => ({ ...f, lastName: e.target.value }))} className={INPUT} />
+                onChange={e => setForm(f => ({ ...f, lastName: nameCase(e.target.value) }))} className={INPUT} />
             </>
           )}
           {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
@@ -96,16 +100,22 @@ export default function ManageBooking() {
           </button>
           <Link to="/book" className="text-sm text-center text-gray-500 hover:text-pink-600 mt-1">← Book a new appointment</Link>
         </form>
-      )}
+
+        {!getSession() && (
+          <div className="mt-3 bg-white rounded-2xl border border-gray-200 p-5 flex flex-col gap-3">
+            <div>
+              <h2 className="font-semibold text-gray-900">Have an online account?</h2>
+              <p className="text-sm text-gray-600">Log in to see all your bookings, past visits and rewards in one place.</p>
+            </div>
+            {salon?.googleEnabled && <GoogleButton />}
+            <Link to="/book/account" className="w-full rounded-xl border border-gray-300 bg-white py-3 text-sm font-semibold text-gray-900 text-center hover:bg-gray-50">Log in with email</Link>
+          </div>
+        )}
+      </>)}
 
       {data && (
         <div className="flex flex-col gap-5">
           {notice && <p className="text-sm text-green-800 bg-green-50 rounded-xl px-3 py-2">{notice}</p>}
-
-          {data.canCreateAccount && data.accountToken && !getSession() && (
-            <CreateAccountForm token={data.accountToken} code={form.code} salonName={salon?.salonName}
-              intro="Create an account to see your past visits and manage bookings without looking them up each time. Your login is the email you booked with." />
-          )}
 
           <section>
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-2">Upcoming</h2>
@@ -130,6 +140,11 @@ export default function ManageBooking() {
               ))}
             </div>
           </section>
+
+          {data.canCreateAccount && data.accountToken && !getSession() && (
+            <CreateAccountForm token={data.accountToken} code={form.code} salonName={salon?.salonName}
+              intro="Create an account to see your past visits and manage bookings without looking them up each time. Your login is the email you booked with." />
+          )}
 
           {data.past.length > 0 && (
             <section>
@@ -265,6 +280,7 @@ export function UpcomingCard({ booking, cutoffHours, salon, rescheduling, onStar
         <span className={`text-xs font-semibold rounded-full px-2.5 py-1 ${booking.status === 'pending' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'}`}>
           {booking.status === 'pending' ? 'Waiting for salon to confirm' : 'Confirmed'}
         </span>
+        {countdownText(booking.date) && <span className="text-xs font-semibold rounded-full px-2.5 py-1 bg-pink-50 text-pink-800">{countdownText(booking.date)}</span>}
       </div>
 
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2 mt-3">{error}</p>}

@@ -21,6 +21,7 @@ import SetupChecklist from '../../components/SetupChecklist.jsx'
 import WalkinSwitch from '../../components/WalkinSwitch.jsx'
 import { CORE_VERSION, BUILD_SHA, BUILD_TIME } from '../../version.js'
 import UpdateCheck from '../../components/UpdateCheck.jsx'
+import { emailCase } from '../../utils/textCase.mjs'
 
 function SettingRow({ label, hint, children }) {
   return (
@@ -54,7 +55,7 @@ function emailSetupFrom(s) {
  * They share loading and the floating Save bar; each page only shows its own cards.
  */
 // Settings typed into number boxes: held as text while typing, so clearing the box doesn't snap back to 0
-const NUMBER_KEYS = ['till_float', 'credit_surcharge_value', 'cash_discount_pct']
+const NUMBER_KEYS = ['till_float', 'close_variance_flag', 'credit_surcharge_value', 'cash_discount_pct']
 
 export default function AdminSettings({ section = 'salon' }) {
   const { t } = useLanguage()
@@ -376,6 +377,16 @@ export default function AdminSettings({ section = 'salon' }) {
               <p className="text-xs text-gray-400 mt-1">{t.ad_tillHint}</p>
             </div>
             <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_varianceFlag}</label>
+              <input
+                type="number" step="1" min="0"
+                value={settings.close_variance_flag ?? 10}
+                onChange={e => set('close_variance_flag', e.target.value)} onBlur={e => set('close_variance_flag', parseFloat(e.target.value) || 0)} onFocus={e => e.target.select()}
+                className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+              <p className="text-xs text-gray-400 mt-1">{t.settings_varianceFlagHint}</p>
+            </div>
+            <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_currency}</label>
               <select
                 value={settings.currency || 'CAD'}
@@ -581,7 +592,7 @@ export default function AdminSettings({ section = 'salon' }) {
             <input
               type="email"
               value={newNotifyEmail}
-              onChange={e => { setNewNotifyEmail(e.target.value); setNotifyError('') }}
+              onChange={e => { setNewNotifyEmail(emailCase(e.target.value)); setNotifyError('') }}
               placeholder={fill(t.ad_eg, { x: 'owner@salon.com' })}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
             />

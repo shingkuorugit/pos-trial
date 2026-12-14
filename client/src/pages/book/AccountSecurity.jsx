@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Loader2, MailCheck, Mail, Check, LogOut, Download, Trash2 } from 'lucide-react'
 import { bookingApi, getSession, saveContact } from './bookingApi.js'
 import { PasswordInput } from './AccountForms.jsx'
+import { emailCase } from '../../utils/textCase.mjs'
 
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
@@ -98,7 +99,7 @@ export function ChangeEmail({ onChanged }) {
         <form onSubmit={request} className="flex flex-col gap-2.5">
           <p className="font-medium text-gray-900 flex items-center gap-1.5"><Mail size={16} className="text-pink-600" /> Change email</p>
           <p className="text-xs text-gray-500">This is also your login. We email a code to the new address first.</p>
-          <input required type="email" autoComplete="email" placeholder="New email" value={email} onChange={e => setEmail(e.target.value)} className={INPUT} />
+          <input required type="email" autoComplete="email" placeholder="New email" value={email} onChange={e => setEmail(emailCase(e.target.value))} className={INPUT} />
           <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" placeholder="Your password" />
           {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
           <div className="flex gap-2">

@@ -15,6 +15,7 @@ import Switch from '../components/Switch.jsx'
 import AllTechsSwitch from '../components/AllTechsSwitch.jsx'
 import { toast } from '../components/Toast.jsx'
 import { useDragSort, moveItem, DragHandle, OrderArrows } from '../components/DragSort.jsx'
+import { emailCase, nameCase } from '../utils/textCase.mjs'
 
 
 const ROLE_COLORS = {
@@ -86,7 +87,7 @@ function TechEditForm({ draft, setDraft, onSave, onCancel, title }) {
           <input
             required autoFocus
             value={draft.name}
-            onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}
+            onChange={e => setDraft(d => ({ ...d, name: nameCase(e.target.value) }))}
             placeholder="e.g. Amy Nguyen"
             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
           />
@@ -392,7 +393,6 @@ export default function StaffSettings({ section = 'techs' }) {
     <div className="max-w-xl mx-auto">
       {section === 'techs' && <>
       <SetupReviewBanner area="techs" />
-      <AllTechsSwitch />
 
       {/* ── Tech Profiles ─────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between gap-3 mb-6">
@@ -411,6 +411,8 @@ export default function StaffSettings({ section = 'techs' }) {
           <Plus size={16} /> {t.staff_addTech}
         </button>
       </div>
+
+      <AllTechsSwitch />
 
       <div className="flex flex-col gap-3 mb-10">
         {editingId === 'new' && (
@@ -512,7 +514,7 @@ export default function StaffSettings({ section = 'techs' }) {
                 <input
                   required autoFocus
                   value={loginDraft.name}
-                  onChange={e => setLoginDraft(d => ({ ...d, name: e.target.value }))}
+                  onChange={e => setLoginDraft(d => ({ ...d, name: nameCase(e.target.value) }))}
                   placeholder="e.g. Amy Nguyen"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                 />
@@ -522,7 +524,7 @@ export default function StaffSettings({ section = 'techs' }) {
                 <input
                   required type="email"
                   value={loginDraft.email}
-                  onChange={e => setLoginDraft(d => ({ ...d, email: e.target.value }))}
+                  onChange={e => setLoginDraft(d => ({ ...d, email: emailCase(e.target.value) }))}
                   placeholder="e.g. amy@salon.com"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                 />

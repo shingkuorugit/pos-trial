@@ -1,4 +1,5 @@
-import { salonToUtc } from '../../utils/schedule.mjs'
+import { salonToUtc, daysBetween } from '../../utils/schedule.mjs'
+import { torontoToday } from '../../utils/calculations.js'
 import { buildIcs } from '../../utils/icsFile.mjs'
 
 // Helpers for the brand-colour visit card (VisitCard.jsx), shared by My Appointments
@@ -46,4 +47,11 @@ export function withText(guests) {
   if (names.length === 1) return `with ${label(names[0])}`
   if (names.length === 2) return `with ${label(names[0])} & ${label(names[1])}`
   return `with ${names.length} professionals`
+}
+
+/** "Today", "Tomorrow", "in 3 days" (calendar days from the salon's today); '' for a past date. */
+export function countdownText(date, today = torontoToday()) {
+  const n = daysBetween(today, date)
+  if (n < 0 || Number.isNaN(n)) return ''
+  return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `in ${n} days`
 }

@@ -3,8 +3,8 @@ import { Globe, Heart, Clock, Ban, AlertCircle, AlertTriangle, Utensils } from '
 import { formatMinutes, salonNowMinutes } from '../../utils/schedule.mjs'
 import { STATUS_STYLE, BLOCK_STYLE, CLEANUP_HATCH, layoutLanes, formatRange, needsPrice } from '../../utils/calendar.js'
 
-const HOUR_PX = 72
-const PX_PER_MIN = HOUR_PX / 60
+import { textSizes, hourPx as hourPxFor, linesFor } from '../../utils/calendarView.mjs'
+
 const SNAP = 15
 const LONG_PRESS_MS = 350
 
@@ -14,8 +14,11 @@ const LONG_PRESS_MS = 350
  */
 export default function CalendarGrid({
   columns, events, startMin, endMin, today, scrollToMin, priceTbdLabel = 'Price TBD', newLabel = 'NEW', newTitle = 'New client: first visit', anyLabel = 'ANY', anyTitle = 'Any professional: can be moved to another tech',
-  onSlotClick, onEventClick, onEventDrop, onHeaderClick,
+  onSlotClick, onEventClick, onEventDrop, onHeaderClick, isSolo, textSize = 'sm', rowSize = 'normal',
 }) {
+  const HOUR_PX = hourPxFor(rowSize)
+  const PX_PER_MIN = HOUR_PX / 60
+  const sz = textSizes(textSize)
   const scrollRef = useRef(null)
   const colRefs = useRef([])
   const dragRef = useRef(null)
@@ -36,7 +39,7 @@ export default function CalendarGrid({
   useLayoutEffect(() => {
     if (!scrollRef.current || scrollToMin == null) return
     scrollRef.current.scrollTop = Math.max(0, (scrollToMin - startMin) * PX_PER_MIN - 48)
-  }, [scrollToMin, startMin])
+  }, [scrollToMin, startMin, HOUR_PX]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // While dragging with touch, stop the page from scrolling
   useEffect(() => {
@@ -56,7 +59,8 @@ export default function CalendarGrid({
 
   // The services that move together with a dragged one (same visit, same guest): the drag preview covers all of them.
   function visitSpan(ev) {
-    if (ev.kind !== 'appt') return { lo: 0, hi: ev.end - ev.start }
+    // A split visit moves one service at a time: the preview is just that service
+    if (ev.kind !== 'appt' || isSolo?.(ev)) return { lo: 0, hi: ev.end - ev.start }
     const same = events.filter(o => o.kind === 'appt' && o.appt.id === ev.appt.id && (o.item?.guest_index ?? 0) === (ev.item?.guest_index ?? 0))
     const from = Math.min(ev.start, ...same.map(o => o.start))
     const to = Math.max(ev.end, ...same.map(o => o.end))
@@ -151,7 +155,7 @@ export default function CalendarGrid({
     >
       <div
         className="grid"
-        style={{ gridTemplateColumns: `52px repeat(${columns.length}, minmax(${columns.length > 4 ? 128 : 160}px, 1fr))` }}
+        style={{ gridTemplateColumns: `${sz.timeCol}px repeat(${columns.length}, minmax(${columns.length > 4 ? sz.colMinMany : sz.colMin}px, 1fr))` }}
       >
         {/* ── Header row ── */}
         <div className="sticky top-0 left-0 z-30 bg-white border-b border-gray-200" />
@@ -163,13 +167,13 @@ export default function CalendarGrid({
             className={`sticky top-0 z-20 bg-white border-b border-l border-gray-200 px-2 py-2 flex items-center gap-2 min-w-0 text-left ${onHeaderClick ? 'hover:bg-gray-50' : 'cursor-default'}`}
           >
             {col.color && (
-              <span className="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-xs font-bold text-gray-800" style={{ background: col.color }}>
+              <span className="rounded-full shrink-0 flex items-center justify-center font-bold text-gray-800" style={{ background: col.color, width: sz.avatar, height: sz.avatar, fontSize: sz.sub }}>
                 {col.initial}
               </span>
             )}
             <span className="min-w-0">
-              <span className={`block text-sm font-semibold truncate ${col.date === today && !col.color ? 'text-pink-700' : 'text-gray-900'}`}>{col.title}</span>
-              {col.subtitle && <span className="block text-[11px] text-gray-500 truncate">{col.subtitle}</span>}
+              <span style={{ fontSize: sz.head }} className={`block font-semibold truncate ${col.date === today && !col.color ? 'text-pink-700' : 'text-gray-900'}`}>{col.title}</span>
+              {col.subtitle && <span style={{ fontSize: sz.sub }} className="block text-gray-500 truncate">{col.subtitle}</span>}
             </span>
           </button>
         ))}
@@ -177,8 +181,8 @@ export default function CalendarGrid({
         {/* ── Time gutter ── */}
         <div className="sticky left-0 z-10 bg-white" style={{ height }}>
           {hours.map(m => (
-            <span key={m} className="absolute right-1.5 -translate-y-1/2 text-[11px] text-gray-400 whitespace-nowrap"
-              style={{ top: (m - startMin) * PX_PER_MIN }}>
+            <span key={m} className="absolute right-1.5 -translate-y-1/2 text-gray-500 whitespace-nowrap"
+              style={{ top: (m - startMin) * PX_PER_MIN, fontSize: sz.gutter }}>
               {m === startMin ? '' : formatMinutes(m)}
             </span>
           ))}
@@ -203,7 +207,7 @@ export default function CalendarGrid({
                   style={{ top: (Math.max(s.start, startMin) - startMin) * PX_PER_MIN, height: (Math.min(s.end, endMin) - Math.max(s.start, startMin)) * PX_PER_MIN }} />
               ))}
               {col.muted && (
-                <div data-slot="1" className="absolute inset-x-0 top-2 text-center text-[11px] font-medium text-gray-400 uppercase tracking-wide">{col.muted}</div>
+                <div data-slot="1" style={{ fontSize: sz.sub }} className="absolute inset-x-0 top-2 text-center font-medium text-gray-400 uppercase tracking-wide">{col.muted}</div>
               )}
               <div className="absolute inset-0 pointer-events-none" style={gridLines} />
 
@@ -237,7 +241,8 @@ export default function CalendarGrid({
                     key={ev.key}
                     ev={ev}
                     top={(ev.start - startMin) * PX_PER_MIN}
-                    height={Math.max((ev.end - ev.start) * PX_PER_MIN - 2, 18)}
+                    height={Math.max((ev.end - ev.start) * PX_PER_MIN - 2, sz.line + 5)}
+                    sz={sz}
                     left={`calc(${(lane * 100) / n}% + 2px)`}
                     width={`calc(${100 / n}% - 4px)`}
                     faded={dragging}
@@ -255,10 +260,11 @@ export default function CalendarGrid({
 
               {ghost && ghost.colKey === col.key && (
                 <div
-                  className="absolute z-20 rounded-md border-2 border-dashed border-pink-500 bg-pink-100/70 pointer-events-none px-1.5 py-0.5 text-[11px] font-semibold text-pink-800"
-                  style={{ top: (ghost.start + (ghost.lo ?? 0) - startMin) * PX_PER_MIN, height: Math.max(((ghost.hi ?? ghost.end - ghost.start) - (ghost.lo ?? 0)) * PX_PER_MIN - 2, 18), left: 2, right: 2 }}
+                  className="absolute z-20 rounded-md border-2 border-dashed border-pink-500 bg-pink-100/70 pointer-events-none px-1.5 py-0.5 font-semibold text-pink-800"
+                  style={{ top: (ghost.start + (ghost.lo ?? 0) - startMin) * PX_PER_MIN, height: Math.max(((ghost.hi ?? ghost.end - ghost.start) - (ghost.lo ?? 0)) * PX_PER_MIN - 2, sz.line + 5), left: 2, right: 2, fontSize: sz.event }}
                 >
                   {formatMinutes(ghost.start + (ghost.lo ?? 0))} – {formatMinutes(ghost.start + (ghost.hi ?? ghost.end - ghost.start))}
+                  {isSolo?.(ghost.ev) && ghost.ev.item?.service_name ? ` · ${ghost.ev.item.service_name}` : ''}
                 </div>
               )}
             </div>
@@ -269,7 +275,7 @@ export default function CalendarGrid({
   )
 }
 
-function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPointerDown, priceTbdLabel, newLabel, newTitle, anyLabel, anyTitle }) {
+function EventBlock({ sz, ev, top, height, left, width, faded, linked, onHover, onPointerDown, priceTbdLabel, newLabel, newTitle, anyLabel, anyTitle }) {
   const isBlock = ev.kind === 'block'
   const status = isBlock ? null : ev.appt.status
   const strip = isBlock ? BLOCK_STYLE.border : (STATUS_STYLE[status] ?? STATUS_STYLE.booked).border
@@ -278,19 +284,21 @@ function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPo
   const tbd = !isBlock && needsPrice(ev.appt, ev.item)
   const range = formatRange(ev.start, ev.end)
   // How many text lines fit (13px each + 4px padding): 30-min bookings get 2 lines
-  const lines = height >= 44 ? 3 : height >= 28 ? 2 : 1
+  const lines = linesFor(height, sz.line)
+  const badge = { fontSize: sz.badge }
+  const ico = Math.round(sz.event * 1.1)
 
   const icons = (
     <>
-      {tbd && <AlertCircle size={12} className="shrink-0 text-white fill-red-600" aria-label={priceTbdLabel} />}
-      {!isBlock && ev.newClient && <span className="shrink-0 text-[9px] font-bold leading-none px-1 py-0.5 rounded bg-white/90 text-pink-700" title={newTitle}>{newLabel}</span>}
-      {!isBlock && ev.item?.flexible && ['booked', 'pending'].includes(status) && <span className="shrink-0 text-[9px] font-bold leading-none px-1 py-0.5 rounded bg-white/90 text-indigo-700" title={anyTitle}>{anyLabel}</span>}
-      {!isBlock && ev.hoursProblem && <AlertTriangle size={11} className="shrink-0 text-white fill-red-600" aria-label="No staff on duty for this booking" />}
-      {!isBlock && ev.techInactive && <AlertTriangle size={11} className="shrink-0 text-white fill-amber-600" aria-label="Staff inactive — reassign this appointment" />}
-      {!isBlock && ev.appt.source === 'online' && <Globe size={10} className="shrink-0" />}
-      {!isBlock && ev.item?.tech_requested && <Heart size={10} className="shrink-0 fill-current" />}
-      {!isBlock && status === 'pending' && <Clock size={10} className="shrink-0" />}
-      {isBlock && (ev.lunch ? <Utensils size={10} className="shrink-0 text-amber-700" /> : <Ban size={10} className="shrink-0" />)}
+      {tbd && <AlertCircle size={ico} className="shrink-0 text-white fill-red-600" aria-label={priceTbdLabel} />}
+      {!isBlock && ev.newClient && <span style={badge} className="shrink-0 font-bold leading-none px-1 py-0.5 rounded bg-white/90 text-pink-700" title={newTitle}>{newLabel}</span>}
+      {!isBlock && ev.item?.flexible && ['booked', 'pending'].includes(status) && <span style={badge} className="shrink-0 font-bold leading-none px-1 py-0.5 rounded bg-white/90 text-indigo-700" title={anyTitle}>{anyLabel}</span>}
+      {!isBlock && ev.hoursProblem && <AlertTriangle size={ico} className="shrink-0 text-white fill-red-600" aria-label="No staff on duty for this booking" />}
+      {!isBlock && ev.techInactive && <AlertTriangle size={ico} className="shrink-0 text-white fill-amber-600" aria-label="Staff inactive — reassign this appointment" />}
+      {!isBlock && ev.appt.source === 'online' && <Globe size={ico} className="shrink-0" />}
+      {!isBlock && ev.item?.tech_requested && <Heart size={ico} className="shrink-0 fill-current" />}
+      {!isBlock && status === 'pending' && <Clock size={ico} className="shrink-0" />}
+      {isBlock && (ev.lunch ? <Utensils size={ico} className="shrink-0 text-amber-700" /> : <Ban size={ico} className="shrink-0" />)}
     </>
   )
   const time = <span className="opacity-80 whitespace-nowrap">{range}</span>
@@ -303,13 +311,13 @@ function EventBlock({ ev, top, height, left, width, faded, linked, onHover, onPo
       onClick={e => e.stopPropagation()}
       onMouseEnter={() => onHover?.(true)}
       onMouseLeave={() => onHover?.(false)}
-      className={`absolute z-10 rounded-md overflow-hidden text-[11px] leading-[13px] px-1.5 py-0.5 shadow-sm transition ${
+      className={`absolute z-10 rounded-md overflow-hidden px-1.5 py-0.5 shadow-sm transition ${
         ev.draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
       } ${faded ? 'opacity-40' : dim ? 'opacity-60' : ''} ${linked ? 'ring-2 ring-gray-800/60 z-[11]' : ''} ${
         ev.hoursProblem ? 'outline-2 outline-red-600 -outline-offset-2' : status === 'pending' ? 'outline-2 outline-dashed outline-amber-500 -outline-offset-2' : ''
       } ${status === 'no_show' ? 'line-through' : ''}`}
       style={{
-        top, height, left, width,
+        top, height, left, width, fontSize: sz.event, lineHeight: `${sz.line}px`,
         background: isBlock
           ? `repeating-linear-gradient(45deg, ${bg}, ${bg} 6px, #f3f4f6 6px, #f3f4f6 12px)`
           : bg,

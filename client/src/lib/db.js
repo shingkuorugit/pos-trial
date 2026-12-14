@@ -8,6 +8,8 @@ import { resizeImageForUpload } from '../utils/imageResize.mjs'
 import { ROTATION_KEYS, effectiveSuggestMode } from '../utils/waitTime.mjs'
 import { buildFairDay } from '../utils/fairDay.js'
 import { planMoves } from '../utils/flexMove.mjs'
+import { planSplit, unitsOf } from '../utils/splitServices.mjs'
+import { buildAddonResolver } from '../utils/addons.mjs'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
 // Supabase returns snake_case. Pages use camelCase for nested objects.
@@ -307,6 +309,12 @@ export const db = {
     if (earned > 0 && slip.clientId) {
       const { data: c } = await supabase.from('clients').select('referral_credits').eq('id', slip.clientId).maybeSingle()
       if (c) await supabase.from('clients').update({ referral_credits: Math.max(0, (c.referral_credits || 0) - earned) }).eq('id', slip.clientId)
+    }
+    // Give back the credits the client spent on this sale
+    const spent = Number(slip.referral_credits_used) || 0
+    if (spent > 0 && slip.clientId) {
+      const { data: c } = await supabase.from('clients').select('referral_credits').eq('id', slip.clientId).maybeSingle()
+      if (c) await supabase.from('clients').update({ referral_credits: (c.referral_credits || 0) + spent }).eq('id', slip.clientId)
     }
     // A sale that paid a calendar appointment: put the appointment back in the chair.
     if (appointmentId) {
@@ -845,6 +853,129 @@ export const db = {
     }
   },
 
+  // ── Split a visit across two techs (utils/splitServices.mjs) ───────────────
+  /** Is the owner switch on? (app_settings.split_offer, default OFF) */
+  async getSplitOfferOn() {
+    const { data } = await supabase.from('app_settings').select('value').eq('key', 'split_offer').maybeSingle()
+    return data?.value === 'true'
+  },
+
+  /** At check-in: { apptId, guestIndex } of the first guest whose services could be split, or null (switch off, nothing flexible). */
+  async findSplitOffer(apptId) {
+    try {
+      if (!(await db.getSplitOfferOn())) return null
+      const full = await db.getAppointment(apptId)
+      const byGuest = new Map()
+      for (const it of full?.items ?? []) if (it.active !== false) byGuest.set(it.guest_index, [...(byGuest.get(it.guest_index) ?? []), it])
+      const g = [...byGuest.entries()].find(([, its]) => its.length > 1 && its.some(i => i.flexible))
+      return g ? { apptId, guestIndex: g[0] } : null
+    } catch { return null }
+  },
+
+  /**
+   * Best way to split one guest's services between techs so the visit ends sooner, or null.
+   * opts: { guestIndex = 0, allowFixed = false (also services with a chosen tech) }
+   * Returns { plan, units, date, techName, serviceName }; plan times are minutes after midnight.
+   */
+  async getSplitPlan(apptId, { guestIndex = 0, allowFixed = false } = {}) {
+    const appt = await db.getAppointment(apptId)
+    if (!appt) return null
+    const mine = (appt.items ?? []).filter(i => i.active !== false && i.guest_index === guestIndex)
+    if (mine.length < 2) return null
+    const date = utcToSalon(mine[0].start_at).date
+    const [techs, techServices, services, categories, offers, exclusions] = await Promise.all([
+      db.getTechs(), db.getTechServices(), db.getServices(), db.getServiceCategories(),
+      db.getMainCategoryAddons(), db.getCategoryAddonExclusions(),
+    ])
+    const active = techs.filter(t => t.is_active)
+    const svcById = new Map(services.map(x => [x.id, x]))
+    const resolver = buildAddonResolver({ services, categories, offers, exclusions })
+    const dayLoad = { date, ...(await db.getDayLoad(date)), flexAny: false }
+    const day = buildFairDay({ dayLoad, date, techs: active, techServices, cleanup: dayLoad.cleanup, excludeApptId: apptId })
+    if (!day) return null
+    // the appointment was left out of the day entirely: put its other guests back as busy time
+    for (const it of appt.items ?? []) {
+      if (it.active === false || it.guest_index === guestIndex || !it.tech_id) continue
+      const c = day.byTech.get(it.tech_id)
+      if (c) c.taken.push({ start: utcToSalon(it.start_at).minutes, end: utcToSalon(it.end_at).minutes, kind: 'appt' })
+    }
+    const rows = mine.map(i => ({
+      id: i.id, serviceId: i.service_id, techId: i.tech_id,
+      start: utcToSalon(i.start_at).minutes, end: utcToSalon(i.end_at).minutes,
+      flexible: Boolean(i.flexible), requested: Boolean(i.tech_requested), price: Number(i.price) || 0,
+      exclusiveGroup: svcById.get(i.service_id)?.exclusive_group || null,
+    }))
+    const isAddonId = id => { const sv = svcById.get(id); return sv ? resolver.isAddon(sv) : false }
+    let units = unitsOf(rows, isAddonId)
+    const qual = new Set(techServices.map(r => `${r.tech_id}:${r.service_id}`))
+    const nowMin = date === torontoToday() ? utcToSalon(new Date()).minutes : 0
+    const from = Math.max(nowMin, units[0].start)
+    let plan = planSplit(day, {
+      units, techId: units[0].techId, from, allowFixed,
+      qualified: (t, sid) => qual.has(`${t}:${sid}`),
+    })
+    // By hand and nothing found: also let add-ons go to another tech on their own (a main + its add-ons is otherwise ONE unit).
+    // An add-on nobody has a "who can do it" row for may be done by anyone, like online booking.
+    let addonsSplit = false
+    if (!plan && allowFixed) {
+      const withRows = new Set(techServices.map(r => r.service_id))
+      const apart = unitsOf(rows, () => false)
+      if (apart.length > units.length) {
+        const p2 = planSplit(day, {
+          units: apart, techId: apart[0].techId, from, allowFixed,
+          qualified: (t, sid) => qual.has(`${t}:${sid}`) || (isAddonId(sid) && !withRows.has(sid)),
+        })
+        if (p2) { plan = p2; units = apart; addonsSplit = true }
+      }
+    }
+    if (!plan) return null
+    return {
+      plan, units, date, addonsSplit,
+      techName: Object.fromEntries(techs.map(t => [t.id, t.name])),
+      serviceName: Object.fromEntries(mine.map(i => [i.id, i.service_name])),
+    }
+  },
+
+  /**
+   * Carry out a plan from getSplitPlan: services that go to another tech first, then the ones that stay
+   * move up. Moved services become fixed (no longer "any"). Puts everything back if one write fails.
+   */
+  async applySplit(apptId, { plan, units }) {
+    const { data: rows, error: readErr } = await supabase.from('appointment_items').select('*').in('id', units.flatMap(u => u.itemIds))
+    if (readErr) throw new Error(readErr.message)
+    const byId = new Map((rows ?? []).map(r => [r.id, r]))
+    const unitBy = new Map(units.map(u => [u.key, u]))
+    const writes = []
+    for (const p of plan.placements) {
+      const u = unitBy.get(p.key)
+      const delta = p.start - u.start
+      if (!p.moved && delta === 0 && p.techId === u.techId) continue
+      for (const id of p.itemIds) {
+        const r = byId.get(id)
+        const shift = iso => new Date(new Date(iso).getTime() + delta * 60000).toISOString()
+        writes.push({
+          id, order: p.moved ? 0 : 1, start: p.start,
+          patch: { tech_id: p.techId, start_at: shift(r.start_at), end_at: shift(r.end_at), ...(p.moved ? { flexible: false } : {}) },
+        })
+      }
+    }
+    writes.sort((a, b) => a.order - b.order || a.start - b.start)
+    const done = []
+    for (const w of writes) {
+      const { error } = await supabase.from('appointment_items').update(w.patch).eq('id', w.id)
+      if (error) {
+        for (const d of done.reverse()) {
+          const r = byId.get(d)
+          await supabase.from('appointment_items').update({ tech_id: r.tech_id, start_at: r.start_at, end_at: r.end_at, flexible: r.flexible ?? false }).eq('id', d)
+        }
+        if (error.code === '23P01') throw overlapError()
+        throw new Error(error.message)
+      }
+      done.push(w.id)
+    }
+    return writes.length
+  },
+
   // ── Staff check-in (Today page; Staff recommendation → wait time) ──────────
   /** tech_checkins rows for a date. [] if migration 206 hasn't been run yet. */
   async getCheckins(date) {
@@ -1076,6 +1207,16 @@ export const db = {
     const { data, error } = await supabase.rpc('tech_finished_early', { p_appointment: appointmentId, p_tech: techId })
     if (error) throw new Error(/tech_finished_early/.test(error.message) ? 'Run migration 059 in the database first.' : error.message)
     return data?.minutes_early ?? null
+  },
+
+  /** Rename the person on ONE appointment (a walk-in / "no name" visit). Never touches the shared Walk-In client record. */
+  async renameAppointmentCustomer(id, name) {
+    const clean = String(name ?? '').trim()
+    if (!clean) throw new Error('Type a name first.')
+    const { error } = await supabase.from('appointments').update({ customer_name: clean }).eq('id', id)
+    if (error) throw new Error(error.message)
+    // The first guest's own label (if one was stored) follows the appointment's name
+    await supabase.from('appointment_items').update({ guest_name: clean }).eq('appointment_id', id).eq('guest_index', 0).not('guest_name', 'is', null)
   },
 
   /** "Arrived" on the In progress list: records when the service really started (null = now). Tracking only (migration 060). */
@@ -1736,6 +1877,22 @@ export const db = {
       .limit(1)
     if (error) console.error('getClose error:', error.message)
     return data?.[0] ?? null
+  },
+
+  /** Raw data behind the "days not closed" badge / list / calendar dots (utils/closeStatus.mjs). */
+  async getCloseStatusData(from, to) {
+    const slipDates = new Set()
+    const PAGE = 1000
+    for (let start = 0; ; start += PAGE) {
+      const { data, error } = await supabase.from('slips').select('date, is_voided')
+        .gte('date', from).lte('date', to).order('date').range(start, start + PAGE - 1)
+      if (error) throw new Error(error.message)
+      for (const r of data ?? []) if (!r.is_voided) slipDates.add(r.date)
+      if (!data || data.length < PAGE) break
+    }
+    const { data: closes, error } = await supabase.from('daily_closes').select('*').gte('date', from).lte('date', to)
+    if (error) throw new Error(error.message)
+    return { slipDates: [...slipDates], closes: closes ?? [] }
   },
 
   async getAllCloses() {

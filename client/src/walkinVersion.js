@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.24.0'
+export const WALKIN_VERSION = '0.29.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,39 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.29.0', notes: [
+    { en: 'Calendar → open a booking: the same Arrived / Start / Finish / No-show buttons as the In progress list (with Now or a typed time), for today’s visits. A walk-in or "no name" booking can now be renamed with the pencil by its name.', vi: 'Lịch → mở một lịch hẹn: có các nút Đã đến / Bắt đầu / Xong / Không đến giống danh sách Đang làm (chọn Ngay bây giờ hoặc nhập giờ), cho các lượt hôm nay. Lịch của khách vãng lai hoặc "không tên" giờ có thể đổi tên bằng biểu tượng bút chì cạnh tên.' },
+  ] },
+  { version: '0.28.1', notes: [
+    { en: 'Calendar → Checkout now opens the In progress list with that client selected (card highlighted, their sale in the cart). A booking that is not on the list yet opens on its services as before', vi: 'Từ Lịch bấm Tính tiền nay mở danh sách Đang làm với đúng khách đó được chọn (thẻ sáng, đơn nằm trong giỏ). Lịch hẹn chưa nằm trong danh sách vẫn mở ở phần dịch vụ như trước' },
+  ] },
+  { version: '0.28.0', notes: [
+    { en: 'New switch in Admin → Checkout: Allow staff to skip the name and phone number (on by default). Turn it off and starting a service or booking a time always asks for a name, then a phone number, with no Skip button. If a customer refuses, staff pick the Walk-In client from the client list', vi: 'Công tắc mới ở Quản trị → Tính tiền: Cho phép bỏ qua tên và số điện thoại (mặc định bật). Tắt đi thì khi bắt đầu làm hoặc đặt giờ luôn hỏi tên rồi số điện thoại, không có nút Bỏ qua. Nếu khách từ chối, nhân viên chọn khách Walk-In trong danh sách khách' },
+  ] },
+  { version: '0.27.2', notes: [
+    { en: 'The big-button booking window (from a calendar slot) and the calendar picker (from the tech list) are now windows about three quarters of the screen, so the menu and the page behind stay visible', vi: 'Cửa sổ đặt lịch nút lớn (từ ô trên lịch) và cửa sổ chọn lịch (từ danh sách thợ) nay chỉ chiếm khoảng ba phần tư màn hình, vẫn thấy menu và trang phía sau' },
+  ] },
+  { version: '0.27.1', notes: [
+    { en: 'Fix: booking a time asked for a phone number even when an existing client (who already has one on file) was picked. It now only asks for a number when the name was just typed or the client is new', vi: 'Sửa lỗi: khi đặt giờ, hệ thống vẫn hỏi số điện thoại dù đã chọn khách cũ có sẵn số. Giờ chỉ hỏi khi chỉ gõ tên hoặc khách mới' },
+  ] },
+  { version: '0.27.0', notes: [
+    { en: 'On the "Who is doing the service?" screen there is now a Pick on the calendar button: the calendar opens in a window showing only the team members who can do the service, and one click chooses the tech and the time together, then the Book it? window appears', vi: 'Ở màn hình "Ai làm dịch vụ?" có thêm nút Chọn trên lịch: lịch mở ra chỉ hiện những thợ làm được dịch vụ đó, bấm một lần là chọn cả thợ và giờ, rồi hiện cửa sổ Đặt lịch?' },
+  ] },
+  { version: '0.26.0', notes: [
+    { en: 'Calendar: clicking a free slot and choosing New appointment now opens the big-button menu as a full-screen window. Pick the services (the clicked tech does them), press Book appointment, and the booking fills the slot that was clicked. The detailed form is still one click away in the slot menu', vi: 'Lịch: bấm vào một ô trống rồi chọn Lịch hẹn mới sẽ mở menu nút lớn dạng cửa sổ toàn màn hình. Chọn dịch vụ (thợ ở cột đã bấm sẽ làm), bấm Đặt lịch hẹn, lịch sẽ vào đúng ô đã bấm. Biểu mẫu chi tiết vẫn có trong menu của ô' },
+  ] },
+  { version: '0.25.3', notes: [
+    { en: 'Loyalty credits now show on their own line in the cart while paying (and the tax shown matches), instead of looking like part of the cash discount', vi: 'Điểm thưởng nay hiện thành một dòng riêng trong giỏ hàng khi thanh toán (và thuế hiển thị khớp), không còn trông như một phần giảm giá tiền mặt' },
+  ] },
+  { version: '0.25.2', notes: [
+    { en: '"Any professional" at the checkout now skips techs who are not working or not free right now: it picks someone free (the Next tag first), otherwise whoever is working and frees up soonest', vi: '"Chuyên viên bất kỳ" ở màn hình thanh toán nay bỏ qua thợ không đi làm hoặc đang bận: chọn người đang rảnh (ưu tiên thẻ Kế tiếp), nếu không thì người đang làm việc và rảnh sớm nhất' },
+  ] },
+  { version: '0.25.1', notes: [
+    { en: 'Fix: pressing Start service always asked "Add the customer\'s name?" even when a client was already picked. It now only asks when there really is no name or client', vi: 'Sửa lỗi: bấm Bắt đầu dịch vụ luôn hỏi "Thêm tên khách?" dù đã chọn khách. Nay chỉ hỏi khi thật sự chưa có tên hoặc khách' },
+  ] },
+  { version: '0.25.0', notes: [
+    { en: 'Loyalty credits can now be spent at the new checkout: on the Pay screen, "Use loyalty credits" opens a keypad to type how many credits (any number up to the client\'s balance and the bill), shown as a discount before tax. The slip form\'s + / − is now a text box too. Undoing a sale gives the credits back', vi: 'Nay có thể dùng điểm thưởng ở màn hình thanh toán mới: bấm "Dùng điểm thưởng" rồi nhập số điểm bằng bàn phím (tối đa bằng số điểm của khách và hóa đơn), được tính là giảm giá trước thuế. Phiếu cũ cũng có ô nhập thay cho nút + / −. Hoàn tác đơn hàng sẽ trả điểm lại' },
+  ] },
   { version: '0.24.0', notes: [
     { en: 'In progress now reaches back 7 days. Today has the customers of the day; the new Previous days tab holds visits from earlier days that were never cleared, and turns yellow (with a count) while anything is left there. Clear each one with Pay, No-show or Cancel service. Visits cleared a day or more late are flagged in the activity log for the owner (needs migration 063)', vi: 'Đang làm nay xem lại được 7 ngày. Thẻ Hôm nay có khách hôm nay; thẻ Các ngày trước mới chứa các lượt từ ngày trước chưa được xử lý, và chuyển màu vàng (kèm số lượng) khi còn lượt nào. Xử lý từng lượt bằng Thanh toán, Không đến hoặc Huỷ dịch vụ. Lượt xử lý trễ một ngày trở lên được ghi dấu trong nhật ký hoạt động cho chủ tiệm (cần chạy migration 063)' },
   ] },

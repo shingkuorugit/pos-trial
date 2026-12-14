@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Gift, Loader2, CalendarPlus, Clock, MapPin, CalendarX, ChevronDown } from 'lucide-react'
-import { fmt } from '../../utils/calculations.js'
+import { Loader2, CalendarPlus, Clock, MapPin, CalendarX } from 'lucide-react'
 import { formatDateLabel, formatMinutes } from '../../utils/schedule.mjs'
-import { VisitHero } from './VisitCard.jsx'
-import { HERO_BTN, downloadIcs } from './visitParts.js'
+import { downloadIcs, countdownText } from './visitParts.js'
 import DateTimePicker from './DateTimePicker.jsx'
 import { ChangeRequest } from './ManageBooking.jsx'
-import { BookingSummary } from './BookingPage.jsx'
+import { fmt } from '../../utils/calculations.js'
 import { lastRebookable, visitToItems, visitTech, rebookLink, sinceText, firstOpenings } from '../../utils/rebook.mjs'
 import { bookingApi } from './bookingApi.js'
+import PointsCard from './PointsCard.jsx'
+import { creditsFor, pendingCredits } from '../../utils/pointsBar.mjs'
 
 // Cards for the signed-in client's home (My Appointments). `salon` = booking API config
 // (online menu + techs), `data` = account-me.
@@ -88,43 +88,15 @@ export function WelcomeCard({ loyalty }) {
 }
 
 /** Loyalty credits (only while the salon's loyalty program is on — account-me sends null otherwise). */
-export function RewardsCard({ loyalty, salonName }) {
-  const [how, setHow] = useState(false)
+export function RewardsCard({ loyalty, upcoming = [], salonName }) {
   if (!loyalty) return null
   const { credits, value, spend, goal = 0 } = loyalty
-  const left = Math.max(0, goal - credits)
+  const earning = (upcoming ?? []).filter(u => creditsFor(u.subtotal, spend) > 0)
+  const when = earning.length > 1 ? `your next ${earning.length} visits`
+    : earning[0]?.date ? `your ${formatDateLabel(earning[0].date, { month: 'short', day: 'numeric' })} visit` : 'your next visit'
   return (
-    <div className={`${CARD} p-5`}>
-      <div className="flex items-center justify-between gap-3">
-        <p className="flex items-center gap-2 font-semibold text-gray-900"><Gift size={18} className="text-pink-700" /> {salonName ? `${salonName} Rewards` : 'Rewards'}</p>
-        <button type="button" onClick={() => setHow(h => !h)} className="text-sm text-pink-700 underline">{how ? 'Close' : 'How it works'}</button>
-      </div>
-      <p className="mt-3"><span className="text-4xl font-bold text-gray-900">{credits}</span> <span className="text-gray-500">credit{credits === 1 ? '' : 's'}</span></p>
-      {goal > 0 ? (
-        <>
-          {/* Progress to the owner's reward goal (Admin -> Loyalty -> Reward goal); credits can still be used any time */}
-          <div className="mt-3 h-2.5 rounded-full bg-pink-100 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={Math.min(credits, goal)}>
-            <div className="h-full rounded-full bg-pink-700 transition-all" style={{ width: `${Math.max(credits > 0 ? 4 : 0, Math.min(100, (credits / goal) * 100))}%` }} />
-          </div>
-          <p className="text-sm text-gray-700 mt-2">
-            {left === 0
-              ? <>Goal reached{value > 0 ? <>: <strong>{fmt(credits * value)} off</strong></> : ''}. Just ask at checkout.</>
-              : <><strong>{left} more credit{left === 1 ? '' : 's'}</strong>{value > 0 ? ` to ${fmt(goal * value)} off` : ' to your goal'}{spend > 0 ? ` (about $${(left * spend).toFixed(0)} more in services)` : ''}.</>}
-          </p>
-        </>
-      ) : value > 0 && (
-        <p className="text-sm text-gray-700 mt-1">
-          {credits > 0 ? <>Worth <strong>{fmt(credits * value)} off</strong>. Just ask at checkout.</> : `Each credit is worth ${fmt(value)} off a visit.`}
-        </p>
-      )}
-      {how && (
-        <p className="text-sm text-gray-600 bg-gray-50 rounded-xl px-3 py-2.5 mt-3">
-          {spend > 0 ? `You earn 1 credit for every $${spend.toFixed(0)} you spend on services. ` : 'The salon adds credits to your account. '}
-          {value > 0 ? `Each credit takes ${fmt(value)} off a visit; tell us at checkout when you'd like to use them` : 'Ask at checkout to use them'}
-          {goal > 0 ? ', any time. You don\'t have to wait for the goal.' : '.'}
-        </p>
-      )}
-    </div>
+    <PointsCard earned={credits} pending={pendingCredits(earning, spend)} goal={goal} value={value} spend={spend}
+      when={when} title={salonName ? `${salonName} Rewards` : 'Your credits'} />
   )
 }
 
@@ -174,7 +146,6 @@ export function RecentVisits({ data, salon }) {
  */
 export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCancelled }) {
   const [mode, setMode] = useState(null) // 'reschedule' | 'cancel' | 'request' | null
-  const [details, setDetails] = useState(false) // full booking summary (booking ID, times, prices)
   const [slot, setSlot] = useState(null)
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -199,34 +170,87 @@ export function NextVisitCard({ booking, salon, cutoffHours, onRescheduled, onCa
     }
   }
 
-  const btn = HERO_BTN
+  const guests = booking.guests ?? []
+  const minutes = (booking.end ?? booking.start) - booking.start
+  const varies = guests.some(g => g.services.some(x => !(x.price > 0)))
+  const money = (n, v) => (!v ? fmt(n) : n > 0 ? `${fmt(n)} + TBD` : 'TBD')
+  const taxRate = booking.taxRate ?? 0
+  const subtotal = booking.subtotal ?? booking.total
+  const pickMode = () => { setError(''); setMode(m => (m === (canReschedule ? 'reschedule' : 'request') ? null : canReschedule ? 'reschedule' : 'request')) }
+  const actionBtn = 'flex flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-3 text-sm font-semibold text-center leading-tight'
   return (
     <div className="flex flex-col gap-3">
-      <VisitHero
-        eyebrow="Your next visit"
-        booking={booking}
-        salon={salon}
-        onToggle={() => setDetails(d => !d)}
-        expanded={details}
-        corner={(
-          <span className="flex items-center gap-2">
-            {booking.status === 'pending' && <span className="text-[11px] font-semibold rounded-full bg-amber-100 text-amber-900 px-2.5 py-1">Waiting for the salon to confirm</span>}
-            <span className="flex items-center gap-0.5 text-xs font-semibold text-pink-100">{details ? 'Hide' : 'Details'} <ChevronDown size={14} className={`transition-transform ${details ? 'rotate-180' : ''}`} /></span>
-          </span>
-        )}
-      >
-        <div className="mt-4 grid grid-cols-3 gap-2">
-          <button type="button" onClick={() => downloadIcs(booking, salon)} className={btn}><CalendarPlus size={20} /> Add to calendar</button>
-          <button type="button" onClick={() => { setError(''); setMode(m => (m === (canReschedule ? 'reschedule' : 'request') ? null : canReschedule ? 'reschedule' : 'request')) }} className={btn}><Clock size={20} /> Reschedule</button>
-          {salon?.directionsUrl
-            ? <a href={salon.directionsUrl} target="_blank" rel="noopener noreferrer" className={btn}><MapPin size={20} /> Directions</a>
-            : <span className={`${btn} opacity-50`} title="The salon hasn't added its address yet"><MapPin size={20} /> Directions</span>}
+      {/* One card: brand-colour header + the schedule and buttons below it */}
+      <div className="rounded-2xl overflow-hidden border border-gray-200 bg-white">
+        <div className="bg-pink-800 text-white p-5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-pink-100">Your next visit</p>
+            <span className="flex items-center gap-2">
+              {booking.status === 'pending' && <span className="text-[11px] font-semibold rounded-full bg-amber-100 text-amber-900 px-2.5 py-1">Waiting for the salon to confirm</span>}
+              {countdownText(booking.date, salon?.today) && <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">{countdownText(booking.date, salon?.today)}</span>}
+            </span>
+          </div>
+          <h2 className="book-heading text-3xl font-semibold mt-3">{formatDateLabel(booking.date, { weekday: 'short', month: 'short', day: 'numeric' })}</h2>
+          <p className="text-lg font-semibold mt-1">
+            {formatMinutes(booking.start)}{minutes > 0 ? ` · ${minutes} min` : ''}{guests.length > 1 ? ` · ${guests.length} guests` : ''}
+          </p>
         </div>
-        <button type="button" onClick={() => { setError(''); setMode(m => (m === 'cancel' || m === 'request' ? null : canCancel ? 'cancel' : 'request')) }}
-          className="mt-4 block mx-auto text-sm text-pink-100 underline hover:text-white">Need to cancel?</button>
-      </VisitHero>
 
-      {details && <BookingSummary summary={booking} />}
+        <div className="p-5">
+          {(
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-lg font-semibold text-gray-900">Your schedule</p>
+                {minutes > 0 && <span className="rounded-full bg-pink-50 px-3 py-1 text-sm font-semibold text-gray-700">{minutes} min visit</span>}
+              </div>
+              {guests.map((g, gi) => {
+                const first = g.services[0]
+                const dur = (g.services[g.services.length - 1]?.end ?? first?.start) - (first?.start ?? 0)
+                const techs = [...new Set(g.services.map(s => s.tech).filter(Boolean))]
+                return (
+                  <div key={g.index} className={`mt-4 ${gi > 0 ? 'pt-4 border-t border-gray-100' : ''}`}>
+                    {guests.length > 1 && <p className="text-xs font-semibold text-pink-700 uppercase tracking-[0.12em] mb-2">{g.name}</p>}
+                    <div className="flex gap-4">
+                      <div className="w-20 shrink-0">
+                        <p className="font-semibold text-gray-900">{formatMinutes(first.start)}</p>
+                        {dur > 0 && <p className="text-sm text-gray-500">{dur} min</p>}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        {g.services.map((s, i) => (
+                          <div key={i} className="flex justify-between gap-3 text-gray-900">
+                            <span>{s.name}</span>
+                            <span className="whitespace-nowrap">{s.price > 0 ? fmt(s.price) : 'TBD'}</span>
+                          </div>
+                        ))}
+                        {techs.length > 0 && <p className="text-sm text-gray-500 mt-0.5">with {techs.map(x => (x === 'Any professional' ? 'Any professional' : x)).join(', ')}</p>}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+              <div className="mt-4 pt-4 border-t border-gray-100">
+                <div className="flex justify-between text-lg font-bold text-gray-900"><span>Total</span><span>{money(booking.total, varies)}</span></div>
+                <p className="text-sm text-gray-500">
+                  {taxRate > 0 ? `${money(subtotal, varies)} + ${varies && !(booking.taxAmount > 0) ? 'TBD' : fmt(booking.taxAmount ?? 0)} tax · ` : ''}paid at the salon
+                </p>
+              </div>
+            </>
+          )}
+
+          <div className={`mt-4 grid grid-cols-3 gap-2`}>
+            <button type="button" onClick={pickMode} className={`${actionBtn} border-pink-800 bg-pink-800 text-white`}><Clock size={20} /> Reschedule</button>
+            <button type="button" onClick={() => downloadIcs(booking, salon)} className={`${actionBtn} border-gray-200 bg-white text-pink-800 hover:bg-pink-50`}><CalendarPlus size={20} /> Add to calendar</button>
+            {salon?.directionsUrl
+              ? <a href={salon.directionsUrl} target="_blank" rel="noopener noreferrer" className={`${actionBtn} border-gray-200 bg-white text-pink-800 hover:bg-pink-50`}><MapPin size={20} /> Directions</a>
+              : <span className={`${actionBtn} border-gray-200 bg-white text-pink-800 opacity-50`} title="The salon hasn't added its address yet"><MapPin size={20} /> Directions</span>}
+          </div>
+          <div className="mt-4 flex items-center justify-between gap-3 text-sm">
+            <span className="text-gray-600">{booking.code && <>Booking ID <span className="font-mono font-bold text-gray-900 tracking-wider select-all">{booking.code}</span></>}</span>
+            <button type="button" onClick={() => { setError(''); setMode(m => (m === 'cancel' || m === 'request' ? null : canCancel ? 'cancel' : 'request')) }}
+              className="text-gray-700 underline hover:text-gray-900">Need to cancel?</button>
+          </div>
+        </div>
+      </div>
 
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
 

@@ -381,7 +381,6 @@ export default function Services() {
   return (
     <div>
       <SetupReviewBanner area="services" />
-      <AllTechsSwitch onChanged={async () => setTechServices(await db.getTechServices())} />
       {techsNoServices.length > 0 && services.length > 0 && (
         <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           <AlertTriangle size={16} className="mt-0.5 shrink-0" />
@@ -444,6 +443,8 @@ export default function Services() {
           </button>
         </div>
       </div>
+
+      <AllTechsSwitch onChanged={async () => setTechServices(await db.getTechServices())} />
 
       <p className="text-sm text-gray-500 mb-6 flex flex-wrap items-center gap-x-3 gap-y-1">
         <span>{t.hint_servicesBoth}</span>

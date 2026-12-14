@@ -4,6 +4,7 @@ import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import { resetZoom } from '../../utils/resetZoom.js'
 import { matchClients } from '../../utils/clientMatch.mjs'
+import { nameCase } from '../../utils/textCase.mjs'
 
 /**
  * "Add name": type a name and the client list is searched as you type — tap a match to attach
@@ -37,7 +38,7 @@ export default function NameStep({ initial = '', onSave, onPick, onCancel }) {
         </div>
         <div className="flex gap-3">
           {/* Tap the box to open the keyboard. */}
-          <input value={name} onChange={e => setName(e.target.value)} placeholder={t.wk_namePlaceholder}
+          <input value={name} onChange={e => setName(nameCase(e.target.value))} placeholder={t.wk_namePlaceholder}
             autoComplete="off" autoCapitalize="words" enterKeyHint="done" maxLength={60}
             className="flex-1 min-w-0 min-h-14 rounded-2xl border-2 border-gray-300 px-4 focus:outline-none focus:border-pink-500" style={{ fontSize: 'max(16px, 1.5rem)' }} />
           <button type="submit" disabled={!name.trim()}

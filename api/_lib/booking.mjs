@@ -17,6 +17,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { addDays, salonToUtc, utcToSalon, techColor, formatTime, fromMinutes } from '../../client/src/utils/schedule.mjs'
 import { buildIcs } from '../../client/src/utils/icsFile.mjs'
+import { nameCase, emailCase } from '../../client/src/utils/textCase.mjs'
 import { buildDay, findStartTimes, assignAt } from '../../client/src/utils/availability.mjs'
 import { summarizeDays } from '../../client/src/utils/dayLoad.mjs'
 import { planMoves } from '../../client/src/utils/flexMove.mjs'
@@ -134,7 +135,7 @@ async function loadSettings(admin) {
     enabled: s.booking_enabled === 'true',
     salonName: s.salon_name || 'Nail Salon',
     interval: Math.max(5, num(s.booking_slot_interval_min, 15)),
-    minNotice: Math.max(0, num(s.booking_min_notice_min, 120)),
+    minNotice: Math.max(0, num(s.booking_min_notice_min, 0)),
     maxAdvance: Math.max(1, num(s.booking_max_advance_days, 60)),
     cutoffHours: Math.max(0, num(s.booking_cancel_cutoff_hours, 24)),
     // Owner switch (Online booking → rules): clients may cancel online any time before the visit starts,
@@ -230,7 +231,7 @@ export function claimFor(settings, summary) {
   const credits = Math.floor((Number(summary?.subtotal) || 0) / settings.loyaltySpend)
   const goal = settings.loyaltyGoal
   const goalText = goal > 0 && settings.loyaltyValue > 0 ? `Reach ${goal} credits for $${(goal * settings.loyaltyValue).toFixed(2).replace(/\.00$/, '')} off a visit.` : ''
-  return { credits, goalText, value: settings.loyaltyValue }
+  return { credits, goalText, value: settings.loyaltyValue, goal: goal > 0 ? goal : 0 }
 }
 
 function salonFor(settings) {
@@ -512,7 +513,8 @@ async function findOrCreateClient(admin, { name, phone, email }) {
     if (!match.email && email && !(await hasVisits(admin, match.id))) await admin.from('clients').update({ email }).eq('id', match.id)
     return match.id
   }
-  return insertClient(admin, { name, phone, email })
+  // New client records are stored tidy even if the browser sent odd capitals
+  return insertClient(admin, { name: nameCase(name), phone, email: email ? emailCase(email) : email })
 }
 
 async function insertClient(admin, { name, phone, email }) {
@@ -679,6 +681,7 @@ function profileOf(acct) {
     google: !!acct.google_sub,
     preferredTechIds: acct.client.preferred_tech_ids ?? [],
     marketingOptIn: !!acct.client.marketing_opt_in,
+    birthday: acct.client.birthday ?? '', // 'MM-DD' (066), set by the client
     clientNotes: acct.client.client_notes ?? '', // "Notes for staff" the client wrote themselves (053)
     marketingConsentAt: acct.client.marketing_consent_at ?? null,
   }
@@ -696,7 +699,7 @@ export function summarize(appt, techMap, allTechs, taxRate = 0) {
   for (const it of items) {
     let g = guests.find(x => x.index === it.guest_index)
     if (!g) {
-      g = { index: it.guest_index, name: it.guest_index === 0 ? appt.customer_name : (it.guest_name || `Guest ${it.guest_index + 1}`), services: [] }
+      g = { index: it.guest_index, name: it.guest_index === 0 ? (it.guest_name || appt.customer_name) : (it.guest_name || `Guest ${it.guest_index + 1}`), services: [] }
       guests.push(g)
     }
     const s = utcToSalon(it.start_at)
@@ -823,7 +826,8 @@ function itemRows(appointmentId, guests, assignment, date, flexAny = false) {
     return {
       appointment_id: appointmentId,
       guest_index: a.gi,
-      guest_name: a.gi > 0 ? (g.name || null) : null,
+      // Guest 0 is the person booking; it only carries a name when they booked for someone else and left themselves out
+      guest_name: g.name || null,
       service_id: l.serviceId,
       service_name: l.name,
       tech_id: a.techId,
@@ -920,7 +924,7 @@ const actions = {
       cutoffHours: settings.cutoffHours,
       taxRate: settings.taxRate,
       // "+N credits with this visit" on the confirmation (only while the loyalty program is on)
-      loyalty: settings.loyaltyOn && settings.loyaltySpend > 0 ? { spend: settings.loyaltySpend, value: settings.loyaltyValue } : null,
+      loyalty: settings.loyaltyOn && settings.loyaltySpend > 0 ? { spend: settings.loyaltySpend, value: settings.loyaltyValue, goal: settings.loyaltyGoal } : null,
       today: w.today,
       lastDate: w.lastDate,
       services: sortServices(catalog.services, settings.categoryOrder).map(s => ({
@@ -1061,6 +1065,19 @@ const actions = {
       if (!row || (row.items ?? []).length === 0) {
         await recordHit(admin, ipKey)
         throw new PublicError(404, "We couldn't find a booking with that ID. Check the code, or search by phone number instead.")
+      }
+      // From the "Manage booking" pop-up: the phone or email booked with must match too. Same answer as
+      // "not found", so nobody can tell a real ID from a wrong contact.
+      const contact = String(body.contact ?? '').trim().slice(0, 120)
+      if (contact) {
+        const digits = phoneDigits(contact)
+        const same = contact.includes('@')
+          ? normEmail(contact) === normEmail(row.customer_email ?? '')
+          : digits.length >= 6 && digits === phoneDigits(row.customer_phone)
+        if (!same) {
+          await recordHit(admin, ipKey)
+          throw new PublicError(404, "We couldn't find a booking with that ID and phone or email. Check them and try again.")
+        }
       }
       if (row.status === 'cancelled') throw new PublicError(404, 'This booking was cancelled.')
       mine = [row]
@@ -1316,8 +1333,16 @@ const actions = {
       if (note.length > 500) throw new PublicError(400, 'Please keep your note under 500 characters.')
       patch.client_notes = note || null
     }
+    if (body.birthday !== undefined) {
+      const b = String(body.birthday ?? '').trim()
+      const [mm, dd] = b.split('-').map(Number)
+      const days = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+      if (b && !(/^\d{2}-\d{2}$/.test(b) && mm >= 1 && mm <= 12 && dd >= 1 && dd <= days[mm - 1])) throw new PublicError(400, 'Please pick a real month and day.')
+      patch.birthday = b || null
+    }
     if (Object.keys(patch).length) {
       const { error } = await admin.from('clients').update(patch).eq('id', acct.client.id)
+      if (error && /birthday/.test(error.message)) throw new PublicError(503, "Birthdays can't be saved yet. Please ask the salon to finish updating the system.")
       if (error) throw new Error(`profile update: ${error.message}`)
     }
     const fresh = await loadSession(admin, body.session)
@@ -1646,7 +1671,13 @@ async function googleAccountFor(admin, g, hintClientId = null) {
   }
   let { data: acct } = await admin.from('client_accounts').select('id').eq('google_sub', g.sub).maybeSingle()
   if (acct) return acct.id
-  ;({ data: acct } = await admin.from('client_accounts').select('id, google_sub, email_verified_at').eq('email', g.email).maybeSingle())
+  let byEmail = await admin.from('client_accounts').select('id, google_sub, email_verified_at').eq('email', g.email).maybeSingle()
+  if (byEmail.error && /email_verified_at/.test(byEmail.error.message)) { // 046 not run yet: nobody is verified
+    byEmail = await admin.from('client_accounts').select('id, google_sub').eq('email', g.email).maybeSingle()
+  }
+  // A failed lookup must never look like "no account yet" (that tried to create a duplicate login)
+  if (byEmail.error) throw new Error(`google account lookup: ${byEmail.error.message}`)
+  acct = byEmail.data
   if (acct) {
     if (acct.google_sub) return null // that login already belongs to a different Google account
     // Google has just proved they own this inbox. If nobody had verified it before, whoever set the

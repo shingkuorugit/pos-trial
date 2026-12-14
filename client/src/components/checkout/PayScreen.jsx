@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { isLoyaltyOn } from '../../hooks/useLoyalty.js'
-import { X, CheckCircle2, Banknote, CreditCard, Gift, Send, Split } from 'lucide-react'
+import { X, CheckCircle2, Banknote, CreditCard, Gift, Send, Split, Star } from 'lucide-react'
 import { db } from '../../lib/db.js'
 import { useAuth } from '../../context/AuthContext'
 import { useLanguage } from '../../context/LanguageContext'
 import { pressKey } from '../../utils/keypad.mjs'
 import { subtotalOf, discountOf } from '../../utils/checkoutCart.mjs'
-import { computeSale, dueWith, splitTip, cashQuickAmounts, cashHandover, buildSlip, ELECTRONIC_TIP_METHODS } from '../../utils/checkoutPay.mjs'
+import { computeSale, dueWith, maxCreditsFor, creditsWorth, splitTip, cashQuickAmounts, cashHandover, buildSlip, ELECTRONIC_TIP_METHODS } from '../../utils/checkoutPay.mjs'
 import { fmt, torontoToday } from '../../utils/calculations.js'
 import { fill } from '../../utils/adminTranslations.js'
 import { stepSizes, bigSizes } from '../../utils/viewSize.mjs'
@@ -19,7 +19,7 @@ import NumberPad from './NumberPad.jsx'
  * Saving creates a normal slip (db.addSlip), so payroll, daily close and reports
  * are unchanged. onSaved(slip) runs once the slip exists.
  */
-export default function PayScreen({ cart, techs, services, settings, taxRate, collector = null, onSaved, onNewCustomer, onPreview, view = 'medium' }) {
+export default function PayScreen({ cart, techs, services, settings, taxRate, collector = null, onSaved, onNewCustomer, onPreview, view = 'medium', registerBack = null }) {
   const { user } = useAuth()
   const { t } = useLanguage()
   const z = stepSizes(view)
@@ -46,16 +46,31 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
   // Keypad screens fill the height they are given (the pad shrinks to fit), so every button is visible without scrolling.
   const root = `mx-auto ${z.wrap} flex flex-col ${z.gap} lg:h-full lg:min-h-0`
   const methodLabel = { cash: t.wk_cash, credit: t.wk_credit, debit: t.wk_debit, gift_card: t.wk_giftCard, etransfer: t.wk_eTransfer }
-  const args = { subtotal: subtotalOf(cart), discount: discountOf(cart), taxRate, settings, pays }
+  // Loyalty credits the client spends on this sale (typed on the Credits screen): an extra discount before tax
+  const [credits, setCredits] = useState(0)
+  const [balance, setBalance] = useState(0)
+  const creditValue = parseFloat(settings?.loyalty_credit_value) || 0
+  const clientId = cart.client?.id ?? null
+  const loyaltyOn = isLoyaltyOn(settings)
+  useEffect(() => {
+    if (!loyaltyOn || !clientId) return undefined
+    let live = true
+    db.getClientById(clientId).then(c => { if (live) setBalance(Math.max(0, Math.floor(Number(c?.referral_credits) || 0))) }).catch(() => {})
+    return () => { live = false }
+  }, [loyaltyOn, clientId])
+  const manualDiscount = discountOf(cart)
+  const maxCredits = loyaltyOn && clientId ? maxCreditsFor({ balance, value: creditValue, subtotal: subtotalOf(cart), discount: manualDiscount }) : 0
+  const creditAmt = creditsWorth(credits, creditValue)
+  const args = { subtotal: subtotalOf(cart), discount: manualDiscount + creditAmt, taxRate, settings, pays }
   const sale = computeSale(args)
   const remaining = sale.remaining
   const cashDue = dueWith(args, 'cash')
   // What the cart panel should show: the bill as it will be with the method being paid (cash discount, card fee).
   const previewPays = method && step !== 'choose' ? [...pays, { method, base: method === 'credit' ? sale.remaining : 0, tip: 0 }] : pays
   const preview = computeSale({ ...args, pays: previewPays })
-  const previewKey = `${preview.total}|${preview.cashDiscount}|${preview.cardFee}`
+  const previewKey = `${preview.total}|${preview.cashDiscount}|${preview.cardFee}|${preview.tax}|${credits}|${creditAmt}`
   useEffect(() => {
-    onPreview?.({ total: preview.total, cashDiscount: preview.cashDiscount, cardFee: preview.cardFee })
+    onPreview?.({ total: preview.total, cashDiscount: preview.cashDiscount, cardFee: preview.cardFee, tax: preview.tax, credits, creditAmt })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewKey])
   useEffect(() => () => onPreview?.(null),
@@ -63,6 +78,18 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
   [])
 
   function go(next) { setVal(''); setTipVal(''); setField('given'); setErr(''); setStep(next) }
+
+  // The page's top Back button asks first: from a method's screen (cash, amount, tip, gift) it steps back to the payment options
+  // instead of leaving the payment altogether. true = handled here.
+  useEffect(() => {
+    if (!registerBack) return
+    registerBack(() => {
+      if (step === 'choose' || saved || slipSaved || busy) return false
+      setPending(null); go('choose')
+      return true
+    })
+    return () => registerBack(null)
+  }) // no deps: re-points at the latest state on every render
   function apply(p) { setPays(ps => [...ps, { tip: 0, ...p }]); setPending(null); setMethod(null); go('choose') }
   function needTip(p) {
     if (ELECTRONIC_TIP_METHODS.includes(p.method) && sale.cardTips === 0) { setPending(p); go('tip') } else apply(p)
@@ -101,11 +128,13 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
         cart, techs, services, sale, taxRate, userId: user.id, date: torontoToday(), collectedBy: collector,
         tipByTech: splitTip(cardTipTotal, cart.lines), cashTipByTech: splitTip(sale.cashTips, cart.lines), giftCardNumber: giftNumber, discountReason: 'Discount',
         loyaltySpend: isLoyaltyOn(settings) ? parseFloat(settings?.loyalty_spend_threshold) || 0 : 0,
+        creditsUsed: credits, creditsValue: creditValue,
       })
       const d = steps.current
       if (!d.slip) { d.slip = await db.addSlip(slipData); setSlipSaved(true) }
       if (!d.gift && sale.payment.gift_card > 0 && giftNumber) { await db.redeemGiftCard(giftNumber, sale.payment.gift_card); d.gift = true }
       if (!d.visit && slipData.clientId) { await db.incrementVisit(slipData.clientId).catch(() => {}); d.visit = true }
+      if (!d.redeemed && credits > 0 && slipData.clientId) { await db.redeemReferralCredits(slipData.clientId, credits).catch(() => {}); d.redeemed = true }
       if (!d.credits && slipData.loyalty_credits_earned > 0) { await db.awardLoyaltyCredits(slipData.clientId, slipData.loyalty_credits_earned).catch(() => {}); d.credits = true }
       if (!d.appt && cart.appointmentId) {
         await db.completeAppointment(cart.appointmentId, d.slip.id)
@@ -196,6 +225,32 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
     )
   }
 
+  // ── Loyalty credits: type how many to use ────────────────────────────────
+  if (step === 'credits') {
+    const n = Math.floor(parseFloat(val) || 0)
+    const over = n > maxCredits
+    const ok = !over && n >= 0 && (val !== '' || credits > 0)
+    const apply2 = () => { setCredits(over ? 0 : n); go('choose') }
+    return (
+      <div className={root}>
+        <p className={`text-center ${b.hint} text-gray-600 shrink-0`}>{fill(t.wk_creditsAvail, { n: balance, value: fmt(creditValue) })}</p>
+        <h2 className={`text-center ${z.title} font-bold text-gray-900 shrink-0`}>{t.wk_creditsHow}</h2>
+        <button type="button" onClick={() => setVal(String(maxCredits))} disabled={!maxCredits}
+          className={`${z.btn} shrink-0 rounded-2xl bg-green-50 border-2 border-green-300 font-bold text-green-800 disabled:opacity-40`}>{fill(t.wk_creditsMax, { n: maxCredits, amount: fmt(creditsWorth(maxCredits, creditValue)) })}</button>
+        <div className={`shrink-0 rounded-2xl border-2 px-4 py-2 flex items-baseline justify-between gap-3 bg-white ${over ? 'border-red-300' : 'border-gray-200'}`}>
+          <span className="text-gray-600 font-semibold">{n > 0 && !over ? `−${fmt(creditsWorth(n, creditValue))}` : ''}</span>
+          <span className={`${z.disp} font-bold`}>{val || <span className="text-gray-300">0</span>}</span>
+        </div>
+        {over && <p className="shrink-0 text-center font-semibold text-red-600">{fill(t.wk_creditsOver, { n: maxCredits })}</p>}
+        <NumberPad view={view} fill decimal={false} onKey={k => setVal(v => pressKey(v, k, { decimal: false, maxLen: 5 }))} onEnter={() => { if (ok) apply2() }} />
+        <div className={`grid grid-cols-2 ${z.gap} shrink-0`}>
+          <button type="button" onClick={() => go('choose')} className={ghost}>{t.wk_back}</button>
+          <button type="button" disabled={!ok} onClick={apply2} className={`${big} bg-green-600 text-white hover:bg-green-700 active:bg-green-700`}>{n === 0 ? t.wk_creditsNone : t.wk_ok}</button>
+        </div>
+      </div>
+    )
+  }
+
   // ── Split: amount for one method ───────────────────────────────────────────
   if (step === 'amount' && method) {
     const due = dueWith(args, method)
@@ -263,7 +318,7 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
         <span className={`${b.due} font-bold text-gray-900`}>{fmt(done ? sale.grandTotal : remaining)}</span>
       </div>
 
-      {(pays.length > 0 || sale.cardFee > 0 || sale.cashDiscount > 0) && (
+      {(pays.length > 0 || sale.cardFee > 0 || sale.cashDiscount > 0 || creditAmt > 0) && (
         <div className={`rounded-3xl bg-white border-2 border-gray-200 ${b.lines}`}>
           {pays.map((p, i) => (
             <div key={i} className="flex items-center gap-3 py-1">
@@ -272,6 +327,7 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
               {!busy && !slipSaved && <button type="button" onClick={() => removePay(i)} aria-label={t.wk_remove} className="w-12 h-12 rounded-xl text-red-600 flex items-center justify-center hover:bg-red-50 active:bg-red-50"><X size={26} /></button>}
             </div>
           ))}
+          {creditAmt > 0 && <p className="flex justify-between text-green-700"><span>{fill(t.wk_creditsLine, { n: credits })}</span><span>−{fmt(creditAmt)}</span></p>}
           {sale.cardFee > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_cardFee}</span><span>+{fmt(sale.cardFee)}</span></p>}
           {sale.cashDiscount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_cashDiscount}</span><span>−{fmt(sale.cashDiscount)}</span></p>}
           {sale.tips > 0 && <p className="flex justify-between font-bold text-gray-900 border-t border-gray-100 mt-1 pt-1"><span>{t.wk_grandTotal}</span><span>{fmt(sale.grandTotal)}</span></p>}
@@ -287,6 +343,16 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
         </>
       ) : (
         <>
+          {(maxCredits > 0 || credits > 0) && pays.length === 0 && !slipSaved && (
+            <button type="button" onClick={() => { setVal(credits ? String(credits) : ''); go('credits') }}
+              className="shrink-0 rounded-2xl border-2 border-green-300 bg-green-50 px-4 py-3 flex items-center justify-between gap-3 font-semibold text-green-900 hover:bg-green-100 active:bg-green-100">
+              <span className="flex items-center gap-2"><Star size={22} className="shrink-0" />{credits > 0 ? fill(t.wk_creditsUsing, { n: credits, amount: fmt(creditAmt) }) : fill(t.wk_creditsUse, { n: balance })}</span>
+              <span className="underline text-sm">{credits > 0 ? t.wk_creditsChange : ''}</span>
+            </button>
+          )}
+          {loyaltyOn && clientId && maxCredits === 0 && credits === 0 && pays.length === 0 && (
+            <p className="shrink-0 rounded-2xl border-2 border-gray-200 bg-gray-50 px-4 py-2 flex items-center gap-2 text-gray-500 font-semibold"><Star size={20} className="shrink-0" />{balance > 0 ? t.wk_creditsNoValue : t.wk_creditsNone0}</p>
+          )}
           <h2 className={`${b.hint} shrink-0 font-bold text-gray-700`}>{split ? t.wk_splitOn : t.wk_payHow}</h2>
           {/* The method tiles share the height that is left so they all fit without scrolling, but a row is never taller than 12rem (one wide row of tiles must not stretch the whole screen). */}
           <div className={`${b.tileGrid} lg:flex-1 lg:min-h-0 lg:content-start lg:auto-rows-[minmax(0,12rem)]`}>

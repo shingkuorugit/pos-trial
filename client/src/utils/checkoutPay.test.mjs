@@ -173,3 +173,26 @@ test('buildSlip: loyalty credits like the slip form (subtotal before discount, k
   assert.equal(buildSlip({ ...base, cart: { lines } }).loyalty_credits_earned, 0)
   assert.equal(buildSlip({ ...base, loyaltySpend: 0, cart: { lines, client: { id: 'c1' } } }).loyalty_credits_earned, 0)
 })
+
+test('loyalty credits: typed amount, capped by balance and by the bill, worth $ per credit', async () => {
+  const { maxCreditsFor, creditsWorth, computeSale, buildSlip } = await import('./checkoutPay.mjs')
+  // 1 credit = $0.05: a $20 bill could take 400 credits, but the client only has 120
+  assert.equal(maxCreditsFor({ balance: 120, value: 0.05, subtotal: 20 }), 120)
+  assert.equal(maxCreditsFor({ balance: 1000, value: 0.05, subtotal: 20 }), 400)
+  assert.equal(maxCreditsFor({ balance: 1000, value: 0.05, subtotal: 20, discount: 5 }), 300)
+  assert.equal(maxCreditsFor({ balance: 10, value: 0, subtotal: 20 }), 0)
+  assert.equal(creditsWorth(120, 0.05), 6)
+  // the credits act as a discount before tax
+  const s = computeSale({ subtotal: 50, discount: creditsWorth(100, 0.05), taxRate: 0.13, pays: [] })
+  assert.equal(s.taxable, 45)
+  assert.equal(s.serviceTotal, 50.85)
+  // and are recorded on the slip apart from the staff discount
+  const slip = buildSlip({
+    cart: { lines: [{ id: 'l', serviceId: 's', techId: 't', price: 50 }], client: { id: 'c', name: 'A' } },
+    techs: [{ id: 't', commission_pct: 0.5 }], services: [{ id: 's', price: 50 }], sale: s, taxRate: 0.13, userId: 'u', date: '2026-12-12',
+    creditsUsed: 100, creditsValue: 0.05,
+  })
+  assert.equal(slip.referral_credits_used, 100)
+  assert.equal(slip.referral_discount_amount, 5)
+  assert.equal(slip.discount_amount, 0)
+})

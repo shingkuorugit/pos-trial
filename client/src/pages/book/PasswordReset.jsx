@@ -4,6 +4,7 @@ import { Loader2, MailCheck } from 'lucide-react'
 import BookShell from './BookShell.jsx'
 import { bookingApi, saveSession } from './bookingApi.js'
 import { PasswordInput, PASSWORD_MIN } from './AccountForms.jsx'
+import { emailCase } from '../../utils/textCase.mjs'
 
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
@@ -43,7 +44,7 @@ export function ForgotPassword() {
               <p className="font-semibold text-gray-900">Forgot your password?</p>
               <p className="text-sm text-gray-600 mt-0.5">Enter the email you log in with and we will send you a link to choose a new one.</p>
             </div>
-            <input required type="email" autoComplete="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} className={INPUT} />
+            <input required type="email" autoComplete="email" placeholder="Email" value={email} onChange={e => setEmail(emailCase(e.target.value))} className={INPUT} />
             {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
             <button type="submit" disabled={busy}
               className="w-full bg-pink-600 text-white rounded-xl py-3 font-semibold hover:bg-pink-700 disabled:opacity-60 flex items-center justify-center gap-2">

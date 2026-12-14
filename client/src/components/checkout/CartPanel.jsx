@@ -3,6 +3,7 @@ import { useLanguage } from '../../context/LanguageContext'
 import { groupsOf, subtotalOf, discountOf } from '../../utils/checkoutCart.mjs'
 import { computeSale } from '../../utils/checkoutPay.mjs'
 import { fmt } from '../../utils/calculations.js'
+import { fill } from '../../utils/adminTranslations.js'
 
 /**
  * The cart ("summary"), always visible beside the tiles. On an iPad (landscape)
@@ -18,7 +19,7 @@ const SIZES = {
   large: { head: 'text-3xl', tech: 'text-xl', item: 'text-2xl', sum: 'text-2xl', total: 'text-4xl', extra: 'min-h-16 text-lg', start: 'min-h-16 text-2xl', pay: 'min-h-20 text-4xl' },
 }
 
-export default function CartPanel({ view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, allowEdits = false, paySale = null, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, onRemoveClient, onName, onRemoveName, onStart, onBookTime }) {
+export default function CartPanel({ bookSlot = false, view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, allowEdits = false, paySale = null, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, onRemoveClient, onName, onRemoveName, onStart, onBookTime }) {
   const { t, svcName } = useLanguage()
   const techOf = id => techs.find(x => x.id === id)
   const svcOf = id => services.find(x => x.id === id)
@@ -26,8 +27,8 @@ export default function CartPanel({ view = 'medium', cart, techs, services, taxR
   const subtotal = subtotalOf(cart)
   const discount = discountOf(cart)
   const { tax, serviceTotal: total } = computeSale({ subtotal, discount, taxRate })
-  const hasStart = !!onStart && groups.length > 0 && !cart.appointmentId && !cart.discount
-  const hasBook = !!onBookTime && groups.length > 0 && !cart.appointmentId && !cart.discount
+  const hasStart = !bookSlot && !!onStart && groups.length > 0 && !cart.appointmentId && !cart.discount
+  const hasBook = !bookSlot && !!onBookTime && groups.length > 0 && !cart.appointmentId && !cart.discount
   const z = SIZES[view] ?? SIZES.medium
   const extra = z.extra + ' rounded-2xl border-2 border-gray-200 bg-white px-2 py-1 font-semibold leading-tight text-gray-700 flex items-center justify-center gap-2 hover:bg-pink-50 hover:border-pink-300 active:bg-pink-50 short:flex-col short:gap-0.5 short:px-0.5 short:py-0.5 short:min-h-11 short:text-xs'
 
@@ -86,7 +87,8 @@ export default function CartPanel({ view = 'medium', cart, techs, services, taxR
           <p className="flex justify-between text-gray-500"><span>{t.wk_subtotal}</span><span>{fmt(subtotal)}</span></p>
         )}
         {discount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_discount}{cart.discount?.reason ? ` (${cart.discount.reason})` : ''}</span><span>−{fmt(discount)}</span></p>}
-        {taxRate > 0 && groups.length > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_tax}</span><span>{fmt(tax)}</span></p>}
+        {locked && paySale?.creditAmt > 0 && <p className="flex justify-between text-green-700"><span>{fill(t.wk_creditsLine, { n: paySale.credits })}</span><span>−{fmt(paySale.creditAmt)}</span></p>}
+        {taxRate > 0 && groups.length > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_tax}</span><span>{fmt(locked && paySale ? paySale.tax : tax)}</span></p>}
         {locked && paySale?.cardFee > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_cardFee}</span><span>+{fmt(paySale.cardFee)}</span></p>}
         {locked && paySale?.cashDiscount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_cashDiscount}</span><span>−{fmt(paySale.cashDiscount)}</span></p>}
         <p className={`flex justify-between ${z.total} font-bold text-gray-900 pt-1`}><span>{t.wk_total}</span><span>{fmt(locked && paySale ? paySale.total : total)}</span></p>
@@ -96,7 +98,7 @@ export default function CartPanel({ view = 'medium', cart, techs, services, taxR
       {(!locked || allowEdits) && groups.length > 0 && (
         <div className="px-5 pb-2 grid grid-cols-2 gap-2 short:grid-cols-4 short:px-3 short:gap-1.5 short:pb-1.5">
           <button type="button" onClick={onPrice} className={extra}><Tag size={24} className="short:w-5 short:h-5" />{t.wk_changePrice}</button>
-          <button type="button" onClick={onDiscount} className={extra}><Percent size={24} className="short:w-5 short:h-5" />{t.wk_discount}</button>
+          {!bookSlot && <button type="button" onClick={onDiscount} className={extra}><Percent size={24} className="short:w-5 short:h-5" />{t.wk_discount}</button>}
           <button type="button" onClick={onName} className={extra}><UserPen size={24} className="short:w-5 short:h-5" />{cart.client && !cart.client.created ? t.wk_nameBtn : t.wk_addName}</button>
           <button type="button" onClick={onPhone} className={extra}><Phone size={24} className="short:w-5 short:h-5" />{cart.client ? t.wk_phone : t.wk_addPhone}</button>
         </div>
@@ -119,8 +121,8 @@ export default function CartPanel({ view = 'medium', cart, techs, services, taxR
               )}
             </div>
           )}
-          <button type="button" disabled={groups.length === 0} onClick={onPay}
-            className={`${z.pay} rounded-2xl bg-green-600 text-white font-bold disabled:opacity-40 disabled:pointer-events-none hover:bg-green-700 active:bg-green-700`}>{t.wk_pay}</button>
+          <button type="button" disabled={groups.length === 0 || (bookSlot && !onStart)} onClick={bookSlot ? onStart : onPay}
+            className={`${z.pay} rounded-2xl bg-green-600 text-white font-bold disabled:opacity-40 disabled:pointer-events-none hover:bg-green-700 active:bg-green-700`}>{bookSlot ? t.wk_bookAppt : t.wk_pay}</button>
           {groups.length > 0 && (
             <button type="button" onClick={onStartOver} className="min-h-12 short:hidden text-lg font-semibold text-gray-500 hover:text-gray-800 active:text-gray-800">{t.wk_startOver}</button>
           )}

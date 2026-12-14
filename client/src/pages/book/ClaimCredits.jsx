@@ -5,6 +5,7 @@ import BookShell from './BookShell.jsx'
 import { bookingApi, saveSession } from './bookingApi.js'
 import { GoogleButton, MarketingCheckbox, PasswordInput, PASSWORD_MIN } from './AccountForms.jsx'
 import { formatDateLabel } from '../../utils/schedule.mjs'
+import PointsCard from './PointsCard.jsx'
 
 /**
  * /book/claim?t=<manage token>&code=<booking ID>: "Claim my credits" from the confirmation email.
@@ -46,7 +47,7 @@ export default function ClaimCredits() {
   const credits = info?.credits ?? 0
   const first = info?.firstName
   return (
-    <BookShell title="Rewards" salonName={info?.salonName} brand={info?.brand} gtmId={info?.tracking?.gtmId} simpleNav>
+    <BookShell title="Rewards" salonName={info?.salonName} brand={info?.brand} gtmId={info?.tracking?.gtmId} googleEnabled={info?.googleEnabled}>
       {loadError ? (
         <div className="bg-white rounded-3xl border border-gray-200 p-6 text-center text-gray-700">
           <p>{loadError}</p>
@@ -73,10 +74,12 @@ export default function ClaimCredits() {
         </div>
       ) : (
         <div className="flex flex-col gap-5">
+          {credits > 0 && (
+            <PointsCard earned={0} pending={credits} goal={info.goal ?? 0} value={info.value ?? 0} how={false}
+              when={info.date ? `your ${formatDateLabel(info.date, { month: 'short', day: 'numeric' })} visit` : 'this visit'} />
+          )}
           <div className="text-center px-2">
-            {credits > 0 && <p className="book-heading text-6xl font-semibold text-pink-800 leading-none">+{credits}</p>}
-            {credits > 0 && <p className="text-sm text-gray-500 mt-1">credits to earn with this visit</p>}
-            <h1 className="book-heading text-3xl font-semibold text-gray-900 mt-3">
+            <h1 className="book-heading text-3xl font-semibold text-gray-900">
               {credits > 0 ? `Claim your credits${first ? `, ${first}` : ''}` : `Create your account${first ? `, ${first}` : ''}`}
             </h1>
             <p className="text-gray-600 mt-2">

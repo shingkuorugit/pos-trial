@@ -3,6 +3,7 @@ import { X, UserPlus, Scissors } from 'lucide-react'
 import PhoneField from '../PhoneField.jsx'
 import { db } from '../../lib/db.js'
 import { displayPhone } from '../../utils/phone.mjs'
+import { emailCase, nameCase } from '../../utils/textCase.mjs'
 
 const INPUT = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 
@@ -74,9 +75,9 @@ export default function SplitGuestDialog({ t, guestName, defaultName = '', onSpl
                 <span className="text-xs font-medium text-gray-600 flex items-center gap-1"><UserPlus size={13} /> {t.cal_newClient.replace('+ ', '')}</span>
                 <button type="button" onClick={() => setFresh(null)} className="text-xs text-gray-500 hover:underline">{t.cal_cancel}</button>
               </div>
-              <input placeholder={t.cal_name} value={fresh.name} onChange={e => setFresh(f => ({ ...f, name: e.target.value }))} className={INPUT} autoFocus />
+              <input placeholder={t.cal_name} value={fresh.name} onChange={e => setFresh(f => ({ ...f, name: nameCase(e.target.value) }))} className={INPUT} autoFocus />
               <PhoneField placeholder={t.cal_phone} value={fresh.phone} onChange={v => setFresh(f => ({ ...f, phone: v }))} className={INPUT} />
-              <input type="email" placeholder={t.cal_email} value={fresh.email} onChange={e => setFresh(f => ({ ...f, email: e.target.value }))} className={INPUT} />
+              <input type="email" placeholder={t.cal_email} value={fresh.email} onChange={e => setFresh(f => ({ ...f, email: emailCase(e.target.value) }))} className={INPUT} />
             </div>
           ) : (
             <div className="flex flex-col gap-2">

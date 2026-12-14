@@ -18,6 +18,7 @@ import { quickPricesOf } from '../utils/fairDay.js'
 import RebookPrompt from '../components/RebookPrompt.jsx'
 import PhoneField from '../components/PhoneField.jsx'
 import { isLoyaltyOn } from '../hooks/useLoyalty.js'
+import { emailCase, nameCase } from '../utils/textCase.mjs'
 
 function uid() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -541,9 +542,11 @@ export default function SlipForm() {
                 <div className="flex items-center gap-3 p-3 bg-green-50 rounded-lg border border-green-200">
                   <span className="text-sm text-green-800 font-medium">{t.form_redeemCredits}</span>
                   <div className="flex items-center gap-2 ml-auto">
-                    <button type="button" onClick={() => setReferralCreditsToUse(c => Math.max(0, c - 1))} className="w-7 h-7 rounded-full border border-green-300 text-green-700 hover:bg-green-100 flex items-center justify-center font-bold text-lg leading-none">−</button>
-                    <span className="w-6 text-center text-sm font-semibold text-green-800">{referralCreditsToUse}</span>
-                    <button type="button" onClick={() => setReferralCreditsToUse(c => Math.min(selectedClient.credits, c + 1))} className="w-7 h-7 rounded-full border border-green-300 text-green-700 hover:bg-green-100 flex items-center justify-center font-bold text-lg leading-none">+</button>
+                    <input type="number" inputMode="numeric" min="0" max={selectedClient.credits} step="1" value={referralCreditsToUse || ''} placeholder="0"
+                      onFocus={e => e.target.select()}
+                      onChange={e => setReferralCreditsToUse(Math.max(0, Math.min(selectedClient.credits, Math.floor(Number(e.target.value) || 0))))}
+                      className="w-20 border border-green-300 rounded-lg px-2 py-1 text-sm text-right font-semibold text-green-800 bg-white focus:outline-none focus:ring-2 focus:ring-green-500" />
+                    <button type="button" onClick={() => setReferralCreditsToUse(selectedClient.credits)} className="text-xs font-semibold text-green-700 underline">Max</button>
                   </div>
                   {referralCreditsToUse > 0 && (
                     <span className="text-sm text-green-700 font-semibold shrink-0">{fmt(referralCreditsToUse * loyaltyCreditValue)} {t.form_off}</span>
@@ -588,7 +591,7 @@ export default function SlipForm() {
                     type="text"
                     placeholder={t.form_namePlaceholder}
                     value={newClient.name}
-                    onChange={e => setNewClient(c => ({ ...c, name: e.target.value }))}
+                    onChange={e => setNewClient(c => ({ ...c, name: nameCase(e.target.value) }))}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                   />
                   <PhoneField
@@ -600,7 +603,7 @@ export default function SlipForm() {
                     type="email"
                     placeholder={t.form_emailPlaceholder}
                     value={newClient.email}
-                    onChange={e => setNewClient(c => ({ ...c, email: e.target.value }))}
+                    onChange={e => setNewClient(c => ({ ...c, email: emailCase(e.target.value) }))}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
                   />
                   <input

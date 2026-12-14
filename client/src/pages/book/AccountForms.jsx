@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Eye, EyeOff, Loader2, UserCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { bookingApi, saveSession } from './bookingApi.js'
+import { emailCase } from '../../utils/textCase.mjs'
 
 const INPUT = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500'
 export const PASSWORD_MIN = 8
@@ -49,11 +50,11 @@ export function MarketingCheckbox({ checked, onChange, salonName }) {
  * "Continue with Google" — a plain link: the browser goes to the salon's own /api/booking, then to
  * Google, then back to /book/google. Only rendered when the salon has turned Google sign-in on.
  */
-export function GoogleButton({ remember = true, label = 'Continue with Google', extra = {}, onClick }) {
+export function GoogleButton({ remember = true, label = 'Continue with Google', extra = {}, onClick, dark = false }) {
   const q = new URLSearchParams({ google: 'start', remember: remember ? '1' : '0', ...extra })
   return (
     <a href={`/api/booking?${q}`} onClick={onClick}
-      className="w-full border border-gray-300 bg-white rounded-xl py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 flex items-center justify-center gap-2.5">
+      className={`w-full rounded-xl py-3 text-sm font-semibold flex items-center justify-center gap-2.5 ${dark ? 'bg-gray-900 text-white hover:bg-black' : 'border border-gray-300 bg-white text-gray-800 hover:bg-gray-50'}`}>
       <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
         <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.9 2.4 30.4 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z" />
         <path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.5-4.7 7.2l7.6 5.9c4.4-4.1 6.9-10.1 6.9-17.6z" />
@@ -93,7 +94,7 @@ export function LoginForm({ onSignedIn, defaultEmail = '', googleEnabled = false
     <form onSubmit={submit} className="flex flex-col gap-3">
       {googleEnabled && <><GoogleButton remember={remember} /><OrDivider /></>}
       <input required type="email" autoComplete="email" placeholder="Email" value={email}
-        onChange={e => setEmail(e.target.value)} className={INPUT} />
+        onChange={e => setEmail(emailCase(e.target.value))} className={INPUT} />
       <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
       <RememberBox checked={remember} onChange={setRemember} />
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}

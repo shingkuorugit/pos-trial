@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, CalendarPlus, ChevronDown, MapPin, Settings2, Sparkles, Users, ArrowDownUp, AlertTriangle, Image as ImageIcon, Trash2 } from 'lucide-react'
+import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, ChevronDown, Sparkles, Users, ArrowDownUp, AlertTriangle, Image as ImageIcon, Trash2 } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
 import PhoneField from '../../components/PhoneField.jsx'
 import { splitPhone, formatNational } from '../../utils/phone.mjs'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
 import { bookingApi, loadSavedContact, saveContact, forgetContact, getSession, clearSession, loadFavouriteTechs } from './bookingApi.js'
-import { ReviewCard, CreditsCard } from './ReviewCard.jsx'
+import { ReviewCard } from './ReviewCard.jsx'
 import GuestDone from './GuestDone.jsx'
 import { CreateAccountForm, MarketingCheckbox, GoogleButton, OrDivider } from './AccountForms.jsx'
 import TechAvatar from './TechAvatar.jsx'
@@ -16,8 +16,9 @@ import { pushBookingComplete } from './gtm.js'
 import DateTimePicker from './DateTimePicker.jsx'
 import ScrollRow from './ScrollRow.jsx'
 import { parseRebook } from '../../utils/rebook.mjs'
-import { VisitHero } from './VisitCard.jsx'
-import { HERO_BTN, downloadIcs } from './visitParts.js'
+import ConfirmationCard from './ConfirmationCard.jsx'
+import { creditsFor } from '../../utils/pointsBar.mjs'
+import { emailCase, nameCase } from '../../utils/textCase.mjs'
 
 // Professionals are chosen on the time step (solo and groups), so the slots update live.
 const STEPS = ['services', 'time', 'details', 'done']
@@ -67,13 +68,38 @@ function readDraft() {
   } catch { return null }
 }
 
+// Service picks are also kept on this device for 3 hours, so closing the tab by accident (or a phone reloading the page)
+// doesn't lose a 3-guest cart. Only services, add-ons, guest names and chosen professionals: no contact details, no time.
+const PICKS_KEY = 'book_picks_v1'
+const PICKS_HOURS = 3
+function readPicks(config) {
+  try {
+    const d = JSON.parse(localStorage.getItem(PICKS_KEY) || 'null')
+    if (!d || !(Date.now() - d.at < PICKS_HOURS * 3600000) || !Array.isArray(d.guests)) return null
+    const ok = new Map((config.services ?? []).map(s => [s.id, s]))
+    const techIds = new Set((config.techs ?? []).map(t => t.id))
+    const guests = d.guests.map(g => {
+      const items = (g.items ?? []).filter(it => ok.has(it.mainId)).map(it => ({ mainId: it.mainId, addonIds: (it.addonIds ?? []).filter(a => ok.has(a)) }))
+      const keep = new Set(items.map(it => it.mainId))
+      const techs = Object.fromEntries(Object.entries(g.techs ?? {}).filter(([k, v]) => keep.has(k) && techIds.has(v)))
+      return { name: typeof g.name === 'string' ? g.name : '', items, techs }
+    })
+    if (!guests.length || !guests.some(g => g.items.length)) return null
+    return { guests, selfIn: d.selfIn !== false, soloTechId: techIds.has(d.soloTechId) ? d.soloTechId : null }
+  } catch { return null }
+}
+
 export default function BookingPage() {
   const [draft] = useState(readDraft)
+  const picksReady = useRef(false) // false until the saved picks have been looked at (so an empty cart never overwrites them)
+  const [restoredNote, setRestoredNote] = useState(false)
   useEffect(() => { try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* ignore */ } }, [])
   const [config, setConfig] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [step, setStep] = useState(() => (draft?.slot ? 'details' : draft ? 'time' : 'services'))
   const [guests, setGuests] = useState(() => draft?.guests ?? [newGuest()])
+  const [selfIn, setSelfIn] = useState(() => draft?.selfIn ?? true) // false = the booker removed "Myself" and books only for guests
+  const [emptyError, setEmptyError] = useState(false) // Continue pressed while someone has no services
   const [activeGuest, setActiveGuest] = useState(0)
   const [category, setCategory] = useState(null)
   // The service preview window: picture, description and add-ons for one main,
@@ -135,7 +161,11 @@ export default function BookingPage() {
     if (linkApplied.current || draft) return
     linkApplied.current = true
     const link = parseRebook(window.location.search, c.services, c.techs)
-    if (!link) return
+    if (!link) {
+      const saved = readPicks(c)
+      if (saved) { setGuests(saved.guests); setSelfIn(saved.selfIn); setSoloTechId(saved.soloTechId); setRestoredNote(true) }
+      return
+    }
     setSoloTechId(link.techId)
     if (!link.items.length) return
     setGuests([{ ...newGuest(), items: link.items }])
@@ -145,7 +175,7 @@ export default function BookingPage() {
 
   function loadConfig() {
     bookingApi('config')
-      .then(c => { setConfig(c); setLoadError(''); applyLink(c) })
+      .then(c => { setConfig(c); setLoadError(''); applyLink(c); picksReady.current = true })
       .catch(err => setLoadError(err.message))
   }
   useEffect(loadConfig, []) // eslint-disable-line react-hooks/exhaustive-deps -- load once on open
@@ -187,8 +217,9 @@ export default function BookingPage() {
   const effectiveSoloTechId = soloTechIds.includes(soloTechId) ? soloTechId : null
 
   // Each item becomes a main line immediately followed by its add-on lines, all on the main's tech.
-  const payloadGuests = guests.map(g => ({
-    name: g.name,
+  const guestLabel = i => (selfIn && i === 0 ? 'Myself' : `Guest ${i + 1}`)
+  const payloadGuests = guests.map((g, i) => ({
+    name: !selfIn && !g.name.trim() ? `Guest ${i + 1}` : g.name,
     lines: g.items.flatMap(it => {
       const techId = guests.length === 1 ? effectiveSoloTechId : (g.techs[it.mainId] ?? null)
       return [{ serviceId: it.mainId, techId, asAddon: false }, ...it.addonIds.map(aid => ({ serviceId: aid, techId, asAddon: true }))]
@@ -211,8 +242,16 @@ export default function BookingPage() {
     queueMicrotask(() => { setPendingSlot(null); selectSlot(pendingSlot) })
   }, [pendingSlot, config]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!picksReady.current) return
+    try {
+      if (result || step === 'done' || serviceCount === 0) localStorage.removeItem(PICKS_KEY)
+      else localStorage.setItem(PICKS_KEY, JSON.stringify({ at: Date.now(), guests, selfIn, soloTechId: effectiveSoloTechId }))
+    } catch { /* ignore */ }
+  }, [guests, selfIn, effectiveSoloTechId, serviceCount, result, step])
+
   function saveDraft() {
-    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), guests, soloTechId: effectiveSoloTechId, maxStay, slot })) } catch { /* ignore */ }
+    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), guests, selfIn, soloTechId: effectiveSoloTechId, maxStay, slot })) } catch { /* ignore */ }
   }
 
   async function selectSlot(s) {
@@ -316,7 +355,17 @@ export default function BookingPage() {
     setSoloTechId(null) // moving to the group flow — per-service tech choice takes over
   }
 
+  function addSelf() {
+    setGuests(gs => [newGuest(), ...gs])
+    setSelfIn(true)
+    setActiveGuest(0)
+    setPreview(null)
+    setSlot(null)
+    setSoloTechId(null)
+  }
+
   function removeGuest(i) {
+    if (selfIn && i === 0) setSelfIn(false) // "Myself" removed: the booking is only for the guests
     setGuests(gs => gs.filter((_, idx) => idx !== i))
     setActiveGuest(0)
     setPreview(null)
@@ -340,6 +389,21 @@ export default function BookingPage() {
   function back() {
     const i = activeSteps.indexOf(step)
     if (i > 0) setStep(activeSteps[i - 1])
+  }
+
+  // Tapping a step in the progress bar: back to any earlier step, forward only once what it needs is chosen
+  // (services before the time step, a confirmed time before Review & confirm).
+  function canGoTo(target) {
+    if (target === step || step === 'done') return false
+    if (target === 'services') return true
+    if (target === 'time') return allGuestsHaveServices
+    if (target === 'details') return allGuestsHaveServices && planReady
+    return false
+  }
+  function goToStep(target) {
+    if (!canGoTo(target)) return
+    if (target === 'time') goToTime()
+    else setStep(target)
   }
 
   // ── Submit ──
@@ -381,7 +445,7 @@ export default function BookingPage() {
   }
 
   function startOver() {
-    setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0); setPreview(null); setSoloTechId(null)
+    setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0); setPreview(null); setSoloTechId(null); setRestoredNote(false)
     setCustomer(c => ({ ...c, notes: '' }))
     setStep('services')
     loadConfig()
@@ -424,8 +488,9 @@ export default function BookingPage() {
     footer = (
       <FooterBar
         left={serviceCount ? <><span className="font-bold text-gray-900">{totalText(total, priceVaries)}</span><span className="text-xs text-gray-500 block">{serviceCount} service{serviceCount === 1 ? '' : 's'}{guests.length > 1 ? ` · ${guests.length} people` : ''}</span></> : <span className="text-sm text-gray-500">Choose a service</span>}
-        disabled={!allGuestsHaveServices}
-        onClick={goToTime}
+        disabled={serviceCount === 0 && guests.length === 1}
+        error={emptyError && !allGuestsHaveServices ? 'Please add services for everyone or remove all other guests' : ''}
+        onClick={() => { if (!allGuestsHaveServices) { setEmptyError(true); return } setEmptyError(false); goToTime() }}
         label="Continue"
       />
     )
@@ -441,12 +506,18 @@ export default function BookingPage() {
   }
 
   return (
-    <BookShell salonName={config.salonName} brand={config.brand} gtmId={config.tracking?.gtmId} title={step === 'done' ? TITLES.done : 'Book online'} simpleNav={step === 'done'} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
-      {step !== 'done' && <Progress step={step} steps={activeSteps} />}
+    <BookShell salonName={config.salonName} brand={config.brand} gtmId={config.tracking?.gtmId} title={step === 'done' ? TITLES.done : 'Book online'} googleEnabled={config.googleEnabled} onBack={step !== 'services' && step !== 'done' ? back : null} footer={footer}>
+      {step !== 'done' && <Progress step={step} steps={activeSteps} canGoTo={canGoTo} onGo={goToStep} />}
 
       {/* ── 1. Services ── */}
       {step === 'services' && (
         <div>
+          {restoredNote && serviceCount > 0 && (
+            <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-pink-200 bg-pink-50 px-4 py-3 text-sm text-pink-900">
+              <span>We kept your choices from earlier.</span>
+              <button type="button" onClick={startOver} className="shrink-0 font-semibold underline">Start over</button>
+            </div>
+          )}
           {/* Greeting: the salon's own headline/welcome (Admin → Branding), else a friendly default */}
           <div className="mb-5">
             <h1 className="book-heading text-3xl sm:text-4xl font-semibold text-gray-900 leading-tight break-words">
@@ -469,13 +540,19 @@ export default function BookingPage() {
               {guests.map((g, i) => (
                 <div key={i} className={`flex items-center shrink-0 rounded-full border text-sm font-medium ${i === activeGuest ? 'bg-pink-700 border-pink-700 text-white' : 'bg-pink-50/60 border-pink-200 text-gray-800 hover:border-pink-400'}`}>
                   <button type="button" onClick={() => { setActiveGuest(i); setPreview(null) }} className="pl-3 pr-2 py-1.5">
-                    {i === 0 ? 'Myself' : `Guest ${i + 1}`}
+                    {guestLabel(i)}
                     {g.items.length > 0 && <span className="opacity-70"> · {guestServiceIds(g).length}</span>}
                   </button>
-                  {i > 0 && <button type="button" onClick={() => removeGuest(i)} className="pr-2 opacity-70 hover:opacity-100" aria-label="Remove guest"><X size={14} /></button>}
-                  {i === 0 && <span className="pr-1" />}
+                  {guests.length > 1
+                    ? <button type="button" onClick={() => removeGuest(i)} className="pr-2 opacity-70 hover:opacity-100" aria-label={selfIn && i === 0 ? 'Remove myself' : 'Remove guest'}><X size={14} /></button>
+                    : <span className="pr-1" />}
                 </div>
               ))}
+              {!selfIn && guests.length < config.maxGroup && (
+                <button type="button" onClick={addSelf} className="flex items-center gap-1 shrink-0 rounded-full border border-dashed border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:border-pink-400 hover:text-pink-600">
+                  <UserPlus size={14} /> Add myself
+                </button>
+              )}
               {guests.length < config.maxGroup && (
                 <button type="button" onClick={addGuest} className="flex items-center gap-1 shrink-0 rounded-full border border-dashed border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:border-pink-400 hover:text-pink-600">
                   <UserPlus size={14} /> Add guest
@@ -484,7 +561,7 @@ export default function BookingPage() {
             </ScrollRow>
           )}
           {guests.length > 1 && (
-            <p className="text-xs text-gray-500 mb-3">Choosing for <strong>{activeGuest === 0 ? 'yourself' : `guest ${activeGuest + 1}`}</strong>. You can choose to start together or take turns when you pick a time.</p>
+            <p className="text-xs text-gray-500 mb-3">Choosing for <strong>{selfIn && activeGuest === 0 ? 'yourself' : `guest ${activeGuest + 1}`}</strong>. You can choose to start together or take turns when you pick a time.</p>
           )}
 
           {(() => {
@@ -498,11 +575,11 @@ export default function BookingPage() {
                     <button type="button" onClick={() => setSoloTechId(null)} className="text-xs font-semibold text-pink-700 hover:underline shrink-0">Anyone</button>
                   </div>
                 )}
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2 px-1">{config.maxGroup > 1 ? (activeGuest === 0 ? 'Services for yourself' : `Services for guest ${activeGuest + 1}`) : 'Services'}</p>
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em] mb-2 px-1">{config.maxGroup > 1 ? (selfIn && activeGuest === 0 ? 'Services for yourself' : `Services for guest ${activeGuest + 1}`) : 'Services'}</p>
                 {g.items.length > 0 && (
                   <div className="bg-white rounded-2xl border border-gray-200 px-5 pt-4 pb-1 mb-5">
                     <div className="flex items-center justify-between gap-3 pb-3 border-b border-gray-100">
-                      <p className="font-semibold text-gray-900">{guests.length > 1 ? (activeGuest === 0 ? 'Your visit' : `Guest ${activeGuest + 1}'s visit`) : 'Your visit'}</p>
+                      <p className="font-semibold text-gray-900">{guests.length > 1 ? (selfIn && activeGuest === 0 ? 'Your visit' : `Guest ${activeGuest + 1}'s visit`) : 'Your visit'}</p>
                       <span className="text-sm font-semibold text-gray-900">
                         {totalText(guestServiceIds(g).reduce((x, id) => x + (serviceMap.get(id)?.price ?? 0), 0), guestServiceIds(g).some(id => !(serviceMap.get(id)?.price > 0)))}
                       </span>
@@ -664,7 +741,7 @@ export default function BookingPage() {
                       const favs = getSession() ? loadFavouriteTechs() : []
                       const options = (config.techs ?? []).filter(t => t.serviceIds.includes(it.mainId))
                         .sort((a, b) => (favs.includes(b.id) ? 1 : 0) - (favs.includes(a.id) ? 1 : 0))
-                      const who = gi === 0 ? 'You' : (g.name.trim() || `Guest ${gi + 1}`)
+                      const who = selfIn && gi === 0 ? 'You' : (g.name.trim() || `Guest ${gi + 1}`)
                       return (
                         <div key={`${gi}-${it.mainId}`} className="py-2 first:pt-0">
                           <p className="text-xs text-gray-600 mb-1 truncate"><span className="font-semibold text-gray-900">{who}</span> · {serviceMap.get(it.mainId)?.name}</p>
@@ -681,7 +758,7 @@ export default function BookingPage() {
             />
           </div>
           {slot && (
-            planData ? <ScheduleBreakdown plan={planData} staggered={staggered} />
+            planData ? <ScheduleBreakdown plan={planData} staggered={staggered} selfIn={selfIn} />
               : planError ? <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{planError}</p>
                 : <div className="flex items-center justify-center gap-2 py-4 text-sm text-gray-400"><Loader2 size={16} className="animate-spin" /> Checking schedule…</div>
           )}
@@ -701,8 +778,10 @@ export default function BookingPage() {
               <h1 className="book-heading text-3xl sm:text-4xl font-semibold text-gray-900 mb-1">Review &amp; confirm</h1>
               <ReviewCard summary={{
                 ...planData,
-                guests: planData.guests.map(g => ({ ...g, name: g.index === 0 ? 'You' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
-              }} salonName={config.salonName} address={config.address} onChange={() => setStep('time')} />
+                guests: planData.guests.map(g => ({ ...g, name: selfIn && g.index === 0 ? 'You' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
+              }} selfIn={selfIn} salonName={config.salonName} address={config.address} onChange={() => setStep('time')}
+                loyalty={account.loyalty} guestNames={guests.map(g => g.name)}
+                onGuestName={(i, v) => setGuests(gs => gs.map((x, idx) => (idx === i ? { ...x, name: v } : x)))} />
             </>
           ) : (<>
           <div className="mb-1">
@@ -711,7 +790,7 @@ export default function BookingPage() {
           </div>
           <BookingSummary summary={{
             ...planData,
-            guests: planData.guests.map(g => ({ ...g, name: g.index === 0 ? 'Yourself' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
+            guests: planData.guests.map(g => ({ ...g, name: selfIn && g.index === 0 ? 'Yourself' : (guests[g.index]?.name.trim() || `Guest ${g.index + 1}`) })),
           }}>
             <p className="text-xs text-gray-400 mt-1">
               Pay at the salon.{priceVaries && ' TBD prices are set at the salon.'}
@@ -741,14 +820,14 @@ export default function BookingPage() {
                 <>
                   <div className="grid grid-cols-2 gap-3">
                     <input required autoComplete="given-name" placeholder="First name" value={customer.firstName}
-                      onChange={e => setCustomer(c => ({ ...c, firstName: e.target.value }))} className={INPUT} />
+                      onChange={e => setCustomer(c => ({ ...c, firstName: nameCase(e.target.value) }))} className={INPUT} />
                     <input required autoComplete="family-name" placeholder="Last name" value={customer.lastName}
-                      onChange={e => setCustomer(c => ({ ...c, lastName: e.target.value }))} className={INPUT} />
+                      onChange={e => setCustomer(c => ({ ...c, lastName: nameCase(e.target.value) }))} className={INPUT} />
                   </div>
                   <PhoneField required placeholder="Mobile number" value={customer.phone}
                     onChange={v => setCustomer(c => ({ ...c, phone: v }))} className={INPUT} />
                   <input required type="email" autoComplete="email" placeholder="Email" value={customer.email}
-                    onChange={e => setCustomer(c => ({ ...c, email: e.target.value }))} className={INPUT} />
+                    onChange={e => setCustomer(c => ({ ...c, email: emailCase(e.target.value) }))} className={INPUT} />
                 </>
               ) : (
                 <div className="flex items-center gap-4">
@@ -764,10 +843,6 @@ export default function BookingPage() {
               <p className="text-sm text-gray-600">
                 Not you? <button type="button" onClick={signOutHere} className="font-semibold text-pink-700 underline">Sign out</button>
               </p>
-              {guests.length > 1 && guests.slice(1).map((g, i) => (
-                <input key={i} placeholder={`Guest ${i + 2} name (optional)`} value={g.name}
-                  onChange={e => setGuests(gs => gs.map((x, idx) => (idx === i + 1 ? { ...x, name: e.target.value } : x)))} className={INPUT} />
-              ))}
               <label className="flex flex-col gap-1.5">
                 <span className="text-sm font-semibold text-gray-800">Notes for the salon <span className="font-normal text-gray-500">(optional)</span></span>
                 <textarea rows={3} placeholder="e.g. allergies, a design you have in mind" value={customer.notes} maxLength={500}
@@ -779,7 +854,6 @@ export default function BookingPage() {
               {!account.profile.marketingOptIn && <MarketingCheckbox checked={marketingOptIn} onChange={setMarketingOptIn} salonName={config.salonName} />}
             </div>
           )}
-          {account && <CreditsCard loyalty={account.loyalty} subtotal={planData.subtotal} />}
 
           {!account && <div className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
@@ -797,18 +871,18 @@ export default function BookingPage() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <input required autoComplete="given-name" placeholder="First name" value={customer.firstName}
-                onChange={e => setCustomer(c => ({ ...c, firstName: e.target.value }))} className={INPUT} />
+                onChange={e => setCustomer(c => ({ ...c, firstName: nameCase(e.target.value) }))} className={INPUT} />
               <input required autoComplete="family-name" placeholder="Last name" value={customer.lastName}
-                onChange={e => setCustomer(c => ({ ...c, lastName: e.target.value }))} className={INPUT} />
+                onChange={e => setCustomer(c => ({ ...c, lastName: nameCase(e.target.value) }))} className={INPUT} />
             </div>
             <PhoneField required placeholder="Mobile number" value={customer.phone}
               onChange={v => setCustomer(c => ({ ...c, phone: v }))} className={INPUT} />
             <input required type="email" autoComplete="email" placeholder="Email" value={customer.email}
-              onChange={e => setCustomer(c => ({ ...c, email: e.target.value }))} className={INPUT} />
-            {guests.length > 1 && guests.slice(1).map((g, i) => (
-              <input key={i} placeholder={`Guest ${i + 2} name (optional)`} value={g.name}
-                onChange={e => setGuests(gs => gs.map((x, idx) => (idx === i + 1 ? { ...x, name: e.target.value } : x)))} className={INPUT} />
-            ))}
+              onChange={e => setCustomer(c => ({ ...c, email: emailCase(e.target.value) }))} className={INPUT} />
+            {guests.map((g, i) => (selfIn && i === 0 ? null : (
+              <input key={i} placeholder={`Guest ${i + 1} name (optional)`} value={g.name}
+                onChange={e => setGuests(gs => gs.map((x, idx) => (idx === i ? { ...x, name: nameCase(e.target.value) } : x)))} className={INPUT} />
+            )))}
             <textarea rows={2} placeholder="Notes for the salon (optional)" value={customer.notes} maxLength={500}
               onChange={e => setCustomer(c => ({ ...c, notes: e.target.value }))} className={INPUT} />
             {/* Honeypot: hidden from people, bots fill it in */}
@@ -840,7 +914,7 @@ export default function BookingPage() {
 
       {/* ── 5. Done ── */}
       {step === 'done' && result && !account && (
-        <GuestDone result={result} config={config} offer={accountOffer} emailed={emailed} hasAccount={hasAcct} mismatch={mismatch} optedIn={marketingOptIn} onAnother={startOver} />
+        <GuestDone selfIn={selfIn} result={result} config={config} offer={accountOffer} emailed={emailed} hasAccount={hasAcct} mismatch={mismatch} optedIn={marketingOptIn} onAnother={startOver} />
       )}
       {step === 'done' && result && account && (
         <div className="flex flex-col gap-4">
@@ -852,22 +926,8 @@ export default function BookingPage() {
               {result.status === 'pending' ? 'The salon will review your booking and confirm it shortly.' : 'We look forward to seeing you.'}
             </p>
           </div>
-          <VisitHero eyebrow={result.status === 'pending' ? 'Waiting for the salon to confirm' : "You're booked"} booking={result} salon={config}>
-            {result.code && (
-              <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-white/15 px-4 py-3">
-                <span className="text-xs font-semibold uppercase tracking-[0.12em] text-pink-100">Booking ID</span>
-                <span className="font-mono text-xl font-bold tracking-[0.2em] select-all">{result.code}</span>
-              </div>
-            )}
-            <div className="mt-4 grid grid-cols-3 gap-2">
-              <button type="button" onClick={() => downloadIcs(result, config)} className={HERO_BTN}><CalendarPlus size={20} /> Add to calendar</button>
-              {config.directionsUrl
-                ? <a href={config.directionsUrl} target="_blank" rel="noopener noreferrer" className={HERO_BTN}><MapPin size={20} /> Directions</a>
-                : <span className={`${HERO_BTN} opacity-50`} title="The salon hasn't added its address yet"><MapPin size={20} /> Directions</span>}
-              <Link to={result.code ? `/book/manage?code=${encodeURIComponent(result.code)}` : '/book/manage'} className={HERO_BTN}><Settings2 size={20} /> Manage</Link>
-            </div>
-          </VisitHero>
-          <BookingSummary summary={result} />
+          <ConfirmationCard result={result} config={config} selfIn={selfIn}
+            credits={account.loyalty?.spend > 0 ? creditsFor(result.subtotal, account.loyalty.spend) : 0} />
           {accountOffer && config.googleEnabled && (
             <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3">
               <div>
@@ -893,42 +953,51 @@ export default function BookingPage() {
           <button onClick={startOver} className="w-full border border-gray-300 bg-white rounded-xl py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50">
             Book another appointment
           </button>
-          <div className="bg-pink-50 rounded-2xl p-4 text-sm text-pink-900">
-            Need to change something? Go to <Link to="/book/manage" className="font-semibold underline">Manage booking</Link> and
-            enter your booking ID{result.code ? <> (<span className="font-mono font-semibold">{result.code}</span>)</> : ''}.
-          </div>
         </div>
       )}
     </BookShell>
   )
 }
 
-/** Progress bar: one segment per step, each step's name under its own segment. */
-function Progress({ step, steps }) {
+/** Progress bar: one segment per step, each step's name under its own segment. Reachable steps are buttons. */
+function Progress({ step, steps, canGoTo = () => false, onGo }) {
   const idx = steps.indexOf(step)
   const segs = steps.filter(s => s !== 'done')
   return (
     <ol className="flex gap-1.5 mb-5" aria-label="Booking steps">
-      {segs.map((s, i) => (
-        <li key={s} className="flex-1 min-w-0" aria-current={i === idx ? 'step' : undefined}>
-          <div className={`h-1 rounded-full ${i <= idx ? 'bg-pink-600' : 'bg-gray-200'}`} />
-          <p className={`mt-1.5 text-[11px] sm:text-xs leading-tight ${i === idx ? 'font-semibold text-gray-900' : i < idx ? 'text-pink-600' : 'text-gray-400'}`}>
-            {TITLES[s]}
-          </p>
-        </li>
-      ))}
+      {segs.map((s, i) => {
+        const body = (
+          <>
+            <div className={`h-1 rounded-full ${i <= idx ? 'bg-pink-600' : 'bg-gray-200'}`} />
+            <p className={`mt-1.5 text-[11px] sm:text-xs leading-tight ${i === idx ? 'font-semibold text-gray-900' : i < idx ? 'text-pink-600' : canGoTo(s) ? 'text-gray-600' : 'text-gray-400'}`}>
+              {TITLES[s]}
+            </p>
+          </>
+        )
+        return (
+          <li key={s} className="flex-1 min-w-0" aria-current={i === idx ? 'step' : undefined}>
+            {canGoTo(s) ? (
+              // pb/-mb make the tap target taller without moving the layout
+              <button type="button" onClick={() => onGo(s)} className="block w-full text-left pb-2 -mb-2 hover:[&_p]:underline">{body}</button>
+            ) : body}
+          </li>
+        )
+      })}
     </ol>
   )
 }
 
-function FooterBar({ left, onClick, disabled, label }) {
+function FooterBar({ left, onClick, disabled, label, error = '' }) {
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex-1 min-w-0">{left}</div>
-      <button type="button" onClick={onClick} disabled={disabled}
-        className="bg-pink-600 text-white rounded-xl px-8 py-3 text-sm font-semibold hover:bg-pink-700 disabled:opacity-40">
-        {label}
-      </button>
+    <div className="flex flex-col gap-2">
+      {error && <p role="alert" className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
+      <div className="flex items-center gap-3">
+        <div className="flex-1 min-w-0">{left}</div>
+        <button type="button" onClick={onClick} disabled={disabled}
+          className="bg-pink-600 text-white rounded-xl px-8 py-3 text-sm font-semibold hover:bg-pink-700 disabled:opacity-40">
+          {label}
+        </button>
+      </div>
     </div>
   )
 }
@@ -1001,7 +1070,7 @@ function oneStretch(services) {
 }
 
 /** Exact times for every person, shown before the client confirms. */
-function ScheduleBreakdown({ plan, staggered }) {
+function ScheduleBreakdown({ plan, staggered, selfIn = true }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-200 p-4">
       <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-100">
@@ -1019,7 +1088,7 @@ function ScheduleBreakdown({ plan, staggered }) {
         <div key={g.index} className="pt-3">
           {plan.guests.length > 1 && (
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">
-              {g.index === 0 ? 'Yourself' : `Guest ${g.index + 1}`}
+              {selfIn && g.index === 0 ? 'Yourself' : `Guest ${g.index + 1}`}
               {staggered && <span className="normal-case font-normal"> · starts {formatMinutes(g.services[0].start)}</span>}
             </p>
           )}

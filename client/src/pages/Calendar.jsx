@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, AlertTriangle, Footprints, Utensils, FileUp } from 'lucide-react'
+import { Type, ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, AlertTriangle, Footprints, Utensils, FileUp } from 'lucide-react'
 import { db, hasOpenChangeRequest } from '../lib/db.js'
 import { parseEmailPrefs, STAFF_ACTION_EMAIL } from '../utils/emailPrefs.mjs'
 import { useAuth } from '../context/AuthContext'
@@ -13,10 +13,14 @@ import {
 } from '../utils/schedule.mjs'
 import { STATUS_STYLE, guestLabel, totalLabel, notifyBookingAlertsChanged, assignApptColors, CLEANUP_HATCH, needsPrice, isLunchBlock } from '../utils/calendar.js'
 import CalendarGrid from '../components/calendar/CalendarGrid.jsx'
+import { TEXT_SIZES, ROW_SIZES, TEXT_KEY, ROW_KEY, cleanText, cleanRow } from '../utils/calendarView.mjs'
 import AppointmentForm from '../components/calendar/AppointmentForm.jsx'
+import Checkout from './Checkout.jsx'
+import BigWindow from '../components/BigWindow.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
 import { BlockTimeModal, ConfirmDialog } from '../components/calendar/Dialogs.jsx'
 import WalkInModal from '../components/calendar/WalkInModal.jsx'
+import SplitServiceDialog from '../components/calendar/SplitServiceDialog.jsx'
 import AppointmentImportModal from '../components/calendar/AppointmentImportModal.jsx'
 import { isFrontDesk } from '../utils/roles.js'
 import { toast } from '../components/Toast.jsx'
@@ -34,9 +38,12 @@ function writePref(key, value) {
   try { localStorage.setItem(key, value) } catch { /* ignore */ }
 }
 
-export default function Calendar() {
+// pick = { serviceIds, onPick({ date, startMin, techId }), onClose }: the big-button checkout opens the calendar to choose the tech and the
+// time in one click. Only techs who can do every service are shown; nothing else on the page opens.
+export default function Calendar({ pick = null }) {
   const { role, techId: myTechId } = useAuth()
   const { t } = useLanguage()
+  const [bigBook, setBigBook] = useState(null) // { date, startMin, techId }: big-button booking overlay for a clicked slot
   const walkinOn = useWalkinOn() === true   // Checkout goes to the big-button checkout only while it is switched on
   const navigate = useNavigate()
   const location = useLocation()
@@ -47,6 +54,9 @@ export default function Calendar() {
   const date = params.get('date') || today
   const view = params.get('view') === 'week' ? 'week' : 'day'
   const [weekTechId, setWeekTechId] = useState(() => readPref('cal_week_tech', ''))
+  const [textSize, setTextSize] = useState(() => cleanText(readPref(TEXT_KEY, '')))
+  const [rowSize, setRowSize] = useState(() => cleanRow(readPref(ROW_KEY, '')))
+  const [displayOpen, setDisplayOpen] = useState(false)
   const [showAll, setShowAll] = useState(() => readPref('cal_show_all', '1') === '1')
 
   // Reference data
@@ -69,6 +79,7 @@ export default function Calendar() {
   // UI
   // { mode: 'view'|'edit'|'new', apptId?, appt?, defaults? } — can start open from
   // "book next visit" (router state) or a link to one appointment (?appt=)
+  const [splitOffer, setSplitOffer] = useState(null)   // check-in offer: { apptId, guestIndex }
   const [panel, setPanel] = useState(() => {
     if (location.state?.rebook) return { mode: 'new', defaults: location.state.rebook }
     const a = params.get('appt')
@@ -86,6 +97,11 @@ export default function Calendar() {
   const [confirmState, setConfirmState] = useState(null)
 
   const reload = useCallback(() => setReloadKey(k => k + 1), [])
+  // A tech with no "who can do it" rows yet may do everything (same rule as the checkout)
+  const pickable = id => !pick || pick.serviceIds.every(sid => {
+    const rows = techServices.filter(r => r.tech_id === id)
+    return rows.length === 0 || rows.some(r => r.service_id === sid)
+  })
 
   function setNav(patch) {
     const next = new URLSearchParams(params)
@@ -200,14 +216,15 @@ export default function Calendar() {
       })
     }
     let list = techs
-    if (!showAll) {
+    if (pick) list = list.filter(x => pickable(x.id))
+    else if (!showAll) {
       list = techs.filter(x => shiftsForDate(shiftData, x.id, date).shifts.length > 0 || dayEventsByTech.has(x.id))
       if (list.length === 0) list = techs
     }
     const archived = archivedTechs.filter(x => dayEventsByTech.has(x.id))
       .map(x => ({ ...toCol(x, date, x.id, `${x.name} (${t.ar_archived})`), shifts: [], muted: t.ar_archived, subtitle: t.ar_archived }))
     return [...list.map(x => toCol(x, date, x.id, x.name)), ...archived]
-  }, [view, techs, archivedTechs, weekTech, rangeDates, date, showAll, shiftData, dayEventsByTech, t])
+  }, [view, techs, archivedTechs, weekTech, rangeDates, date, showAll, shiftData, dayEventsByTech, t]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Events ──
   const apptColors = useMemo(() => assignApptColors(cal.appointments), [cal])
@@ -301,6 +318,11 @@ export default function Calendar() {
 
   // ── Interactions ──
   function handleSlotClick(col, minutes, pos) {
+    if (pick) {
+      if (!pickable(col.techId)) return
+      pick.onPick({ date: col.date, startMin: minutes, techId: col.techId })
+      return
+    }
     if (!isManager && col.techId !== myTechId) return
     if (!techs.some(x => x.id === col.techId)) return // archived tech: history only
     setSlotMenu({ ...pos, col, minutes })
@@ -317,6 +339,7 @@ export default function Calendar() {
   }
 
   function handleEventClick(ev) {
+    if (pick) return
     if (ev.kind === 'block') {
       if (isManager || ev.block.tech_id === myTechId) setBlockModal({ block: ev.block })
       return
@@ -324,7 +347,27 @@ export default function Calendar() {
     openAppointment(ev.appt.id)
   }
 
+  // "Split service": the guest's services become separate blocks that move one at a time. Remembered on this device;
+  // a guest whose services are already with different techs is treated the same way.
+  const [splitSet, setSplitSet] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem('cal_split_guests') || '[]')) } catch { return new Set() } })
+  function markSplit(apptId, guestIndex) {
+    setSplitSet(prev => {
+      const next = new Set(prev); next.add(`${apptId}:${guestIndex}`)
+      try { localStorage.setItem('cal_split_guests', JSON.stringify([...next].slice(-300))) } catch { /* ignore */ }
+      return next
+    })
+  }
+
+  // Does dragging this block move only that service (a split visit), or the guest's whole visit?
+  function movesAlone(ev) {
+    if (ev.kind !== 'appt') return false
+    const gi = ev.item.guest_index ?? 0
+    if (splitSet.has(`${ev.appt.id}:${gi}`)) return true
+    return new Set(ev.appt.items.filter(it => it.active !== false && (it.guest_index ?? 0) === gi).map(it => it.tech_id)).size > 1
+  }
+
   async function handleEventDrop(ev, col, newStart) {
+    if (pick) return reload()
     const targetDate = col.date
     const targetTech = view === 'day' ? col.techId : ev.kind === 'block' ? ev.block.tech_id : ev.item.tech_id
     const dur = ev.end - ev.start
@@ -338,10 +381,12 @@ export default function Calendar() {
         // The whole visit moves together: every service of this guest shifts by the same amount of time, and
         // the ones with the dragged tech go to the new tech (a guest's services with other techs keep their tech)
         const delta = Date.parse(startAt) - Date.parse(ev.item.start_at)
-        const mine = it => it.active !== false && (it.guest_index ?? 0) === (ev.item.guest_index ?? 0)
+        const gi = ev.item.guest_index ?? 0
+        const mine = it => it.active !== false && (it.guest_index ?? 0) === gi
+        const alone = movesAlone(ev)   // split: only this service moves
         const items = ev.appt.items.map(it => {
           if (it.id === ev.item.id) return { ...it, tech_id: targetTech, start_at: startAt, end_at: endAt, flexible: !!it.flexible && targetTech === it.tech_id }
-          if (!mine(it)) return it
+          if (alone || !mine(it)) return it
           const tech = it.tech_id === ev.item.tech_id ? targetTech : it.tech_id
           return { ...it, tech_id: tech, start_at: new Date(Date.parse(it.start_at) + delta).toISOString(), end_at: new Date(Date.parse(it.end_at) + delta).toISOString(), flexible: !!it.flexible && tech === it.tech_id }
         })
@@ -349,9 +394,33 @@ export default function Calendar() {
         setCal(c => ({ ...c, appointments: c.appointments.map(a => (a.id === ev.appt.id ? { ...a, items } : a)) }))
 
         const when = `${formatDateLabel(targetDate, { weekday: 'short', month: 'short', day: 'numeric' })}, ${formatMinutes(newStart)}`
+        // Warnings for a single service moved on its own: away from the tech the client asked for, a tech who doesn't do it, or isn't working then
+        const warn = []
+        // Advice first: group bookings and "Any professional" bookings were placed on purpose, so staff should rarely touch them
+        const guestCount = new Set(ev.appt.items.filter(it => it.active !== false).map(it => it.guest_index ?? 0)).size
+        if (guestCount > 1) warn.push(t.cal_wLeaveGroup)
+        else if (ev.item.flexible) warn.push(t.cal_wLeaveAny)
+        // A group / visit should stay close together: warn when what moved ends up 15+ minutes away from the rest of the booking
+        const movedIds = new Set(items.filter(it => { const o = ev.appt.items.find(x => x.id === it.id); return o && (o.start_at !== it.start_at || o.tech_id !== it.tech_id) }).map(it => it.id))
+        const rest = items.filter(it => it.active !== false && !movedIds.has(it.id))
+        if (movedIds.size && rest.length) {
+          const gap = Math.max(...items.filter(it => movedIds.has(it.id) && it.active !== false).map(it => {
+            const s = Date.parse(it.start_at), e = Date.parse(it.end_at)
+            return Math.min(...rest.map(r => Math.max(0, Date.parse(r.start_at) - e, s - Date.parse(r.end_at))))
+          })) / 60000
+          if (gap >= 15) warn.push(t.cal_wApart.replace('{mins}', Math.round(gap)))
+        }
+        if (alone) {
+          const nameOf = id => allTechs.find(x => x.id === id)?.name ?? ''
+          if (ev.item.tech_requested && targetTech !== ev.item.tech_id) warn.push(t.cal_spPrefers.replace('{tech}', nameOf(ev.item.tech_id)))
+          const rows = techServices.filter(r => r.tech_id === targetTech)
+          if (targetTech !== ev.item.tech_id && rows.length && !rows.some(r => r.service_id === ev.item.service_id)) warn.push(t.cal_wNotDo.replace('{tech}', nameOf(targetTech)).replace('{service}', ev.item.service_name || ''))
+          const sh = shiftsForDate(shiftData, targetTech, targetDate).shifts.map(s => ({ start: toMinutes(s.start), end: toMinutes(s.end) }))
+          if (!sh.some(s => newStart >= s.start && newStart + dur <= s.end)) warn.push(t.cal_wOutside.replace('{tech}', nameOf(targetTech)))
+        }
         const confirmed = await askConfirm({
           title: t.cal_moveTitle,
-          message: t.cal_moveMsg.replace('{when}', when),
+          message: [t.cal_moveMsg.replace('{when}', when), ...warn].join(' '),
           confirmLabel: t.cal_moveConfirm,
         })
         if (!confirmed) { reload(); return } // revert — nothing was ever written
@@ -421,6 +490,11 @@ export default function Calendar() {
     }
   }
 
+  async function offerSplitAtCheckIn(appt) {
+    const o = await db.findSplitOffer(appt.id)
+    if (o) setSplitOffer(o)
+  }
+
   async function changeStatus(appt, status, extra, emailAction) {
     let ok = true
     try {
@@ -431,6 +505,7 @@ export default function Calendar() {
     }
     notifyBookingAlertsChanged()
     reload()
+    if (ok && status === 'arrived') offerSplitAtCheckIn(appt)
     if (ok && emailAction) {
       const msg = { cancel: t.cal_emailCancelMsg, decline: t.cal_emailDeclineMsg, approve: t.cal_emailApproveMsg }[emailAction]
       await offerClientEmail(appt, emailAction, msg)
@@ -457,6 +532,12 @@ export default function Calendar() {
             <span className="block mt-0.5">{t.td_noHoursD}</span>
           </span>
         </Link>
+      )}
+      {pick && (
+        <div className="flex items-center gap-3 rounded-xl bg-pink-50 border-2 border-pink-200 px-4 py-3 mb-3">
+          <span className="flex-1 text-lg font-bold text-pink-900">{t.cal_pickHint}</span>
+          <button onClick={pick.onClose} className="rounded-lg border-2 border-gray-300 bg-white px-4 py-2 text-base font-semibold text-gray-700 hover:bg-gray-100">{t.cal_pickCancel}</button>
+        </div>
       )}
       {/* ── Toolbar ── */}
       <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -498,10 +579,39 @@ export default function Calendar() {
           ))}
         </div>
 
+        <div className="relative">
+          <button type="button" onClick={() => setDisplayOpen(o => !o)} aria-expanded={displayOpen}
+            className={`flex items-center gap-1.5 border rounded-lg px-3 py-1.5 text-sm ${textSize !== 'sm' || rowSize !== 'normal' ? 'border-pink-400 bg-pink-50 text-pink-800 font-semibold' : 'border-gray-300 bg-white text-gray-600 hover:bg-gray-50'}`}>
+            <Type size={15} /> {t.cal_display}
+          </button>
+          {displayOpen && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setDisplayOpen(false)} />
+              <div className="absolute right-0 z-40 mt-1 w-72 rounded-xl border border-gray-200 bg-white p-3 shadow-xl flex flex-col gap-3">
+                {[
+                  [t.cal_textSize, TEXT_SIZES, textSize, v => { setTextSize(v); writePref(TEXT_KEY, v) }, { sm: t.cal_szSmall, md: t.cal_szMedium, lg: t.cal_szLarge, xl: t.cal_szXL }],
+                  [t.cal_rowHeight, ROW_SIZES, rowSize, v => { setRowSize(v); writePref(ROW_KEY, v) }, { compact: t.cal_rowCompact, normal: t.cal_rowNormal, tall: t.cal_rowTall, xtall: t.cal_rowXTall }],
+                ].map(([label, list, cur, set, names]) => (
+                  <div key={label}>
+                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{label}</p>
+                    <div className="grid grid-cols-4 overflow-hidden rounded-lg border border-gray-300">
+                      {list.map(v => (
+                        <button key={v} type="button" onClick={() => set(v)} aria-pressed={cur === v}
+                          className={`px-1 py-2 text-xs font-semibold ${cur === v ? 'bg-pink-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}>{names[v]}</button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+
         {view === 'day' ? (
           <button onClick={() => { const v = !showAll; setShowAll(v); writePref('cal_show_all', v ? '1' : '0') }}
-            className="flex items-center gap-1.5 border border-gray-300 bg-white text-gray-600 rounded-lg px-3 py-1.5 text-sm hover:bg-gray-50">
-            <Users size={15} /> {showAll ? t.cal_allTeam : t.cal_workingTeam}
+            aria-pressed={!showAll} title={t.cal_scheduledOnlyT}
+            className={`flex items-center gap-1.5 border rounded-lg px-3 py-1.5 text-sm ${showAll ? 'border-gray-300 bg-white text-gray-600 hover:bg-gray-50' : 'border-pink-400 bg-pink-50 text-pink-800 font-semibold hover:bg-pink-100'}`}>
+            <Users size={15} /> {t.cal_scheduledOnly}
           </button>
         ) : (
           <select value={weekTech?.id ?? ''} onChange={e => { setWeekTechId(e.target.value); writePref('cal_week_tech', e.target.value) }}
@@ -511,25 +621,25 @@ export default function Calendar() {
           </select>
         )}
 
-        {isManager && (
+        {isManager && !pick && (
           <button onClick={() => setWalkIn(true)}
             className="flex items-center gap-1.5 border border-pink-300 bg-white text-pink-700 rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-pink-50">
             <Footprints size={16} /> <span className="hidden sm:inline">{t.wi_button}</span>
           </button>
         )}
 
-        {role === 'owner' && (
+        {role === 'owner' && !pick && (
           <button onClick={() => setApptImport(true)} title="Import appointments from CRM"
             className="flex items-center gap-1.5 border border-gray-300 bg-white text-gray-600 rounded-lg px-3 py-1.5 text-sm hover:bg-gray-50">
             <FileUp size={16} /> <span className="hidden sm:inline">Import from CRM</span>
           </button>
         )}
 
-        <button
+        {!pick && <button
           onClick={() => setPanel({ mode: 'new', defaults: { date: view === 'week' ? date : date, startMin: defaultStart(today, date), techId: view === 'week' ? weekTech?.id : (isManager ? '' : myTechId) } })}
           className="flex items-center gap-1.5 bg-pink-600 text-white rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-pink-700">
           <Plus size={16} /> <span className="hidden sm:inline">{t.cal_newAppt}</span>
-        </button>
+        </button>}
       </div>
 
       <StatusLegend t={t} cleanup={cleanup} tbdEvents={tbdEvents} onOpen={openAppointment} />
@@ -559,6 +669,9 @@ export default function Calendar() {
           today={today}
           scrollToMin={scrollToMin}
           onSlotClick={handleSlotClick}
+          isSolo={movesAlone}
+          textSize={textSize}
+          rowSize={rowSize}
           onEventClick={handleEventClick}
           onEventDrop={handleEventDrop}
           onHeaderClick={onHeaderClick}
@@ -577,9 +690,20 @@ export default function Calendar() {
               {formatMinutes(slotMenu.minutes)} · {techs.find(x => x.id === slotMenu.col.techId)?.name}
             </p>
             <button className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50"
-              onClick={() => { setPanel({ mode: 'new', defaults: { date: slotMenu.col.date, startMin: slotMenu.minutes, techId: slotMenu.col.techId } }); setSlotMenu(null) }}>
+              onClick={() => {
+                const d = { date: slotMenu.col.date, startMin: slotMenu.minutes, techId: slotMenu.col.techId }
+                // Big-button menu as an overlay when the walk-in checkout is on; the detailed form is the second choice
+                if (walkinOn) setBigBook(d); else setPanel({ mode: 'new', defaults: d })
+                setSlotMenu(null)
+              }}>
               <CalendarPlus size={15} className="text-pink-600" /> {t.cal_newAppt}
             </button>
+            {walkinOn && (
+              <button className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50"
+                onClick={() => { setPanel({ mode: 'new', defaults: { date: slotMenu.col.date, startMin: slotMenu.minutes, techId: slotMenu.col.techId } }); setSlotMenu(null) }}>
+                <CalendarPlus size={15} className="text-gray-500" /> {t.cal_fullForm}
+              </button>
+            )}
             <button className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50"
               onClick={() => { setBlockModal({ defaults: { date: slotMenu.col.date, startMin: slotMenu.minutes, techId: slotMenu.col.techId } }); setSlotMenu(null) }}>
               <Ban size={15} className="text-gray-500" /> {t.cal_blockTime}
@@ -607,6 +731,7 @@ export default function Calendar() {
                 onClose={() => setPanel(null)}
                 onEdit={() => setPanel({ mode: 'edit', apptId: panelAppt.id, appt: panelAppt })}
                 onStatus={s => changeStatus(panelAppt, s)}
+                onChanged={reload}
                 onApprove={() => changeStatus(panelAppt, 'booked', { approve: true, seen_by_staff: true }, 'approve')}
                 onDecline={() => { const a = panelAppt; setPanel(null); return changeStatus(a, 'cancelled', { cancel_reason: 'Declined by salon' }, 'decline') }}
                 onCancelAppt={reason => { const a = panelAppt; setPanel(null); return changeStatus(a, 'cancelled', { cancel_reason: reason || null }, 'cancel') }}
@@ -615,6 +740,7 @@ export default function Calendar() {
                 onChangeRequestHandled={isManager ? async () => { await db.markChangeRequestHandled(panelAppt.id); notifyBookingAlertsChanged(); reload() } : null}
                 quickPricesFor={serviceId => quickPricesOf(services.find(s => s.id === serviceId))}
                 hoursIssues={problemByItem}
+                onSplitService={isManager ? gi => { markSplit(panelAppt.id, gi); toast(t.cal_splitMarked) } : null}
                 onSplit={isManager ? async (guestIndex, who) => {
                   await db.splitBookingGuest(panelAppt.id, guestIndex, who)
                   toast(t.cal_splitDone.replace('{name}', who.name || t.cal_walkIn))
@@ -627,6 +753,7 @@ export default function Calendar() {
             )}
             {(panel.mode === 'new' || panel.mode === 'edit') && (
               <AppointmentForm
+                showFair={role === 'owner'}
                 t={t}
                 appt={panel.mode === 'edit' ? panel.appt : null}
                 defaults={panel.defaults ?? {}}
@@ -648,6 +775,18 @@ export default function Calendar() {
             )}
           </div>
         </div>
+      )}
+
+      {bigBook && (
+        <BigWindow>
+          <Checkout slot={bigBook} onClose={() => setBigBook(null)}
+            onBooked={row => { setBigBook(null); reload(); setPanel({ mode: 'view', apptId: row.id }) }} />
+        </BigWindow>
+      )}
+
+      {splitOffer && (
+        <SplitServiceDialog offer apptId={splitOffer.apptId} guestIndex={splitOffer.guestIndex}
+          onClose={() => setSplitOffer(null)} onDone={() => { setSplitOffer(null); toast(t.cal_spDone); reload() }} />
       )}
 
       {walkIn && (
