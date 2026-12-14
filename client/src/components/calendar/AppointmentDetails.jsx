@@ -13,6 +13,7 @@ import { runningTechs } from '../../utils/inProgress.mjs'
 import { torontoToday } from '../../utils/calculations.js'
 import { nameCase } from '../../utils/textCase.mjs'
 import { toast } from '../Toast.jsx'
+import { guestOfName } from '../../utils/guestOf.mjs'
 
 // Statuses staff can pick by hand (completed happens through Checkout)
 const MANUAL_STATUSES = ['booked', 'arrived', 'started', 'no_show']
@@ -36,6 +37,7 @@ export default function AppointmentDetails({
     db.getClientById(appt.client_id).then(c => { if (alive) setClientRec(c) }).catch(() => {})
     return () => { alive = false }
   }, [appt.client_id])
+  const guestOf = guestOfName(appt.customer_name, clientRec?.name)
   const noteCount = [appt.internal_notes, appt.customer_notes, clientRec?.client_notes, clientRec?.notes].filter(n => n && String(n).trim()).length
   const hide = useContactHidden()
 
@@ -116,7 +118,10 @@ export default function AppointmentDetails({
                 <button type="button" onClick={() => setRenaming(null)} className="text-sm text-gray-600 hover:underline">{t.wk_cancel}</button>
               </div>
             ) : (
+            <>
             <h2 className="text-xl font-bold text-gray-900 truncate mt-0.5">{appt.customer_name}{canRename && <button type="button" onClick={() => setRenaming(/^(no name|walk[- ]?in)$/i.test((appt.customer_name || '').trim()) ? '' : appt.customer_name || '')} title={t.cal_rename} aria-label={t.cal_rename} className="ml-2 align-middle text-gray-500 hover:text-pink-700"><Pencil size={15} /></button>}{isNewClient && <span className="ml-2 align-middle text-[11px] font-bold px-1.5 py-0.5 rounded bg-pink-600 text-white">{t.cal_newClient}</span>}</h2>
+            {guestOf && <p className="text-sm font-semibold text-indigo-700">{t.cal_guestOf.replace('{name}', guestOf)}</p>}
+            </>
             )}
             {isNewClient && <p className="text-xs font-semibold text-pink-700 mt-0.5">{t.cal_newClientD}</p>}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-sm text-gray-700">

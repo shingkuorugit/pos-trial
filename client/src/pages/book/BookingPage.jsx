@@ -144,6 +144,7 @@ export default function BookingPage() {
   // Signed-in client (client account): their details fill the form and the last step becomes "Review & confirm".
   const [account, setAccount] = useState(null) // { profile, loyalty }
   const [editDetails, setEditDetails] = useState(false)
+  const [forOther, setForOther] = useState(false) // signed in but booking for someone else: their own name / phone / email go on the booking
   useEffect(() => {
     const s = getSession()
     if (!s) return
@@ -158,12 +159,22 @@ export default function BookingPage() {
       .catch(err => { if (err.code === 'SIGNED_OUT') clearSession() })
     return () => { alive = false }
   }, [])
+  // Signed in but the visit is for another person: their own details go on it and it is matched to THEIR client record
+  function bookForSomeoneElse() {
+    setForOther(true); setEditDetails(true)
+    setCustomer(c => ({ ...c, firstName: '', lastName: '', phone: '', email: '' }))
+  }
+  function bookForMyself() {
+    const p = account?.profile
+    setForOther(false); setEditDetails(false)
+    if (p) setCustomer(c => ({ ...c, firstName: p.firstName || '', lastName: p.lastName || '', phone: p.phone || '', email: p.email || '' }))
+  }
   function signOutHere() {
     const s = getSession()
     clearSession()
     if (s) bookingApi('account-logout', { session: s }).catch(() => {})
     forgetContact()
-    setAccount(null); setEditDetails(false); setRemembered(false)
+    setAccount(null); setEditDetails(false); setForOther(false); setRemembered(false)
     setCustomer(c => ({ ...c, firstName: '', lastName: '', phone: '', email: '' }))
   }
 
@@ -429,6 +440,8 @@ export default function BookingPage() {
         guests: payloadGuests, date: slot.date, start: slot.start, maxStay: stay,
         customer: { ...customer, phone: customer.phone }, website: customer.website,
         marketingOptIn, promoToken,
+        // Signed in: the visit goes to their own client record, unless they book for someone else (button, or "Myself" removed)
+        ...(account && getSession() ? { session: getSession(), forSomeoneElse: forOther || !selfIn } : {}),
       })
       sessionStorage.removeItem('book_promo_v1')
       saveContact(customer)
@@ -840,19 +853,23 @@ export default function BookingPage() {
           {account && (
             <div className="bg-white rounded-3xl border border-gray-200 p-5 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em]">Booking as</p>
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em]">{forOther ? 'Booking for someone else' : 'Booking as'}</p>
                 <button type="button" onClick={() => setEditDetails(v => !v)} className="min-h-10 px-1 text-sm font-semibold text-pink-700 hover:underline">
                   {editDetails ? 'Done' : 'Edit'}
                 </button>
               </div>
               {editDetails || !customer.firstName || !customer.phone || !customer.email ? (
                 <>
+                  {forOther && <p className="text-sm text-gray-600">Enter the details of the person this visit is for.</p>}
+                  {/* Booking for yourself: your name is fixed (the visit goes to your profile); phone and email are just the contact for this booking */}
+                  {(forOther || !selfIn || !customer.firstName) ? (
                   <div className="grid grid-cols-2 gap-3">
                     <input required autoComplete="given-name" placeholder="First name" value={customer.firstName}
                       onChange={e => setCustomer(c => ({ ...c, firstName: nameCase(e.target.value) }))} className={INPUT} />
                     <input required autoComplete="family-name" placeholder="Last name" value={customer.lastName}
                       onChange={e => setCustomer(c => ({ ...c, lastName: nameCase(e.target.value) }))} className={INPUT} />
                   </div>
+                  ) : <p className="text-lg font-semibold text-gray-900">{customer.firstName} {customer.lastName}</p>}
                   <PhoneField required placeholder="Mobile number" value={customer.phone}
                     onChange={v => setCustomer(c => ({ ...c, phone: v }))} className={INPUT} />
                   <input required type="email" autoComplete="email" placeholder="Email" value={customer.email}
@@ -870,7 +887,9 @@ export default function BookingPage() {
                 </div>
               )}
               <p className="text-sm text-gray-600">
-                Not you? <button type="button" onClick={signOutHere} className="font-semibold text-pink-700 underline">Sign out</button>
+                {forOther
+                  ? <button type="button" onClick={bookForMyself} className="font-semibold text-pink-700 underline">Book for myself instead</button>
+                  : <>{selfIn && <><button type="button" onClick={bookForSomeoneElse} className="font-semibold text-pink-700 underline">Booking for someone else?</button>{' · '}</>}Not you? <button type="button" onClick={signOutHere} className="font-semibold text-pink-700 underline">Sign out</button></>}
               </p>
               <label className="flex flex-col gap-1.5">
                 <span className="text-sm font-semibold text-gray-800">Notes for the salon <span className="font-normal text-gray-500">(optional)</span></span>

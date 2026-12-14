@@ -1077,14 +1077,24 @@ const actions = {
     const assignment = await planAt(admin, catalog, settings, guests, date, body.start, null, validMaxStay(body.maxStay, guests))
     const total = guests.reduce((s, g) => s + g.lines.reduce((x, l) => x + l.price, 0), 0)
     const status = settings.threshold > 0 && total > settings.threshold ? 'pending' : 'booked'
-    const name = `${customer.firstName} ${customer.lastName}`
+    const typedName = `${customer.firstName} ${customer.lastName}`
+    let name = typedName
+    // Signed in and not booking for someone else: the visit belongs to THEIR client record, whatever name / phone / email is on the form
+    // (the typed phone and email stay on the appointment as the contact for this booking). A bad or expired session just falls back to matching.
+    // Booking for someone else while signed in: the visit, credits and visit count still go to the BOOKER; the appointment carries the
+    // guest's own name / phone / email (the calendar shows "Guest of <booker>"). Staff split it off to the guest's own profile if they ask.
+    let ownClient = null
+    if (body.session) {
+      try { ownClient = (await loadSession(admin, body.session)).client } catch { ownClient = null }
+      if (ownClient?.name && body.forSomeoneElse !== true) name = String(ownClient.name).trim()
+    }
     // Online promo: personal and single-use. It must be the client the offer was emailed to (checked BEFORE a new client could be created).
     const promo = await promoFor(admin, body.promoToken, guests)
     if (promo) {
-      const who = await findClient(admin, { name, phone: customer.phone, email: customer.email })
+      const who = ownClient ?? await findClient(admin, { name, phone: customer.phone, email: customer.email })
       if (!who || who.id !== promo.clientId) throw new PublicError(403, 'This offer was sent to a different client. Please book with the same name and email it was sent to, or book without the offer.', 'PROMO_CLIENT')
     }
-    const clientId = await findOrCreateClient(admin, { name, phone: customer.phone, email: customer.email })
+    const clientId = ownClient ? ownClient.id : await findOrCreateClient(admin, { name, phone: customer.phone, email: customer.email })
     // Ticked "Send me news and offers" (never unticks an earlier yes)
     if (body.marketingOptIn === true) await setMarketing(admin, clientId, true, 'online')
 
