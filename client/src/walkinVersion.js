@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.32.0'
+export const WALKIN_VERSION = '0.33.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.33.0', notes: [
+    { en: 'Search box on the services screen: type part of a name, group or a price ("bio" finds Biogel, Bionail, Tribio; "40" finds everything that costs $40 or has 40 in its name). Tapping a result works like tapping it in the menu, so the add-ons still appear.', vi: 'Ô tìm kiếm trên màn hình dịch vụ: gõ một phần tên, nhóm hoặc giá ("bio" ra Biogel, Bionail, Tribio; "40" ra mọi dịch vụ giá $40 hoặc có 40 trong tên). Chạm vào kết quả giống như chọn trong menu nên vẫn hiện phần dịch vụ thêm.' },
+  ] },
   { version: '0.32.0', notes: [
     { en: 'Online promos: a booking made with an emailed promo link arrives at checkout with its discount already applied (and loyalty credits blocked unless the owner allowed stacking). If the owner allowed it, an "Online promo" button on the sale applies a client\'s unused promo at the front desk.', vi: 'Khuyến mãi online: lịch đặt bằng liên kết khuyến mãi trong email sẽ có sẵn giảm giá khi thanh toán (điểm thưởng bị chặn trừ khi chủ tiệm cho phép cộng dồn). Nếu chủ tiệm cho phép, nút "Khuyến mãi online" trên hóa đơn áp dụng khuyến mãi chưa dùng của khách tại quầy.' },
   ] },

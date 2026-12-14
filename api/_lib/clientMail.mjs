@@ -52,6 +52,43 @@ export async function verifyOwner(req, admin) {
   return { id: user.id, name: profile.name || 'Owner', email: user.email }
 }
 
+/**
+ * Is this the owner's real password? Checked by Supabase Auth itself (never stored or logged here), so an open session
+ * on its own isn't enough to email every client. Supabase rate-limits wrong guesses.
+ */
+async function checkOwnerPassword(owner, password) {
+  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
+  const key = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!owner.email || !password || typeof password !== 'string' || password.length > 200) return false
+  try {
+    const r = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: key },
+      body: JSON.stringify({ email: owner.email, password }),
+    })
+    return r.ok
+  } catch { return false }
+}
+
+/** Heads-up to the owner (login email + notification addresses) that a send started: if it wasn't them, it's the alarm. Best effort, awaited. */
+async function tellOwnerCampaignStarted(salon, owner, { kind, subject, planned }) {
+  const to = [...new Set([owner.email, ...salon.notifyEmails].filter(Boolean).map(e => e.toLowerCase()))]
+  const when = new Date().toLocaleString('en-CA', { timeZone: 'America/Toronto', dateStyle: 'medium', timeStyle: 'short' })
+  const text = [
+    `A client email send just started for ${salon.name}.`,
+    '',
+    `Type: ${kind === 'invite' ? 'Online account invite' : 'Promotion'}`,
+    `Subject: ${subject || '(invite)'}`,
+    `Clients selected: ${planned}`,
+    `Started by: ${owner.name}${owner.email ? ` (${owner.email})` : ''}`,
+    `When: ${when} (Toronto)`,
+    '',
+    'If this was not you, change the owner password right away (and your Supabase / Resend passwords) and tell your IT person.',
+  ].join('\n')
+  for (const addr of to) {
+    try { await sendClientEmail({ to: addr, salonName: salon.name, subject: `Email to clients started: ${subject || 'invite'}`, text }) } catch { /* best effort */ }
+  }
+}
+
 async function loadSalon(admin) {
   const { data: rows, error } = await admin.from('app_settings').select('key, value')
   if (error) throw new Error(`settings: ${error.message}`)
@@ -66,6 +103,7 @@ async function loadSalon(admin) {
     websiteUrl: s.salon_website_url,
     websiteLabel: s.salon_website_label,
     brandColor: s.brand_color,
+    notifyEmails: parseNotifyEmails(s.notify_emails),
     replyTo: String(s.legal_contact_email ?? '').trim() || parseNotifyEmails(s.notify_emails)[0] || undefined,
   }
 }
@@ -138,6 +176,12 @@ async function eligible(admin, kind, ids) {
 }
 
 const actions = {
+  /** The send window asks for the password first; this tells it whether it was right. */
+  async 'check-password'(admin, body, req, owner) {
+    if (!(await checkOwnerPassword(owner, body.password))) throw new HttpError(403, 'That password is not right.')
+    return { ok: true }
+  },
+
   /** Owner: email this client a one-tap "verify my email" link (their online account's address). */
   async 'verify-link'(admin, body, req) {
     if (!emailConfigured()) throw new HttpError(400, 'Email sending isn\'t set up for this salon yet (ask IT to add the Resend settings).')
@@ -186,6 +230,7 @@ const actions = {
     const kind = body.kind === 'invite' ? 'invite' : 'promo'
     const salon = await loadSalon(admin)
     checkReady(salon)
+    if (!(await checkOwnerPassword(owner, body.password))) throw new HttpError(403, 'That password is not right. Nothing was sent.')
     const msg = cleanMessage(body, kind)
     const promo = kind === 'promo' ? cleanPromo(body.promo) : null
     const planned = Math.max(0, Math.min(100000, Math.floor(Number(body.plannedCount) || 0)))
@@ -200,6 +245,7 @@ const actions = {
       const p = await admin.from('online_promos').insert({ ...promo, campaign_id: data.id })
       if (p.error) { await admin.from('email_campaigns').delete().eq('id', data.id); throw new Error(`promo insert: ${p.error.message}`) }
     }
+    await tellOwnerCampaignStarted(salon, owner, { kind, subject: msg.subject, planned })
     return { campaignId: data.id }
   },
 
@@ -208,6 +254,8 @@ const actions = {
     const { data: camp, error } = await admin.from('email_campaigns').select('*').eq('id', String(body.campaignId ?? '')).maybeSingle()
     if (error) throw new Error(`campaign: ${error.message}`)
     if (!camp) throw new HttpError(404, 'This send was not found.')
+    // A send can only be continued for 12 hours after it was started with the password; an old one can't be revived
+    if (Date.now() - Date.parse(camp.created_at) > 12 * 3600000) throw new HttpError(400, 'This send is too old to continue. Please start a new one.')
     const ids = [...new Set((Array.isArray(body.clientIds) ? body.clientIds : []).map(String))]
     if (!ids.length) return { sent: 0, skipped: 0 }
     if (ids.length > BATCH_SIZE) throw new HttpError(400, `At most ${BATCH_SIZE} clients per batch.`)

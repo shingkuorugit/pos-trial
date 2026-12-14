@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import Calendar from './Calendar.jsx'
 import BigWindow from '../components/BigWindow.jsx'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Undo2, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote } from 'lucide-react'
+import { ArrowLeft, Undo2, Search, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote } from 'lucide-react'
 import { runningTechs } from '../utils/inProgress.mjs'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
@@ -27,6 +27,7 @@ import VoidFlow from '../components/checkout/VoidFlow.jsx'
 import { undoNeedsCode } from '../utils/voidReasons.mjs'
 import { TechTile, ServiceTile } from '../components/checkout/Tiles.jsx'
 import { buildAddonResolver } from '../utils/addons.mjs'
+import { searchServices } from '../utils/serviceSearch.mjs'
 import {
   addGroup, removeGroup, emptyCart, groupsOf, sanitizeCart, subtotalOf,
   setLinePrice, setDiscount, setClient, setCustomerName, nameOf, setPromo,
@@ -106,6 +107,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
   const [returnStep, setReturnStep] = useState(null) // after Add name / Add phone, go back here instead of the first screen
   const [bookPrompt, setBookPrompt] = useState(null) // { date, min } waiting for Yes
   const [slotsKey, setSlotsKey] = useState(0)        // bump to reload the free times
+  const [query, setQuery] = useState('')      // search box on the services step: finds services by name, group or price
   const [cat, setCat] = useState(null)      // category open on the services step (null = category buttons)
   const [collector, setCollector] = useState(null) // { id, name }: the tech who entered their PIN to take this payment (staff PINs on)
   const [draft, setDraft] = useState(null)   // { main, addons: [service], prices: { [id]: number } }
@@ -720,8 +722,31 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
           )}
 
 
+          {step === 'home' && mains.length > 0 && (
+            <div className="relative mb-4">
+              <Search size={26} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+              <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t.wk_searchPh} aria-label={t.wk_searchPh}
+                autoComplete="off" enterKeyHint="search"
+                className="w-full min-h-14 rounded-2xl border-2 border-gray-300 bg-white pl-14 pr-14 text-xl focus:outline-none focus:border-pink-500" />
+              {query && <button type="button" onClick={() => setQuery('')} aria-label={t.wk_searchClear} className="absolute right-2 top-1/2 -translate-y-1/2 p-2.5 rounded-xl text-gray-500 hover:bg-gray-100"><X size={24} /></button>}
+            </div>
+          )}
           {step === 'home' && (mains.length === 0
             ? <p className="text-xl text-gray-500">{t.wk_noServices}</p>
+            : query.trim()
+              ? (() => {
+                const found = searchServices(mains, query, svcName)
+                if (!found.length) return <p className="text-xl text-gray-500">{fill(t.wk_searchNone, { q: query.trim() })}</p>
+                return (
+                  <div className={gridClass(view)}>
+                    {found.map(s => {
+                      const clash = data.resolver.clashWith(s, cartMains)
+                      return <ServiceTile key={s.id} view={view} service={s} name={svcName(s)} onClick={() => { setQuery(''); pickService(s) }}
+                        state={clash ? 'blocked' : 'normal'} hint={clash ? fill(t.wk_cantCombine, { name: svcName(clash) }) : undefined} />
+                    })}
+                  </div>
+                )
+              })()
             : !cat
               ? (
                 <div className="flex flex-col gap-4">

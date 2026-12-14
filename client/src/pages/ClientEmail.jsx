@@ -9,6 +9,7 @@ import RichTextEditor from '../components/RichTextEditor.jsx'
 import { ConfirmDialog } from '../components/calendar/Dialogs.jsx'
 import { toast } from '../components/Toast.jsx'
 import { sanitizeRich, richIsEmpty, RICH_SIZES } from '../utils/richText.mjs'
+import SendPasswordModal from '../components/SendPasswordModal.jsx'
 import PromoBuilder from '../components/PromoBuilder.jsx'
 import { EMPTY_PROMO, promoProblem, promoPayload } from '../utils/promoBuilder.mjs'
 import { promoAudience, inviteAudience, INVITE_DEFAULTS, MAIL_BATCH, SUBJECT_MAX, BUTTON_LABEL_MAX } from '../utils/clientMail.mjs'
@@ -133,8 +134,8 @@ function useSender() {
     setJob(j)
     try {
       if (!j.campaignId) {
-        const { campaignId } = await db.clientMail('start', { kind: j.kind, ...j.msg, promo: j.promo, plannedCount: j.ids.length })
-        j = { ...j, campaignId }
+        const { campaignId } = await db.clientMail('start', { kind: j.kind, ...j.msg, promo: j.promo, password: j.password, plannedCount: j.ids.length })
+        j = { ...j, campaignId, password: undefined } // never kept after the send is started
       }
       while (j.done < j.ids.length) {
         const chunk = j.ids.slice(j.done, j.done + MAIL_BATCH)
@@ -149,7 +150,7 @@ function useSender() {
     setJob(j)
     return j
   }
-  return { job, setJob, start: (kind, msg, ids, promo = null) => run({ kind, msg, ids, promo, done: 0, sent: 0, skipped: 0 }), resume: () => run(job) }
+  return { job, setJob, start: (kind, msg, ids, promo = null, password = '') => run({ kind, msg, ids, promo, password, done: 0, sent: 0, skipped: 0 }), resume: () => run(job) }
 }
 
 function Progress({ job, onResume, onClose }) {
@@ -273,9 +274,10 @@ function PromoSection({ clients, withAccounts, salonName, disabled, onSent }) {
     try { const r = await db.clientMail('test', { kind: 'promo', ...msg }); toast(fill(t.ce_testSent, { email: r.sentTo })) } catch (err) { toast(err.message, 'error') }
     setTesting(false)
   }
-  async function send() {
-    setConfirm(false)
-    const j = await sender.start('promo', msg, ids, promoOn ? promoPayload(promo) : null)
+  const [askPw, setAskPw] = useState(false)
+  async function send(password) {
+    setAskPw(false)
+    const j = await sender.start('promo', msg, ids, promoOn ? promoPayload(promo) : null, password)
     if (!j.error) { setSubject(''); setBody(''); setPromoOn(false); setPromo(EMPTY_PROMO) }
     onSent()
   }
@@ -347,8 +349,9 @@ function PromoSection({ clients, withAccounts, salonName, disabled, onSent }) {
 
       {confirm && (
         <ConfirmDialog title={fill(t.ce_confirmTitle, { n: ids.length })} message={t.ce_confirmMsg}
-          confirmLabel={t.ce_confirmYes} cancelLabel={t.cancel} onConfirm={send} onCancel={() => setConfirm(false)} />
+          confirmLabel={t.ce_confirmYes} cancelLabel={t.cancel} onConfirm={() => { setConfirm(false); setAskPw(true) }} onCancel={() => setConfirm(false)} />
       )}
+      {askPw && <SendPasswordModal onCancel={() => setAskPw(false)} onVerified={send} />}
     </Card>
   )
 }
@@ -396,9 +399,10 @@ function InviteSection({ clients, withAccounts, salonName, days, disabled, onSen
     try { const r = await db.clientMail('test', { kind: 'invite', ...msg }); toast(fill(t.ce_testSent, { email: r.sentTo })) } catch (err) { toast(err.message, 'error') }
     setTesting(false)
   }
-  async function send() {
-    setConfirm(false)
-    await sender.start('invite', msg, ids)
+  const [askPw, setAskPw] = useState(false)
+  async function send(password) {
+    setAskPw(false)
+    await sender.start('invite', msg, ids, null, password)
     onSent()
   }
 
@@ -446,8 +450,9 @@ function InviteSection({ clients, withAccounts, salonName, days, disabled, onSen
           <div className="mt-3"><Progress job={sender.job} onResume={sender.resume} onClose={() => sender.setJob(null)} /></div>
           {confirm && (
             <ConfirmDialog title={fill(t.ce_inviteConfirm, { n: ids.length })} message={t.ce_inviteConfirmMsg}
-              confirmLabel={t.ce_confirmYes} cancelLabel={t.cancel} onConfirm={send} onCancel={() => setConfirm(false)} />
+              confirmLabel={t.ce_confirmYes} cancelLabel={t.cancel} onConfirm={() => { setConfirm(false); setAskPw(true) }} onCancel={() => setConfirm(false)} />
           )}
+          {askPw && <SendPasswordModal onCancel={() => setAskPw(false)} onVerified={send} />}
         </div>
       )}
     </div>
