@@ -902,13 +902,6 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
                             {techNames.length > 0 && <span className={`${b.progSub} font-semibold text-pink-700`}>{techNames.join(', ')}</span>}
                             <span className={`${b.progSub} text-gray-700`}>{items.map(i => i.service_name).join(' · ')}</span>
                             {(() => {
-                              // Finish was pressed for everyone who was running: the customer is done and waits to pay
-                              const finished = !!a.service_end_marked && runningTechs(a, now).length === 0
-                              if (!finished && !a.arrived_at && !a.service_started_at) return null
-                              const [txt, col] = finished ? [t.wk_stageFinished, 'text-green-700'] : a.service_started_at ? [t.wk_stageWorking, 'text-sky-700'] : [t.wk_stageWaiting, 'text-amber-700']
-                              return <span className={`${b.progSub} font-semibold ${col}`}>{txt}</span>
-                            })()}
-                            {(() => {
                               // In service: how far through the booked time (service start -> now)
                               const p = serviceProgress(a, now)
                               if (!p) return null

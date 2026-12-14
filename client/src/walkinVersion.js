@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.37.3'
+export const WALKIN_VERSION = '0.37.4'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.37.4', notes: [
+    { en: 'In progress cards no longer repeat the status (Waiting / Being worked on): the column already says it.', vi: 'Thẻ Đang phục vụ không còn lặp lại trạng thái (Đang chờ / Đang làm): cột đã cho biết rồi.' },
+  ] },
   { version: '0.37.3', notes: [
     { en: 'Calendar → Checkout now goes straight to payment (or the PIN step first), as if Pay was tapped on the In progress card.', vi: 'Từ Lịch bấm Thanh toán nay đi thẳng đến màn hình thanh toán (hoặc nhập mã PIN trước), như khi bấm Thanh toán trên thẻ Đang phục vụ.' },
   ] },
