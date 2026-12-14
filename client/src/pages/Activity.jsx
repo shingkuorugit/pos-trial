@@ -21,6 +21,7 @@ export default function Activity() {
   const [to, setTo] = useState(() => (DATE_RE.test(params.get('to') ?? '') ? params.get('to') : today))
   const [flaggedOnly, setFlaggedOnly] = useState(() => params.get('flagged') === '1')
   const [staff, setStaff] = useState('')
+  const [loyaltyOnly, setLoyaltyOnly] = useState(() => params.get('type') === 'loyalty')
   const [data, setData] = useState(null) // { rows, missing, key }
   const [error, setError] = useState('')
   const secSettings = useSecuritySettings()
@@ -38,7 +39,7 @@ export default function Activity() {
   const loading = !data || data.key !== key
   const all = useMemo(() => (loading ? [] : data.rows), [data, loading])
   const staffNames = useMemo(() => [...new Set(all.map(r => r.actor_name || '—'))].sort(), [all])
-  const rows = all.filter(r => (!flaggedOnly || r.flagged) && (!staff || (r.actor_name || '—') === staff))
+  const rows = all.filter(r => (!flaggedOnly || r.flagged) && (!staff || (r.actor_name || '—') === staff) && (!loyaltyOnly || String(r.action).startsWith('credits')))
 
   const byStaff = useMemo(() => {
     const m = new Map()
@@ -145,6 +146,10 @@ export default function Activity() {
           <option value="">{t.act_allStaff}</option>
           {staffNames.map(n => <option key={n} value={n}>{n}</option>)}
         </select>
+        <label className="flex items-center gap-1.5 text-sm text-gray-700 cursor-pointer">
+          <input type="checkbox" checked={loyaltyOnly} onChange={e => setLoyaltyOnly(e.target.checked)} className="rounded" />
+          {t.act_loyaltyOnly}
+        </label>
         <label className="flex items-center gap-1.5 text-sm text-gray-700 ml-auto cursor-pointer">
           <input type="checkbox" checked={flaggedOnly} onChange={e => setFlaggedOnly(e.target.checked)} className="rounded" />
           {t.act_flaggedOnly}
