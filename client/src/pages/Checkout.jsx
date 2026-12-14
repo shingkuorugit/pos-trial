@@ -4,7 +4,7 @@ import Calendar from './Calendar.jsx'
 import BigWindow from '../components/BigWindow.jsx'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Undo2, Search, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote } from 'lucide-react'
-import { runningTechs } from '../utils/inProgress.mjs'
+import { runningTechs, visitStage, VISIT_STAGES } from '../utils/inProgress.mjs'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
@@ -882,8 +882,8 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
               : (
                 <div className="flex flex-col gap-5">
                   <p className={`${b.hint} text-gray-600`}>{progTab === 'previous' ? t.wk_previousHint : `${t.wk_inProgressHint}${shown.some(a => a.dueOnly) ? ` ${t.wk_dueHint}` : ''}${shown.some(a => a.soon) ? ` ${t.wk_soonHint}` : ''}`}</p>
-                  <div className={b.progGrid}>
-                    {shown.map(a => {
+                  {(() => {
+                    const card = a => {
                       const items = (a.items ?? []).filter(i => i.active !== false)
                       const techNames = [...new Set(items.map(i => data.techs.find(x => x.id === i.tech_id)?.name).filter(Boolean))]
                       const first = items.map(i => i.start_at).sort()[0]
@@ -969,8 +969,23 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
                           </button>
                         </div>
                       )
-                    })}
-                  </div>
+                    }
+                    // Today: grouped by stage so the whole board reads at a glance; earlier days stay one list
+                    const dots = { expected: 'bg-gray-400', waiting: 'bg-amber-500', working: 'bg-sky-600', ready: 'bg-green-600' }
+                    const sections = progTab === 'previous' ? [[null, shown]] : VISIT_STAGES.map(s => [s, shown.filter(a => visitStage(a, now) === s)])
+                    return sections.map(([stage, list]) => (list.length === 0 ? null : (
+                      <div key={stage ?? 'all'} className="flex flex-col gap-3">
+                        {stage && (
+                          <div className="flex items-center gap-2.5">
+                            <span className={`w-3.5 h-3.5 rounded-full ${dots[stage]}`} />
+                            <h3 className={`${b.progName} font-bold text-gray-900`}>{t[`wk_stage_${stage}`]}</h3>
+                            <span className="min-w-7 h-7 px-2 rounded-full bg-gray-200 text-gray-800 text-base font-bold flex items-center justify-center">{list.length}</span>
+                          </div>
+                        )}
+                        <div className={b.progGrid}>{list.map(card)}</div>
+                      </div>
+                    )))
+                  })()}
                 </div>
               )}
             </div>

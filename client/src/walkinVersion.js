@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.35.0'
+export const WALKIN_VERSION = '0.36.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.36.0', notes: [
+    { en: 'In progress is now grouped by stage: Expected (not here yet), Arrived waiting, In service and Ready to pay, each with a colour dot and a count, so you can see everyone\'s status without reading each card.', vi: 'Màn hình Đang làm nay được nhóm theo giai đoạn: Sắp đến (chưa có mặt), Đã đến đang chờ, Đang làm và Sẵn sàng thanh toán, mỗi nhóm có chấm màu và số lượng, để bạn thấy trạng thái của mọi người mà không cần đọc từng thẻ.' },
+  ] },
   { version: '0.35.0', notes: [
     { en: 'New Email button at checkout. When an email is typed in, a verification email (sign-up link) goes out automatically once the sale is paid. Referral credits are now paid only when the new client has paid a first visit AND verified their email (first and last name, phone and verified email).', vi: 'Nút Email mới ở màn hình thanh toán. Khi nhập email, một email xác minh (liên kết đăng ký) sẽ tự động được gửi sau khi thanh toán. Điểm giới thiệu chỉ được trả khi khách mới đã thanh toán lần đến đầu tiên VÀ đã xác minh email (đủ họ tên, số điện thoại và email đã xác minh).' },
   ] },

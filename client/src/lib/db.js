@@ -809,6 +809,17 @@ export const db = {
     if (error) throw new Error(/set_client_referrer/.test(error.message) && /find the function|schema cache/i.test(error.message) ? 'Run migration 073 in the database first.' : error.message)
     return data
   },
+  /**
+   * An ONLINE booking made by client A was handed over to a different (new) client: A becomes their referrer (the database re-checks
+   * every safeguard; credits are paid later, after the new client's paid visit + verified email). Best effort, never throws.
+   */
+  async referByBooker(newClientId, bookerId) {
+    try {
+      if (!newClientId || !bookerId || newClientId === bookerId) return false
+      const { data, error } = await supabase.rpc('set_referrer_from_booking', { p_new_client: newClientId, p_booker: bookerId })
+      return error ? false : !!data
+    } catch { return false }
+  },
   /** Checkout: email this client a sign-up link (the account they create verifies their email). { ok, reason? } */
   async inviteClient(clientId) { return waitlistPost('client-invite', { clientId }) },
   async getReferrerName(clientId) {
@@ -1319,12 +1330,14 @@ export const db = {
 
   /** A walk-in visit that is already on the calendar gets a customer (picked or created at checkout): the appointment now points at that client. */
   async attachClientToAppointment(id, client) {
+    const { data: before } = await supabase.from('appointments').select('client_id, source').eq('id', id).maybeSingle()
     const patch = { client_id: client.id, customer_name: String(client.name ?? '').trim() || 'Walk-in' }
     if (client.phone) patch.customer_phone = client.phone
     if (client.email) patch.customer_email = client.email
     const { error } = await supabase.from('appointments').update(patch).eq('id', id)
     if (error) throw new Error(error.message)
     await supabase.from('appointment_items').update({ guest_name: patch.customer_name }).eq('appointment_id', id).eq('guest_index', 0).not('guest_name', 'is', null)
+    if (before?.source === 'online' && before.client_id) await db.referByBooker(client.id, before.client_id)
   },
 
   /** Rename the person on ONE appointment (a walk-in / "no name" visit). Never touches the shared Walk-In client record. */
@@ -1483,8 +1496,10 @@ export const db = {
     if (items) await replaceApptItems(id, items, allowOverlap)
     if (items) kickWaitlist([oldDate])
     if (appt && Object.keys(appt).length) {
+      const { data: before } = appt.client_id ? await supabase.from('appointments').select('client_id, source').eq('id', id).maybeSingle() : { data: null }
       const { error } = await supabase.from('appointments').update(appt).eq('id', id)
       if (error) throw new Error(error.message)
+      if (before?.source === 'online' && before.client_id && before.client_id !== appt.client_id) await db.referByBooker(appt.client_id, before.client_id)
     }
   },
 
@@ -1571,6 +1586,7 @@ export const db = {
   /** Split Booking (migration 065): move one guest (guest_index >= 1) of a group booking into a
    * booking of their own, so they check out on their own slip. Returns the new appointment id. */
   async splitBookingGuest(apptId, guestIndex, { clientId = null, name = '', phone = '', email = '' } = {}) {
+    const { data: orig } = await supabase.from('appointments').select('client_id, source').eq('id', apptId).maybeSingle()
     const { data, error } = await supabase.rpc('split_appointment_guest', {
       p_appt: apptId, p_guest: guestIndex, p_client: clientId, p_name: name || null, p_phone: phone || null, p_email: email || null,
     })
@@ -1578,6 +1594,8 @@ export const db = {
       if (/split_appointment_guest/.test(error.message) && /function|schema cache/i.test(error.message)) throw new Error('Run migration 065 first (Split Booking).')
       throw new Error(error.message)
     }
+    // A guest of an online booking split off to their own profile: the booker referred them
+    if (orig?.source === 'online' && orig.client_id && clientId && clientId !== orig.client_id) await db.referByBooker(clientId, orig.client_id)
     return data
   },
 

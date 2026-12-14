@@ -72,3 +72,16 @@ test('visits from earlier days that are still open go to the previous-days list,
   assert.deepEqual(list.filter(a => a.previous).map(a => a.id), ['old', 'oldS'])
   assert.deepEqual(list.filter(a => !a.previous).map(a => a.id), ['today'])
 })
+
+import { visitStage } from './inProgress.mjs'
+
+test('visitStage groups visits by where they are', () => {
+  const now = Date.parse('2026-12-14T18:00:00Z')
+  const item = { active: true, tech_id: 't1', start_at: '2026-12-14T17:00:00Z', end_at: '2026-12-14T17:45:00Z' }
+  assert.equal(visitStage({ status: 'booked', items: [item] }, now), 'expected')
+  assert.equal(visitStage({ status: 'booked', arrived_at: '2026-12-14T17:00:00Z', items: [item] }, now), 'waiting')
+  assert.equal(visitStage({ status: 'arrived', items: [item] }, now), 'waiting')
+  assert.equal(visitStage({ status: 'started', items: [{ ...item, end_at: '2026-12-14T19:00:00Z' }] }, now), 'working')
+  assert.equal(visitStage({ status: 'booked', service_started_at: '2026-12-14T17:00:00Z', items: [{ ...item, end_at: '2026-12-14T19:00:00Z' }] }, now), 'working')
+  assert.equal(visitStage({ status: 'started', service_end_marked: true, items: [item] }, now), 'ready')
+})

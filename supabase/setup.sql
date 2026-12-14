@@ -3110,6 +3110,33 @@ begin
   return r.name;
 end $$;
 
+-- Front desk: a visit booked ONLINE by client A for a guest was handed over to the guest G (new client). A counts as G's referrer, with the
+-- same safeguards: G has no paid or completed visit and no referrer yet, A is another person (different phone and email) and has a
+-- paid visit. Returns true when recorded. The credits are still paid only after G's paid visit + verified email (referral_release).
+create or replace function set_referrer_from_booking(p_new_client uuid, p_booker uuid) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare
+  n record;
+  b record;
+  v_np text;
+  v_bp text;
+begin
+  if auth.uid() is null or not app_is_front_desk() then raise exception 'Not allowed'; end if;
+  if referral_bonus() <= 0 or p_new_client is null or p_booker is null or p_new_client = p_booker then return false; end if;
+  select id, phone, email, referred_by_id into n from clients where id = p_new_client for update;
+  select id, phone, email into b from clients where id = p_booker;
+  if n.id is null or b.id is null or n.referred_by_id is not null then return false; end if;
+  if exists (select 1 from slips where client_id = n.id and coalesce(is_voided, false) = false) then return false; end if;
+  if exists (select 1 from appointments where client_id = n.id and status = 'completed') then return false; end if;
+  v_np := right(regexp_replace(coalesce(n.phone, ''), '\D', '', 'g'), 10);
+  v_bp := right(regexp_replace(coalesce(b.phone, ''), '\D', '', 'g'), 10);
+  if length(v_np) = 10 and v_np = v_bp then return false; end if;
+  if nullif(btrim(coalesce(n.email, '')), '') is not null and lower(btrim(n.email)) = lower(btrim(coalesce(b.email, ''))) then return false; end if;
+  if not exists (select 1 from slips where client_id = b.id and coalesce(is_voided, false) = false) then return false; end if;
+  update clients set referred_by_id = b.id where id = n.id;
+  return true;
+end $$;
+
 -- A referred client is READY for the reward only with a first + last name, a phone number and an email the client has verified
 -- (client_accounts.email_verified_at, same address as on the client record).
 create or replace function referral_client_ready(p_client_id uuid) returns boolean
@@ -3217,8 +3244,8 @@ begin
 end $$;
 
 revoke execute on function referral_release(uuid), referral_client_ready(uuid), client_accounts_referral_trg() from public, anon, authenticated;
-revoke execute on function set_client_referrer(uuid, text), award_referral_for_slip(uuid), revoke_referral_for_slip(uuid) from public, anon;
-grant  execute on function set_client_referrer(uuid, text), award_referral_for_slip(uuid), revoke_referral_for_slip(uuid) to authenticated;
+revoke execute on function set_client_referrer(uuid, text), set_referrer_from_booking(uuid, uuid), award_referral_for_slip(uuid), revoke_referral_for_slip(uuid) from public, anon;
+grant  execute on function set_client_referrer(uuid, text), set_referrer_from_booking(uuid, uuid), award_referral_for_slip(uuid), revoke_referral_for_slip(uuid) to authenticated;
 revoke execute on function referral_bonus() from public, anon;
 grant  execute on function referral_bonus() to authenticated;
 
