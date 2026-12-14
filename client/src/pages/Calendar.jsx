@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Type, ChevronLeft, ChevronRight, Plus, Bell, BellRing, CalendarPlus, Ban, Users, AlertCircle, AlertTriangle, Footprints, Utensils, FileUp } from 'lucide-react'
+import { Type, ChevronLeft, ChevronRight, Bell, BellRing, CalendarPlus, Ban, Users, AlertCircle, AlertTriangle, Utensils, FileUp } from 'lucide-react'
 import { db, hasOpenChangeRequest } from '../lib/db.js'
 import { parseEmailPrefs, STAFF_ACTION_EMAIL } from '../utils/emailPrefs.mjs'
 import { useAuth } from '../context/AuthContext'
@@ -19,7 +19,6 @@ import Checkout from './Checkout.jsx'
 import BigWindow from '../components/BigWindow.jsx'
 import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
 import { BlockTimeModal, ConfirmDialog } from '../components/calendar/Dialogs.jsx'
-import WalkInModal from '../components/calendar/WalkInModal.jsx'
 import SplitServiceDialog from '../components/calendar/SplitServiceDialog.jsx'
 import WaitlistModal from '../components/calendar/WaitlistModal.jsx'
 import AppointmentImportModal from '../components/calendar/AppointmentImportModal.jsx'
@@ -88,7 +87,6 @@ export default function Calendar({ pick = null }) {
     const a = params.get('appt')
     return a ? { mode: 'view', apptId: a } : null
   })
-  const [walkIn, setWalkIn] = useState(false)
   const [apptImport, setApptImport] = useState(false) // owner: appointment import
   const [blockModal, setBlockModal] = useState(null)
   const [slotMenu, setSlotMenu] = useState(null)  // { x, y, col, minutes }
@@ -626,13 +624,6 @@ export default function Calendar({ pick = null }) {
           </select>
         )}
 
-        {isManager && !pick && (
-          <button onClick={() => setWalkIn(true)}
-            className="flex items-center gap-1.5 border border-pink-300 bg-white text-pink-700 rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-pink-50">
-            <Footprints size={16} /> <span className="hidden sm:inline">{t.wi_button}</span>
-          </button>
-        )}
-
         {isManager && !pick && waitlistOn && (
           <button onClick={() => setWaitlistOpen(true)}
             className="flex items-center gap-1.5 border border-pink-300 bg-white text-pink-700 rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-pink-50">
@@ -647,11 +638,6 @@ export default function Calendar({ pick = null }) {
           </button>
         )}
 
-        {!pick && <button
-          onClick={() => setPanel({ mode: 'new', defaults: { date: view === 'week' ? date : date, startMin: defaultStart(today, date), techId: view === 'week' ? weekTech?.id : (isManager ? '' : myTechId) } })}
-          className="flex items-center gap-1.5 bg-pink-600 text-white rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-pink-700">
-          <Plus size={16} /> <span className="hidden sm:inline">{t.cal_newAppt}</span>
-        </button>}
       </div>
 
       <StatusLegend t={t} cleanup={cleanup} tbdEvents={tbdEvents} onOpen={openAppointment} />
@@ -802,24 +788,6 @@ export default function Calendar({ pick = null }) {
           onClose={() => setSplitOffer(null)} onDone={() => { setSplitOffer(null); toast(t.cal_spDone); reload() }} />
       )}
 
-      {walkIn && (
-        <WalkInModal
-          t={t}
-          today={today}
-          techs={techs}
-          services={services}
-          techServices={techServices}
-          cleanup={cleanup}
-          onClose={() => setWalkIn(false)}
-          onBooked={id => {
-            setWalkIn(false)
-            setNav({ date: today, view: 'day' })
-            reload()
-            setPanel({ mode: 'view', apptId: id })
-          }}
-        />
-      )}
-
       {waitlistOpen && (
         <WaitlistModal t={t} today={today} lastDate={addDays(today, 365)} techs={techs} services={services} techServices={techServices} onClose={() => setWaitlistOpen(false)} />
       )}
@@ -889,13 +857,6 @@ function StatusLegend({ t, cleanup, tbdEvents = [], onOpen }) {
       )}
     </div>
   )
-}
-
-/** Default start time for "New appointment": next quarter hour today, else 10am. */
-function defaultStart(today, date) {
-  if (date !== today) return 10 * 60
-  const now = salonNowMinutes()
-  return Math.min(Math.ceil(now / 15) * 15, 22 * 60)
 }
 
 function AlertsDropdown({ t, alerts, techs, problems = [], onPick, onClose }) {
