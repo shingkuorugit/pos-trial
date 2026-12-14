@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.36.3'
+export const WALKIN_VERSION = '0.37.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,21 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.37.0', notes: [
+    { en: 'In progress cards now show ONE big button for the next step (Arrived, then Start, then Finish, then Pay). Edit, View client, No-show and Cancel service moved under the ... menu, and Pay only appears once the earlier steps are done.', vi: 'Thẻ Đang phục vụ nay chỉ có MỘT nút lớn cho bước tiếp theo (Đã đến, rồi Bắt đầu, rồi Xong, rồi Thanh toán). Sửa, Xem khách, Không đến và Hủy dịch vụ nằm trong menu ..., và nút Thanh toán chỉ hiện khi các bước trước đã xong.' },
+  ] },
+  { version: '0.36.7', notes: [
+    { en: 'Calendar → Checkout now always opens In progress with that customer highlighted, even when the booking starts more than 20 minutes from now.', vi: 'Từ Lịch bấm Thanh toán nay luôn mở Đang phục vụ và chọn đúng khách, kể cả khi lịch hẹn còn hơn 20 phút nữa mới bắt đầu.' },
+  ] },
+  { version: '0.36.6', notes: [
+    { en: 'In progress cards no longer get cut off: the card is now a plain block that grows to fit its name, services and buttons.', vi: 'Thẻ Đang phục vụ không còn bị cắt: thẻ nay tự giãn cao vừa đủ tên, dịch vụ và các nút.' },
+  ] },
+  { version: '0.36.5', notes: [
+    { en: 'A client already on file with no phone number can now get one at checkout: the client card has an Add phone number button.', vi: 'Khách đã có trong danh sách nhưng chưa có số điện thoại nay có thể thêm số ngay khi thanh toán: thẻ khách có nút Thêm số điện thoại.' },
+  ] },
+  { version: '0.36.4', notes: [
+    { en: 'Fixed In progress cards still being cut off: the card body now always keeps its full height, so the name, services and every button show.', vi: 'Đã sửa thẻ Đang phục vụ vẫn bị cắt: phần thân thẻ nay luôn giữ đủ chiều cao nên hiện đầy đủ tên, dịch vụ và mọi nút.' },
+  ] },
   { version: '0.36.3', notes: [
     { en: 'The Referred by and Email buttons now also show on the calendar booking screen (next to Add name and Add phone number) once the customer is added.', vi: 'Nút Người giới thiệu và Email nay cũng hiện trên màn hình đặt lịch từ lịch (cạnh Thêm tên và Thêm số điện thoại) sau khi đã thêm khách.' },
   ] },

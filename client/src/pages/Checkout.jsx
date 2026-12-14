@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import Calendar from './Calendar.jsx'
 import BigWindow from '../components/BigWindow.jsx'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Undo2, Search, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote } from 'lucide-react'
+import { ArrowLeft, Undo2, Search, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote, MoreHorizontal } from 'lucide-react'
 import { runningTechs, visitStage, VISIT_STAGES } from '../utils/inProgress.mjs'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
@@ -105,6 +105,8 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
   const [profileClient, setProfileClient] = useState(null) // { id, name } — "View client profile" on an In progress card
   const [deskPromos, setDeskPromos] = useState([]) // online promos this client may use at the front desk
   const [promoOpen, setPromoOpen] = useState(false)
+  const [menuFor, setMenuFor] = useState(null) // In progress card whose "..." menu is open
+  const [pinId, setPinId] = useState(null) // an appointment sent here from the Calendar: kept on the In progress list even if it starts later
   const [infoOpen, setInfoOpen] = useState(false)   // read-only details of the client already on the sale
   const [returnStep, setReturnStep] = useState(null) // after Add name / Add phone, go back here instead of the first screen
   const [bookPrompt, setBookPrompt] = useState(null) // { date, min } waiting for Yes
@@ -225,8 +227,9 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
     let alive = true
     // Calendar → Checkout lands on the In progress list with that client selected (their card highlighted, their sale on the right).
     // A booking that is not on that list yet (later today) opens straight on its services instead.
-    Promise.all([db.getAppointment(apptParam), db.getStartedAppointments().catch(() => [])]).then(([appt, list]) => {
+    Promise.all([db.getAppointment(apptParam), db.getStartedAppointments(apptParam).catch(() => [])]).then(([appt, list]) => {
       if (!alive) return
+      setPinId(apptParam)
       setSearchParams({}, { replace: true })
       const card = list.find(x => x.id === apptParam)
       if (card && !slot) {
@@ -242,11 +245,11 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
   useEffect(() => {
     if (!data || slot || (step !== 'home' && step !== 'inProgress')) return
     let alive = true
-    const load = () => db.getStartedAppointments().then(a => { if (alive) { setStarted(a); setNow(Date.now()) } }).catch(() => {})
+    const load = () => db.getStartedAppointments(pinId).then(a => { if (alive) { setStarted(a); setNow(Date.now()) } }).catch(() => {})
     load()
     const id = setInterval(load, 60000)   // booked customers join the list as their time passes
     return () => { alive = false; clearInterval(id) }
-  }, [data, step]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, step, pinId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The sidebar's "In progress" link is /checkout?inprogress=1; the address follows the screen
   // so the sidebar can highlight it, and the plain Checkout link brings the first screen back.
@@ -562,7 +565,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
       if (kind === 'arrive') await db.setServiceArrived(appt.id, atIso)
       else await db.setServiceStart(appt.id, atIso)
       setArriveFor(null)
-      db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
+      db.getStartedAppointments(pinId).then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
       toast(kind === 'arrive' ? t.wk_arrivedDone : t.wk_startedDone)
       if (kind === 'arrive') db.findSplitOffer(appt.id).then(o => { if (o) setSplitOffer(o) })
     } catch (e) { setNotice(e.message || String(e)) }
@@ -577,7 +580,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
   async function doFinish(appt, techId, name) {
     try {
       const mins = await db.techFinishedEarly(appt.id, techId)
-      db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
+      db.getStartedAppointments(pinId).then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
       toast(mins ? fill(t.wk_finishedDone, { name, min: mins }) : mins === 0 ? t.wk_finishedRecorded : t.wk_finishedNothing)
     } catch (e) { setNotice(e.message || String(e)) }
   }
@@ -841,7 +844,8 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
           )}
 
           {promoOpen && <PromoPicker promos={deskPromos} cart={cart} services={data.services} onClose={() => setPromoOpen(false)} onPick={p => { setCart(c => setPromo(c, p)); setPromoOpen(false) }} />}
-          {infoOpen && cart.client && <ClientInfo client={cart.client} onClose={() => setInfoOpen(false)} />}
+          {infoOpen && cart.client && <ClientInfo client={cart.client} onClose={() => setInfoOpen(false)}
+            onAddPhone={() => { setCart(c => setClient(c, { ...c.client, phone: '', created: true })); setInfoOpen(false); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} />}
           {profileClient && <ClientProfile clientId={profileClient.id} onClose={() => setProfileClient(null)} />}
 
           {step === 'name' && (
@@ -882,6 +886,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
               : (
                 <div className="flex flex-col gap-5">
                   <p className={`${b.hint} text-gray-600`}>{progTab === 'previous' ? t.wk_previousHint : `${t.wk_inProgressHint}${shown.some(a => a.dueOnly) ? ` ${t.wk_dueHint}` : ''}${shown.some(a => a.soon) ? ` ${t.wk_soonHint}` : ''}`}</p>
+                  {/* eslint-disable-next-line react-hooks/refs */}
                   {(() => {
                     const card = a => {
                       const items = (a.items ?? []).filter(i => i.active !== false)
@@ -889,10 +894,10 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
                       const first = items.map(i => i.start_at).sort()[0]
                       const sd = first ? utcToSalon(first) : null
                       return (
-                        <div key={a.id} className={`${b.progCard} shrink-0 rounded-3xl border-2 bg-white flex flex-col overflow-hidden ${cart.appointmentId === a.id ? 'border-pink-500 ring-4 ring-pink-200' : 'border-gray-200'}`}>
+                        <div key={a.id} className={`${b.progCard} shrink-0 h-auto rounded-3xl border-2 bg-white block overflow-hidden ${cart.appointmentId === a.id ? 'border-pink-500 ring-4 ring-pink-200' : 'border-gray-200'}`}>
                           <button type="button" aria-pressed={cart.appointmentId === a.id}
                             onClick={() => selectStarted(a)}
-                            className={`${b.progMain} flex-1 text-left flex flex-col hover:bg-pink-50 active:bg-pink-50 select-none ${cart.appointmentId === a.id ? 'bg-pink-50' : ''}`}>
+                            className={`${b.progMain} w-full h-auto text-left flex flex-col hover:bg-pink-50 active:bg-pink-50 select-none ${cart.appointmentId === a.id ? 'bg-pink-50' : ''}`}>
                             <span className={`${b.progName} font-bold text-gray-900`}>{a.customer_name || t.wk_walkIn}</span>
                             {techNames.length > 0 && <span className={`${b.progSub} font-semibold text-pink-700`}>{techNames.join(', ')}</span>}
                             <span className={`${b.progSub} text-gray-700`}>{items.map(i => i.service_name).join(' · ')}</span>
@@ -906,67 +911,41 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
                             {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(a.soon ? t.wk_startsAtSoon : a.dueOnly ? t.wk_bookedAt : t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
                           </button>
                           {(() => {
-                            if (a.previous) return null // an earlier day: just clear it (Pay, No-show or Cancel)
-                            const working = a.status === 'started' || !!a.service_started_at
-                            const stageBtn = 'px-2 border-t-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold'
-                            const at = iso => formatMinutes(utcToSalon(new Date(iso)).minutes)
-                            return (
-                              <div className={`grid auto-rows-fr ${working ? 'grid-cols-1' : 'grid-cols-[repeat(2,minmax(min-content,1fr))]'} border-gray-100`}>
-                                {!working && (
-                                  <button type="button" onClick={() => setArriveFor({ appt: a, kind: 'arrive', time: formatMinutes24(salonNowMinutes()) })}
-                                    className={`${b.progCancel} ${stageBtn} border-r-2 border-gray-100 text-amber-800 bg-amber-50 hover:bg-amber-100 active:bg-amber-100`}>
-                                    <Clock size={20} className="shrink-0" /> {a.arrived_at ? fill(t.wk_arrivedAt, { time: at(a.arrived_at) }) : t.wk_arrived}
-                                  </button>
-                                )}
-                                <button type="button" onClick={() => setArriveFor({ appt: a, kind: 'start', time: formatMinutes24(salonNowMinutes()) })}
-                                  className={`${b.progCancel} ${stageBtn} text-sky-800 bg-sky-50 hover:bg-sky-100 active:bg-sky-100`}>
-                                  <Play size={20} className="shrink-0" /> {a.service_started_at ? fill(t.wk_startedAtBtn, { time: at(a.service_started_at) }) : t.wk_startBtn}
-                                </button>
-                              </div>
-                            )
-                          })()}
-                          <div className={`grid auto-rows-fr ${a.client_id ? 'grid-cols-[repeat(2,minmax(min-content,1fr))]' : 'grid-cols-1'} border-t-2 border-gray-100`}>
-                            <button type="button" onClick={() => editStarted(a)}
-                              className={`${b.progCancel} px-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-gray-800 hover:bg-gray-100 active:bg-gray-100 ${a.client_id ? 'border-r-2 border-gray-100' : ''}`}>
-                              <Pencil size={20} className="shrink-0" /> {t.wk_editService}
-                            </button>
-                            {a.client_id && (
-                              <button type="button" onClick={() => setProfileClient({ id: a.client_id, name: a.customer_name })}
-                                className={`${b.progCancel} px-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-pink-700 hover:bg-pink-50 active:bg-pink-50`}>
-                                <UserRound size={20} className="shrink-0" /> {t.wk_viewProfile}
-                              </button>
-                            )}
-                          </div>
-                          {(() => {
-                            // Left cell: No-show while the customer has not come in; once Arrived/Start was pressed it becomes Finish (per tech)
-                            const showNoShow = a.previous || (a.dueOnly && !a.arrived_at && !a.service_started_at)
+                            // One big button for the next step; everything else lives under "..." (Edit, View client, No-show, Cancel service)
+                            const stage = a.previous ? 'previous' : visitStage(a, now)
                             const fin = a.previous ? [] : runningTechs(a, now)
-                            const left = showNoShow || fin.length > 0
+                            const noShow = a.previous || (a.dueOnly && !a.arrived_at && !a.service_started_at)
+                            const open = menuFor === a.id
+                            const big = `${b.progCancel} w-full px-3 flex items-center justify-center gap-2 text-center leading-tight font-bold rounded-2xl`
+                            const mains = []
+                            if (stage === 'expected') mains.push([t.wk_arrived, Clock, 'bg-amber-100 text-amber-900 hover:bg-amber-200', () => setArriveFor({ appt: a, kind: 'arrive', time: formatMinutes24(salonNowMinutes()) })])
+                            else if (stage === 'waiting') mains.push([t.wk_startBtn, Play, 'bg-sky-600 text-white hover:bg-sky-700', () => setArriveFor({ appt: a, kind: 'start', time: formatMinutes24(salonNowMinutes()) })])
+                            else if (stage === 'working' && fin.length > 0) for (const r of fin) mains.push([fill(t.wk_techFinished, { name: data.techs.find(x => x.id === r.techId)?.name ?? '' }), CheckCircle2, 'bg-green-600 text-white hover:bg-green-700', () => techFinished(a, r.techId)])
+                            else mains.push([t.wk_pay, Banknote, 'bg-green-600 text-white hover:bg-green-700', () => payStarted(a)]) // ready to pay (or nothing left to finish)
+                            const item = 'min-h-12 px-4 flex items-center gap-3 text-left text-lg font-semibold hover:bg-gray-100 active:bg-gray-100'
                             return (
-                              <div className={`grid auto-rows-fr ${left ? 'grid-cols-[repeat(2,minmax(min-content,1fr))]' : 'grid-cols-1'} border-t-2 border-gray-100`}>
-                                {showNoShow && (
-                                  <button type="button" onClick={() => markNoShow(a)}
-                                    className={`${b.progCancel} px-2 flex items-center justify-center text-center leading-tight border-r-2 border-gray-100 font-semibold text-gray-700 hover:bg-gray-100 active:bg-gray-100`}>{t.wk_noShow}</button>
-                                )}
-                                {!showNoShow && fin.length > 0 && (
-                                  <div className="flex flex-col border-r-2 border-gray-100">
-                                    {fin.map(r => (
-                                      <button key={r.techId} type="button" onClick={() => techFinished(a, r.techId)}
-                                        className={`${b.progCancel} flex-1 px-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-green-800 bg-green-50 hover:bg-green-100 active:bg-green-100`}>
-                                        <CheckCircle2 size={20} className="shrink-0" /> {fill(t.wk_techFinished, { name: data.techs.find(x => x.id === r.techId)?.name ?? '' })}
-                                      </button>
+                              <div className="p-2 flex flex-col gap-2 border-t-2 border-gray-100">
+                                <div className="flex items-stretch gap-2">
+                                  <div className="flex-1 min-w-0 flex flex-col gap-2">
+                                    {mains.map(([label, Icon, cls, go]) => (
+                                      <button key={label} type="button" onClick={() => go()} className={`${big} ${cls}`}><Icon size={22} className="shrink-0" /> {label}</button>
                                     ))}
                                   </div>
+                                  <button type="button" aria-label={t.wk_more} aria-expanded={open} onClick={() => setMenuFor(open ? null : a.id)}
+                                    className={`${b.progCancel} shrink-0 w-14 rounded-2xl border-2 border-gray-200 flex items-center justify-center text-gray-700 hover:bg-gray-100 ${open ? 'bg-gray-100' : 'bg-white'}`}><MoreHorizontal size={24} /></button>
+                                </div>
+                                {open && (
+                                  <div className="rounded-2xl border-2 border-gray-200 bg-white flex flex-col divide-y divide-gray-100 overflow-hidden">
+                                    {!a.previous && stage === 'expected' && <button type="button" className={item} onClick={() => { setMenuFor(null); setArriveFor({ appt: a, kind: 'start', time: formatMinutes24(salonNowMinutes()) }) }}><Play size={20} className="shrink-0" /> {t.wk_startBtn}</button>}
+                                    <button type="button" className={item} onClick={() => { setMenuFor(null); editStarted(a) }}><Pencil size={20} className="shrink-0" /> {t.wk_editService}</button>
+                                    {a.client_id && <button type="button" className={`${item} text-pink-700`} onClick={() => { setMenuFor(null); setProfileClient({ id: a.client_id, name: a.customer_name }) }}><UserRound size={20} className="shrink-0" /> {t.wk_viewProfile}</button>}
+                                    {noShow && <button type="button" className={item} onClick={() => { setMenuFor(null); markNoShow(a) }}><X size={20} className="shrink-0" /> {t.wk_noShow}</button>}
+                                    <button type="button" className={`${item} text-red-700`} onClick={() => { setMenuFor(null); setVoidCtx({ kind: 'cancel', appt: a }); setStep('void') }}><X size={20} className="shrink-0" /> {t.wk_cancelService}</button>
+                                  </div>
                                 )}
-                                <button type="button" onClick={() => { setVoidCtx({ kind: 'cancel', appt: a }); setStep('void') }}
-                              className={`${b.progCancel} px-2 flex items-center justify-center text-center leading-tight font-semibold text-red-700 hover:bg-red-50 active:bg-red-50`}>{t.wk_cancelService}</button>
                               </div>
                             )
                           })()}
-                          <button type="button" onClick={() => payStarted(a)}
-                            className={`${b.progCancel} px-2 border-t-2 border-gray-100 flex items-center justify-center gap-2 text-center leading-tight font-bold text-white bg-green-600 hover:bg-green-700 active:bg-green-700`}>
-                            <Banknote size={20} className="shrink-0" /> {t.wk_pay}
-                          </button>
                         </div>
                       )
                     }
@@ -1109,7 +1088,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
         {splitOffer && (
           <SplitServiceDialog offer apptId={splitOffer.apptId} guestIndex={splitOffer.guestIndex}
             onClose={() => setSplitOffer(null)}
-            onDone={() => { setSplitOffer(null); db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {}) }} />
+            onDone={() => { setSplitOffer(null); db.getStartedAppointments(pinId).then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {}) }} />
         )}
 
         {arriveFor && (

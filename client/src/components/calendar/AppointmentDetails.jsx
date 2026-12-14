@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, AlertTriangle, MessageSquare, UserRound, Scissors, Users } from 'lucide-react'
+import { Gift, X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, AlertTriangle, MessageSquare, UserRound, Scissors, Users } from 'lucide-react'
 import ClientProfile from '../ClientProfile.jsx'
+import ReferrerStep from '../checkout/ReferrerStep.jsx'
 import SplitGuestDialog from './SplitGuestDialog.jsx'
 import { useContactHidden } from '../../hooks/useSecurity.js'
 import { maskPhone, maskEmailAddress } from '../../utils/security.mjs'
@@ -35,6 +36,18 @@ export default function AppointmentDetails({
     let alive = true
     if (!appt.client_id) return
     db.getClientById(appt.client_id).then(c => { if (alive) setClientRec(c) }).catch(() => {})
+    return () => { alive = false }
+  }, [appt.client_id])
+  // Referral bonus: only while loyalty is on and a bonus is set; front desk can record who referred this client from here
+  const [referral, setReferral] = useState({ bonus: 0, name: '' })
+  const [referOpen, setReferOpen] = useState(false)
+  useEffect(() => {
+    let alive = true
+    if (!appt.client_id) return
+    Promise.all([db.getSettings(), db.getReferrerName(appt.client_id).catch(() => '')]).then(([s, name]) => {
+      const bonus = String(s?.loyalty_enabled).toLowerCase() === 'true' ? Math.max(0, parseInt(s?.referral_bonus_credits, 10) || 0) : 0
+      if (alive) setReferral({ bonus, name: name || '' })
+    }).catch(() => {})
     return () => { alive = false }
   }, [appt.client_id])
   const guestOf = guestOfName(appt.customer_name, clientRec?.name)
@@ -135,6 +148,14 @@ export default function AppointmentDetails({
                   <UserRound size={14} /> {t.cal_viewProfile}
                 </button>
               )}
+              {appt.client_id && isManager && referral.bonus > 0 && (isNewClient || referral.name) && (referral.name ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-green-50 border border-green-200 px-3 py-1.5 text-sm font-medium text-green-800"><Gift size={14} /> {t.cal_referredBy.replace('{name}', referral.name)}</span>
+              ) : (
+                <button type="button" onClick={() => setReferOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white/80 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-white">
+                  <Gift size={14} /> {t.cal_referBtn}
+                </button>
+              ))}
               <button type="button" onClick={() => setNotesOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white/80 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-white">
                 <FileText size={14} /> {t.cal_notes}
@@ -377,6 +398,13 @@ export default function AppointmentDetails({
           onSplit={async who => { await onSplit(splitGuest.index, who); setSplitGuest(null) }} />
       )}
 
+      {referOpen && appt.client_id && (
+        <div className="fixed inset-0 z-[70] bg-white p-4 overflow-y-auto">
+          <ReferrerStep clientId={appt.client_id} bonus={referral.bonus} view="medium"
+            onDone={name => { setReferral(r => ({ ...r, name })); setReferOpen(false); toast(t.cal_referSaved.replace('{name}', name), 'ok') }}
+            onCancel={() => setReferOpen(false)} />
+        </div>
+      )}
       {profileOpen && appt.client_id && <ClientProfile clientId={appt.client_id} onClose={() => setProfileOpen(false)} />}
 
       {/* Footer */}

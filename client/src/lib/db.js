@@ -1296,7 +1296,7 @@ export const db = {
   },
 
   /** Appointments that have started (in the chair) but are not checked out yet. */
-  async getStartedAppointments() {
+  async getStartedAppointments(pinId = null) {
     const { data, error } = await supabase.from('appointments').select(APPT_SELECT)
       .eq('status', 'started').order('updated_at', { ascending: true }).limit(100)
     if (error) throw new Error(error.message)
@@ -1315,7 +1315,13 @@ export const db = {
         .in('status', DUE_STATUSES).in('id', ids.slice(i, i + 150))
       candidates = candidates.concat((rows ?? []).map(sortApptItems))
     }
-    return inProgressList(started, candidates, now.getTime())
+    const list = inProgressList(started, candidates, now.getTime())
+    // Calendar → Checkout for a booking that is still hours away: list it anyway (as "starting soon") so it can be selected here
+    if (pinId && !list.some(a => a.id === pinId)) {
+      const { data: row } = await supabase.from('appointments').select(APPT_SELECT).eq('id', pinId).in('status', DUE_STATUSES).maybeSingle()
+      if (row) list.push({ ...sortApptItems(row), soon: true })
+    }
+    return list
   },
 
   /**
