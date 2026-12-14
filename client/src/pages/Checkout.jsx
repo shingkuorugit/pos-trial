@@ -972,19 +972,23 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
                     }
                     // Today: grouped by stage so the whole board reads at a glance; earlier days stay one list
                     const dots = { expected: 'bg-gray-400', waiting: 'bg-amber-500', working: 'bg-sky-600', ready: 'bg-green-600' }
-                    const sections = progTab === 'previous' ? [[null, shown]] : VISIT_STAGES.map(s => [s, shown.filter(a => visitStage(a, now) === s)])
-                    return sections.map(([stage, list]) => (list.length === 0 ? null : (
-                      <div key={stage ?? 'all'} className="flex flex-col gap-3">
-                        {stage && (
-                          <div className="flex items-center gap-2.5">
-                            <span className={`w-3.5 h-3.5 rounded-full ${dots[stage]}`} />
-                            <h3 className={`${b.progName} font-bold text-gray-900`}>{t[`wk_stage_${stage}`]}</h3>
-                            <span className="min-w-7 h-7 px-2 rounded-full bg-gray-200 text-gray-800 text-base font-bold flex items-center justify-center">{list.length}</span>
+                    const sections = VISIT_STAGES.map(s => [s, shown.filter(a => visitStage(a, now) === s)])
+                    if (progTab === 'previous') return <div className={b.progGrid}>{shown.map(card)}</div>
+                    // A board: one vertical column per stage, side by side (as many as fit; they wrap on a narrow screen)
+                    return (
+                      <div className="grid gap-4 items-start grid-cols-[repeat(auto-fit,minmax(17rem,1fr))]">
+                        {sections.map(([stage, list]) => (
+                          <div key={stage} className="flex flex-col gap-3 rounded-3xl bg-gray-100 p-3 min-h-40">
+                            <div className="flex items-center gap-2.5 px-1">
+                              <span className={`w-3.5 h-3.5 rounded-full shrink-0 ${dots[stage]}`} />
+                              <h3 className={`${b.progName} font-bold text-gray-900 min-w-0`}>{t[`wk_stage_${stage}`]}</h3>
+                              <span className="ml-auto min-w-7 h-7 px-2 rounded-full bg-white text-gray-800 text-base font-bold flex items-center justify-center">{list.length}</span>
+                            </div>
+                            {list.length === 0 ? <p className="text-center text-gray-400 py-6">{t.wk_stage_none}</p> : list.map(card)}
                           </div>
-                        )}
-                        <div className={b.progGrid}>{list.map(card)}</div>
+                        ))}
                       </div>
-                    )))
+                    )
                   })()}
                 </div>
               )}
