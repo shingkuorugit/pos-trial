@@ -32,7 +32,7 @@ import { promoDiscount, codeUsable } from '../../client/src/utils/promo.mjs'
 import { legalInfoFromSettings, legalDocument } from '../../client/src/utils/legal.mjs'
 import { sendStaffNotification, sendClientEmail, emailConfigured } from './email.mjs'
 import { randomUUID } from 'node:crypto'
-import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, alertEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
+import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, VERIFY_LINK_HOURS, alertEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
 import { buildClientEmail, siteBaseUrl, salonLinks } from './clientEmail.mjs'
 import {
   googleConfigured, newState, buildAuthUrl, redirectUri, stateCookie, clearStateCookie, readStateCookie, readIdToken, landingUrl, failUrl, GOOGLE_TOKEN_URL,
@@ -650,10 +650,25 @@ async function issueEmailToken(admin, { accountId, purpose, email }) {
 }
 
 /** Emails a verify / change code. Awaited by callers: Vercel freezes the function once the response is sent. */
-async function sendAccountCode(admin, { accountId, purpose, email }) {
+async function sendAccountCode(admin, { accountId, purpose, email, baseUrl = null }) {
   const settings = await loadSettings(admin)
   const code = await issueEmailToken(admin, { accountId, purpose, email })
-  await sendClientEmail({ to: email, salonName: settings.salonName, ...codeEmail({ salonName: settings.salonName, code, purpose }) })
+  // A verify code can also carry a one-tap link (24 h, single use)
+  const url = baseUrl && purpose === 'verify' ? `${baseUrl}/book/verify?t=${encodeURIComponent(await issueVerifyLink(admin, accountId, email))}` : null
+  await sendClientEmail({ to: email, salonName: settings.salonName, ...codeEmail({ salonName: settings.salonName, code, purpose, url }) })
+}
+
+/** A one-tap verify-email link token for this account + address (older unused ones stop working). Migration 069. */
+export async function issueVerifyLink(admin, accountId, email) {
+  const token = newLinkToken()
+  await admin.from('client_email_tokens').update({ used_at: new Date().toISOString() })
+    .eq('account_id', accountId).eq('purpose', 'verifylink').is('used_at', null)
+  const { error } = await admin.from('client_email_tokens').insert({
+    account_id: accountId, purpose: 'verifylink', email, secret_hash: hashToken(token),
+    expires_at: new Date(Date.now() + VERIFY_LINK_HOURS * 3600000).toISOString(),
+  })
+  if (error) throw new Error(`verify link insert: ${error.message}`)
+  return token
 }
 
 /** Checks a typed code against the newest unused one; throws a friendly error, counts wrong tries. */
@@ -1465,15 +1480,36 @@ const actions = {
   },
 
   // ── Email verification (self-made accounts), email change, forgotten password (migration 047) ──
-  async 'account-verify-send'(admin, body) {
+  async 'account-verify-send'(admin, body, req) {
     const acct = await loadSession(admin, body.session)
     if (acct.email_verified_at) return { ok: true, alreadyVerified: true }
     if (!accountEmailsOn(await loadSettings(admin))) throw new PublicError(503, 'This salon cannot send emails yet. Please call the salon.')
     const key = `verify-send:${acct.id}`
     if (await overLimit(admin, key, EMAIL_SEND_LIMIT)) throw new PublicError(429, 'Too many codes requested. Please try again in an hour.')
     await recordHit(admin, key)
-    await sendAccountCode(admin, { accountId: acct.id, purpose: 'verify', email: acct.email })
+    let baseUrl = null
+    try { baseUrl = siteBaseUrl(req) } catch { /* no link, code only */ }
+    await sendAccountCode(admin, { accountId: acct.id, purpose: 'verify', email: acct.email, baseUrl })
     return { ok: true }
+  },
+
+  /** /book/verify?t=<token>: the one-tap link from the verify email. No login needed; the token is the proof. */
+  async 'account-verify-link'(admin, body) {
+    const settings = await loadSettings(admin)
+    const base = { salonName: settings.salonName, brand: publicBrand(settings.brand) }
+    const t = String(body.token ?? '')
+    const gone = new PublicError(400, 'This link has expired or was already used. Sign in and ask for a new one, or ask the salon.', 'LINK_GONE')
+    if (!validSessionToken(t)) throw gone
+    const { data: row } = await admin.from('client_email_tokens').select('*, account:client_accounts(id, email, email_verified_at)')
+      .eq('purpose', 'verifylink').eq('secret_hash', hashToken(t)).maybeSingle()
+    if (!row?.account) throw gone
+    if (row.account.email_verified_at && row.account.email === row.email) return { ...base, ok: true, already: true }
+    if (row.used_at || Date.parse(row.expires_at) < Date.now() || row.account.email !== row.email) throw gone
+    const { data: claimed } = await admin.from('client_email_tokens').update({ used_at: new Date().toISOString() }).eq('id', row.id).is('used_at', null).select('id')
+    if (!claimed?.length) throw gone
+    const { error } = await admin.from('client_accounts').update({ email_verified_at: new Date().toISOString() }).eq('id', row.account.id)
+    if (error) throw new Error(`verify: ${error.message}`)
+    return { ...base, ok: true }
   },
 
   async 'account-verify'(admin, body) {

@@ -66,12 +66,27 @@ function VisitDetail({ clientId, date }) {
  * check it's them and reset it here. They then create a new password from
  * their next booking, or from Manage booking with a booking ID.
  */
-function OnlineAccount({ clientId, email = '', isOwner = false }) {
+function OnlineAccount({ clientId, email = '', isOwner = false, verified = false }) {
   const [state, setState] = useState({ loading: true, createdAt: null, unavailable: false })
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [inviting, setInviting] = useState(false)
+  const [verifying, setVerifying] = useState(false)
+
+  // Owner only: email the account's address a one-tap "verify my email" link
+  async function sendVerify() {
+    if (!window.confirm('Email a verification link to this client? They just tap it to verify their email.')) return
+    setVerifying(true); setMsg('')
+    try {
+      const r = await db.clientMail('verify-link', { clientId })
+      setMsg(`Verification link sent to ${r.sentTo}. They just need to tap it (works for 24 hours).`)
+    } catch (err) {
+      setMsg(err.message)
+    } finally {
+      setVerifying(false)
+    }
+  }
 
   // Owner only: email this client a one-time link to create their online account (same email as
   // Clients → Email clients → invite). The server re-checks everything; a skipped client = not eligible.
@@ -121,10 +136,16 @@ function OnlineAccount({ clientId, email = '', isOwner = false }) {
           <p className="text-xs text-gray-500 mt-0.5">
             {state.createdAt ? `Created ${formatDate(state.createdAt.slice(0, 10))}` : 'No online account'}
           </p>
+          {state.createdAt && <p className={`text-xs mt-0.5 font-medium ${verified ? 'text-green-700' : 'text-amber-700'}`}>{verified ? 'Email verified' : 'Email not verified'}</p>}
         </div>
         {!state.createdAt && isOwner && email && (
           <button onClick={sendInvite} disabled={inviting} className="text-xs font-semibold text-pink-600 border border-pink-200 rounded-lg px-2.5 py-1.5 hover:bg-pink-50 disabled:opacity-60">
             {inviting ? 'Sending…' : 'Send sign-up invite'}
+          </button>
+        )}
+        {state.createdAt && !verified && isOwner && (
+          <button onClick={sendVerify} disabled={verifying} className="text-xs font-semibold text-pink-600 border border-pink-200 rounded-lg px-2.5 py-1.5 hover:bg-pink-50 disabled:opacity-60">
+            {verifying ? 'Sending…' : 'Verify email'}
           </button>
         )}
         {state.createdAt && !confirming && (
@@ -433,7 +454,7 @@ export function ClientDetail({ client: initialClient, onClose, onSaved }) {
 
           <ClientAppointments clientId={client.id} />
           <ClientChoices client={client} onUpdated={applyLocal} />
-          <OnlineAccount clientId={client.id} email={client.email ?? ''} isOwner={isOwner} />
+          <OnlineAccount clientId={client.id} email={client.email ?? ''} isOwner={isOwner} verified={verified} />
 
           {visitDates.length > 0 && (
             <div>

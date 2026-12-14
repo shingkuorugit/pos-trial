@@ -13,6 +13,9 @@ import { sendEmailBatch, emailConfigured } from './email.mjs'
 import { siteBaseUrl, safeUrl } from './clientEmail.mjs'
 import { buildPromoEmail, buildInviteEmail, SUBJECT_MAX, BUTTON_LABEL_MAX } from './marketingEmail.mjs'
 import { newSessionToken, hashToken, normEmail } from './clientAuth.mjs'
+import { issueVerifyLink } from './booking.mjs'
+import { verifyLinkEmail } from './accountEmail.mjs'
+import { sendClientEmail } from './email.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 import { sanitizeRich, richIsEmpty } from '../../client/src/utils/richText.mjs'
 
@@ -135,6 +138,25 @@ async function eligible(admin, kind, ids) {
 }
 
 const actions = {
+  /** Owner: email this client a one-tap "verify my email" link (their online account's address). */
+  async 'verify-link'(admin, body, req) {
+    if (!emailConfigured()) throw new HttpError(400, 'Email sending isn\'t set up for this salon yet (ask IT to add the Resend settings).')
+    const clientId = String(body.clientId ?? '')
+    const { data: acct, error } = await admin.from('client_accounts').select('id, email, email_verified_at').eq('client_id', clientId).maybeSingle()
+    if (error) throw new Error(`account: ${error.message}`)
+    if (!acct) throw new HttpError(404, 'This client has no online account to verify.')
+    if (acct.email_verified_at) throw new HttpError(409, 'This email is already verified.')
+    // One link a minute per account, so the button can't be used to flood an inbox
+    const { data: recent } = await admin.from('client_email_tokens').select('created_at').eq('account_id', acct.id).eq('purpose', 'verifylink').order('created_at', { ascending: false }).limit(1).maybeSingle()
+    if (recent && Date.now() - Date.parse(recent.created_at) < 60000) throw new HttpError(429, 'A link was just sent. Please wait a minute before sending another.')
+    const salon = await loadSalon(admin)
+    const token = await issueVerifyLink(admin, acct.id, acct.email)
+    const url = `${siteBaseUrl(req)}/book/verify?t=${encodeURIComponent(token)}`
+    const r = await sendClientEmail({ to: acct.email, salonName: salon.name, ...verifyLinkEmail({ salonName: salon.name, url }) })
+    if (r && r.ok === false) throw new HttpError(502, 'The email could not be sent. Please try again later.')
+    return { sentTo: acct.email }
+  },
+
   /** Can this salon send, and what's missing? */
   async status(admin) {
     const salon = await loadSalon(admin)

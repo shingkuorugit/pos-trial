@@ -37,6 +37,7 @@ import Unsubscribe from './pages/book/Unsubscribe'
 import JoinAccount from './pages/book/JoinAccount'
 import ClaimCredits from './pages/book/ClaimCredits'
 import { ForgotPassword, ResetPassword } from './pages/book/PasswordReset'
+import VerifyLink from './pages/book/VerifyLink'
 import Today from './pages/Today.jsx'
 import Branding from './pages/admin/Branding.jsx'
 import RotationSettings from './pages/admin/RotationSettings.jsx'
@@ -70,6 +71,7 @@ function AppRoutes() {
       <Route path="/book/claim" element={<ClaimCredits />} />
       <Route path="/book/forgot" element={<ForgotPassword />} />
       <Route path="/book/reset" element={<ResetPassword />} />
+      <Route path="/book/verify" element={<VerifyLink />} />
       <Route
         path="/*"
         element={

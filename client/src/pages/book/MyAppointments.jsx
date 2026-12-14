@@ -73,7 +73,7 @@ function Preferences({ data, onProfile, onSignedOut }) {
           </button>
           {open === 'settings' && (
             <div className="border-t border-gray-100 divide-y divide-gray-100">
-              <YourDetails profile={profile} busy={busy} onSaveBirthday={b => save({ birthday: b })} />
+              <YourDetails profile={profile} emailEnabled={!!data.emailEnabled} busy={busy} onSaveBirthday={b => save({ birthday: b })} />
               {data.emailEnabled && profile.hasPassword !== false && <ChangeEmail onChanged={onProfile} />}
               {profile.hasPassword !== false && <ChangePassword />}
               <AccountPrivacy data={data} onSignedOut={onSignedOut} />
@@ -91,7 +91,7 @@ const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 const birthdayText = b => (/^\d{2}-\d{2}$/.test(b ?? '') ? `${MONTHS[Number(b.slice(0, 2)) - 1]} ${Number(b.slice(3))}` : '')
 
 /** What the salon has on file (name, email, phone: staff change these) plus the client's own birthday. */
-function YourDetails({ profile, busy, onSaveBirthday }) {
+function YourDetails({ profile, emailEnabled, busy, onSaveBirthday }) {
   const [editing, setEditing] = useState(false)
   const [mm, setMm] = useState('')
   const [dd, setDd] = useState('')
@@ -107,7 +107,7 @@ function YourDetails({ profile, busy, onSaveBirthday }) {
     <div className="p-4">
       <p className="font-medium text-gray-900 mb-1">Your details</p>
       <div className={row}><span className="w-20 shrink-0 text-gray-500">Name</span><span className="text-gray-900">{profile.name}</span></div>
-      <div className={row}><span className="w-20 shrink-0 text-gray-500">Email</span><span className="text-gray-900 break-all">{profile.email}</span></div>
+      <div className={row}><span className="w-20 shrink-0 text-gray-500">Email</span><span className="text-gray-900 min-w-0"><span className="break-all">{profile.email}</span> <EmailStatus verified={!!profile.emailVerified} emailEnabled={emailEnabled} /></span></div>
       <div className={row}><span className="w-20 shrink-0 text-gray-500">Phone</span><span className="text-gray-900">{profile.phone ? displayPhone(profile.phone) : 'Not on file'}</span></div>
       <div className={row}>
         <span className="w-20 shrink-0 text-gray-500">Birthday</span>
@@ -192,7 +192,7 @@ function ChangePassword() {
   )
 }
 import { UpcomingCard } from './ManageBooking.jsx'
-import { VerifyEmailCard, ChangeEmail, AccountPrivacy } from './AccountSecurity.jsx'
+import { VerifyEmailCard, EmailStatus, ChangeEmail, AccountPrivacy } from './AccountSecurity.jsx'
 
 const GOOGLE_PROBLEMS = {
   off: 'Google sign-in is not available right now. Please log in with your email and password.',
@@ -287,6 +287,7 @@ export default function MyAppointments() {
             <div>
               <h1 className="book-heading text-4xl font-semibold text-gray-900 truncate">Hi {data.profile.firstName || data.profile.name}</h1>
               <p className="text-gray-500 mt-1">{welcome ? "Your account is ready. Let's get you booked." : 'Good to see you again.'}</p>
+              <p className="text-sm text-gray-500 mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1"><span className="break-all">{data.profile.email}</span> <EmailStatus verified={!!data.profile.emailVerified} emailEnabled={!!data.emailEnabled} /></p>
             </div>
 
             {notice && <p className="text-sm text-green-800 bg-green-50 rounded-xl px-3 py-2">{notice}</p>}
