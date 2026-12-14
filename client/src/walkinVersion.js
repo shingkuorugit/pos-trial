@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.34.0'
+export const WALKIN_VERSION = '0.35.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.35.0', notes: [
+    { en: 'New Email button at checkout. When an email is typed in, a verification email (sign-up link) goes out automatically once the sale is paid. Referral credits are now paid only when the new client has paid a first visit AND verified their email (first and last name, phone and verified email).', vi: 'Nút Email mới ở màn hình thanh toán. Khi nhập email, một email xác minh (liên kết đăng ký) sẽ tự động được gửi sau khi thanh toán. Điểm giới thiệu chỉ được trả khi khách mới đã thanh toán lần đến đầu tiên VÀ đã xác minh email (đủ họ tên, số điện thoại và email đã xác minh).' },
+  ] },
   { version: '0.34.0', notes: [
     { en: 'Referral bonus: after the client\'s phone number, press "Referred by" and type the phone number of the client who sent them. When the new client\'s first visit is paid, the referring client gets the loyalty credits set in Loyalty settings (0 = off). Undoing or voiding that visit takes the credits back.', vi: 'Thưởng giới thiệu: sau số điện thoại của khách, bấm "Người giới thiệu" và nhập số điện thoại của khách đã giới thiệu. Khi lần đến đầu tiên của khách mới được thanh toán, khách giới thiệu nhận số điểm đặt trong cài đặt Tích điểm (0 = tắt). Hoàn tác hoặc hủy lần đến đó sẽ thu hồi điểm.' },
   ] },

@@ -12,7 +12,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { sendClientEmail } from './email.mjs'
 import { summarize, claimFor, bookingEmailMatchesClient, staffWaitlistAction } from './booking.mjs'
-import { runRebook } from './clientMail.mjs'
+import { runRebook, sendAccountInvite } from './clientMail.mjs'
 import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 import { parseEmailPrefs, STAFF_ACTION_EMAIL } from '../../client/src/utils/emailPrefs.mjs'
@@ -48,6 +48,17 @@ export function createNotifyHandler(getAdmin) {
       } catch (err) {
         if (err?.status) return res.status(err.status).json({ error: err.message })
         console.error('[notify] waitlist', err)
+        return res.status(500).json({ error: 'Something went wrong.' })
+      }
+    }
+    // Checkout: email this client a sign-up link (creating the account from it verifies their email). Front desk only.
+    if (body.action === 'client-invite') {
+      if (staff.role === 'tech') return res.status(403).json({ error: 'Not allowed.' })
+      try {
+        return res.status(200).json(await sendAccountInvite(admin, req, String(body.clientId ?? '')))
+      } catch (err) {
+        if (err?.status) return res.status(err.status).json({ error: err.message })
+        console.error('[notify] client-invite', err)
         return res.status(500).json({ error: 'Something went wrong.' })
       }
     }

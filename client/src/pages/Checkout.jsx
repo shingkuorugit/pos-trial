@@ -20,6 +20,7 @@ import CodeStep from '../components/checkout/CodeStep.jsx'
 import DiscountStep from '../components/checkout/DiscountStep.jsx'
 import PhoneStep from '../components/checkout/PhoneStep.jsx'
 import ReferrerStep from '../components/checkout/ReferrerStep.jsx'
+import EmailStep from '../components/checkout/EmailStep.jsx'
 import NameStep from '../components/checkout/NameStep.jsx'
 import ClientInfo from '../components/checkout/ClientInfo.jsx'
 import ClientProfile from '../components/ClientProfile.jsx'
@@ -125,6 +126,8 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
   const [askReq, setAskReq] = useState(null)       // tech tapped who isn't next
   const [bookAny, setBookAny] = useState(false)    // Book a time: "Any professional" (flexible_any switch) — the system picks the techs
   const [referrer, setReferrer] = useState({ id: null, name: '' })   // who referred the cart's client ("Referred by")
+  const [emailQueued, setEmailQueued] = useState(null) // client id whose email was typed on this sale: the verification link goes out when it is paid
+  const [emailFor, setEmailFor] = useState(false)   // the "Add email" card is open for the cart's client
   const [nameAsk, setNameAsk] = useState(false)   // Start service pressed with no name: "add a name?" (or skip = walk-in)
   const [resumePay, setResumePay] = useState(false)
   const [paySale, setPaySale] = useState(null) // bill as it stands with the payment method chosen on the Pay screen // an edit (price / discount / name / phone) was opened from the Pay screen: come back to it afterwards
@@ -1019,7 +1022,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
           )}
 
           {step === 'pay' && (
-            <PayScreen registerBack={fn => { payBack.current = fn }} view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} settings={data.settings} taxRate={taxRate} collector={collector}
+            <PayScreen registerBack={fn => { payBack.current = fn }} view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} settings={data.settings} taxRate={taxRate} collector={collector} inviteClientId={emailQueued}
               onSaved={(slip, total) => {
                 setLastSale({ slipId: slip?.id, at: Date.now(), total, cart: payCart ?? cart })
                 setNow(Date.now())
@@ -1033,6 +1036,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
           onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setCollector(null); setStep(payPins ? 'collector' : 'pay') }} onStartOver={newCustomer}
           onPrice={() => { setResumePay(inPay); needsCode('pickLine') }} onDiscount={() => { setResumePay(inPay); needsCode('discount') }} onPhone={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
           onRemoveClient={() => setCart(c => setClient(c, null))}
+          onEmail={() => setEmailFor(true)}
           referralOn={referralOn} referrer={referrer.id === cart.client?.id ? referrer.name : ''} onReferrer={() => setStep('referrer')}
           promoCount={deskPromos.length} onPromo={() => setPromoOpen(true)} onRemovePromo={() => setCart(c => setPromo(c, null))}
           onStart={(slot || String(data.settings.use_appointments) !== 'false') && !startBusy ? () => pressStart() : null}
@@ -1106,6 +1110,8 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
             </div>
           </div>
         )}
+
+        {emailFor && cart.client && <EmailStep clientId={cart.client.id} name={cart.client.name} onSaved={() => setEmailQueued(cart.client.id)} onClose={() => setEmailFor(false)} />}
 
         {nameAsk && (
           <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">

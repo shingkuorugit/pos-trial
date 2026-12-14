@@ -172,6 +172,7 @@ async function loadSettings(admin) {
     waitlistMaxOffers: Math.min(10, Math.max(1, num(s.waitlist_max_offers, 2))),
     // Loyalty balance on My Appointments (only while the salon's loyalty program is on)
     loyaltyOn: String(s.loyalty_enabled ?? '').toLowerCase() === 'true',
+    referralBonus: String(s.loyalty_enabled ?? '').toLowerCase() === 'true' ? Math.max(0, parseInt(s.referral_bonus_credits, 10) || 0) : 0,
     loyaltyValue: Math.max(0, Number.parseFloat(s.loyalty_credit_value) || 0),
     loyaltySpend: Math.max(0, Number.parseFloat(s.loyalty_spend_threshold) || 0),
     loyaltyGoal: Math.max(0, Math.floor(Number(s.loyalty_reward_goal) || 0)),
@@ -543,6 +544,31 @@ async function findClient(admin, { name, phone, email }) {
     check(byPhone, 'clients').find(c => phoneDigits(c.phone) === digits && sameName(c.name, name)) ??
     check(byEmail, 'clients').find(c => sameName(c.name, name))
   return match ?? null
+}
+
+/**
+ * "Referred by a friend" on /book (migration 073). Records referred_by_id ONLY for a genuinely new client (no paid visit, no completed or
+ * imported appointment, no referrer yet) and only for a referrer who is a real returning client (has a paid visit, a different phone and
+ * email). The reward itself is paid later, at checkout, on the new client's first PAID visit. Silent on purpose: it never says whether the
+ * number matched anyone, so it can't be used to look up who is a client. Never throws.
+ */
+async function applyReferral(admin, clientId, phone, email) {
+  try {
+    const digits = phoneDigits(phone)
+    if (digits.length < 10) return
+    const { data: me } = await admin.from('clients').select('id, phone, email, referred_by_id').eq('id', clientId).maybeSingle()
+    if (!me || me.referred_by_id || phoneDigits(me.phone) === digits) return
+    if (await hasVisits(admin, clientId)) return
+    const { count } = await admin.from('appointments').select('id', { count: 'exact', head: true }).eq('client_id', clientId).eq('status', 'completed')
+    if (count) return
+    const { data: cands } = await admin.from('clients').select('id, phone, email').ilike('phone', `%${digits.slice(-4)}`)
+    const ref = check({ data: cands }, 'clients').find(c => c.id !== clientId && phoneDigits(c.phone) === digits)
+    if (!ref) return
+    const mine = [normEmail(me.email ?? ''), normEmail(email ?? '')].filter(Boolean)
+    if (ref.email && mine.includes(normEmail(ref.email))) return
+    if (!(await hasVisits(admin, ref.id))) return
+    await admin.from('clients').update({ referred_by_id: ref.id }).eq('id', clientId)
+  } catch (e) { console.error('referral', e?.message) }
 }
 
 async function findOrCreateClient(admin, { name, phone, email }) {
@@ -1004,6 +1030,7 @@ const actions = {
       cutoffHours: settings.cutoffHours,
       taxRate: settings.taxRate,
       // "+N credits with this visit" on the confirmation (only while the loyalty program is on)
+      referral: settings.referralBonus > 0, // "Referred by a friend?" box on the details step (new clients; the bonus is paid at checkout)
       loyalty: settings.loyaltyOn && settings.loyaltySpend > 0 ? { spend: settings.loyaltySpend, value: settings.loyaltyValue, goal: settings.loyaltyGoal } : null,
       today: w.today,
       lastDate: w.lastDate,
@@ -1097,6 +1124,8 @@ const actions = {
     const clientId = ownClient ? ownClient.id : await findOrCreateClient(admin, { name, phone: customer.phone, email: customer.email })
     // Ticked "Send me news and offers" (never unticks an earlier yes)
     if (body.marketingOptIn === true) await setMarketing(admin, clientId, true, 'online')
+    // Referred by a friend (new clients only; see applyReferral)
+    if (body.referrerPhone && settings.referralBonus > 0) await applyReferral(admin, clientId, String(body.referrerPhone), customer.email)
 
     const { data: appt, error } = await admin.from('appointments').insert({
       client_id: clientId,
@@ -1153,6 +1182,8 @@ const actions = {
       email: customer.email,
       // Whether a confirmation email went out (the client confirmation switch + "confirmed" type on, Resend set up)
       emailed: !settings.clientEmailsBlocked && !!customer.email && settings.emailPrefs?.client_confirm === true && emailConfigured(),
+      // Always the same answer when a referral was typed (never reveals whether it was accepted)
+      referralNoted: !!(body.referrerPhone && settings.referralBonus > 0),
     }
   },
 

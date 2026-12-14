@@ -809,6 +809,8 @@ export const db = {
     if (error) throw new Error(/set_client_referrer/.test(error.message) && /find the function|schema cache/i.test(error.message) ? 'Run migration 073 in the database first.' : error.message)
     return data
   },
+  /** Checkout: email this client a sign-up link (the account they create verifies their email). { ok, reason? } */
+  async inviteClient(clientId) { return waitlistPost('client-invite', { clientId }) },
   async getReferrerName(clientId) {
     const { data: c } = await supabase.from('clients').select('referred_by_id').eq('id', clientId).maybeSingle()
     if (!c?.referred_by_id) return ''

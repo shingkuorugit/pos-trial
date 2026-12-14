@@ -20,7 +20,7 @@ import NumberPad from './NumberPad.jsx'
  * Saving creates a normal slip (db.addSlip), so payroll, daily close and reports
  * are unchanged. onSaved(slip) runs once the slip exists.
  */
-export default function PayScreen({ cart, techs, services, settings, taxRate, collector = null, onSaved, onNewCustomer, onPreview, view = 'medium', registerBack = null }) {
+export default function PayScreen({ cart, techs, services, settings, taxRate, collector = null, inviteClientId = null, onSaved, onNewCustomer, onPreview, view = 'medium', registerBack = null }) {
   const { user } = useAuth()
   const { t } = useLanguage()
   const z = stepSizes(view)
@@ -140,6 +140,8 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
       if (!d.credits && slipData.loyalty_credits_earned > 0) { await db.awardLoyaltyCredits(slipData.clientId, slipData.loyalty_credits_earned).catch(() => {}); d.credits = true }
       // The referrer is paid at the same moment, when this is the referred client's first paid visit (checked in the database)
       if (!d.referral && slipData.clientId) { await db.awardReferralForSlip(d.slip.id); d.referral = true }
+      // An email was typed in on this sale: send the verification (sign-up) link now that it is paid. Best effort, never blocks the sale.
+      if (!d.invite && inviteClientId && inviteClientId === slipData.clientId) { await db.inviteClient(inviteClientId).catch(() => {}); d.invite = true }
       if (!d.appt && cart.appointmentId) {
         await db.completeAppointment(cart.appointmentId, d.slip.id)
         if (slipData.clientId) await db.updateAppointment(cart.appointmentId, { client_id: slipData.clientId }).catch(() => {})

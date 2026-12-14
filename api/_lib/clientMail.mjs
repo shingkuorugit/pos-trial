@@ -11,7 +11,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { sendEmailBatch, emailConfigured } from './email.mjs'
 import { siteBaseUrl, safeUrl } from './clientEmail.mjs'
-import { buildPromoEmail, buildInviteEmail, firstNameOf, SUBJECT_MAX, BUTTON_LABEL_MAX } from './marketingEmail.mjs'
+import { buildPromoEmail, buildInviteEmail, firstNameOf, SUBJECT_MAX, BUTTON_LABEL_MAX, INVITE_DEFAULTS } from './marketingEmail.mjs'
 import { newSessionToken, hashToken, normEmail } from './clientAuth.mjs'
 import { issueVerifyLink, onlineMenu } from './booking.mjs'
 import { verifyLinkEmail } from './accountEmail.mjs'
@@ -92,6 +92,34 @@ async function tellOwnerCampaignStarted(salon, owner, { kind, subject, planned }
   for (const addr of to) {
     try { await sendClientEmail({ to: addr, salonName: salon.name, subject: `Email to clients started: ${subject || 'invite'}`, text }) } catch { /* best effort */ }
   }
+}
+
+/**
+ * One sign-up invite for one client, sent by front desk from checkout right after the email was typed in (same email, 30-day link,
+ * unsubscribe footer and eligibility checks as Clients -> Email clients). Creating the account from that link verifies the email.
+ * Returns { ok, reason? }: not_eligible (no valid email / already has an account / unsubscribed / email used by another login), recent (sent in the last 5 min).
+ */
+export async function sendAccountInvite(admin, req, clientId) {
+  const salon = await loadSalon(admin)
+  checkReady(salon)
+  const rows = await eligible(admin, 'invite', [clientId])
+  if (!rows.length) return { ok: false, reason: 'not_eligible' }
+  const c = rows[0]
+  const { data: last } = await admin.from('clients').select('account_invited_at').eq('id', clientId).maybeSingle()
+  if (last?.account_invited_at && Date.now() - Date.parse(last.account_invited_at) < 5 * 60000) return { ok: false, reason: 'recent' }
+  const base = siteBaseUrl(req)
+  const tokens = await tokensFor(admin, [c.id])
+  const unsub = unsubscribeLinks(base, tokens.get(c.id))
+  const token = newSessionToken()
+  const client = { name: c.name, email: normEmail(c.email) }
+  const ins = await admin.from('client_invites').insert({ token_hash: hashToken(token), client_id: c.id, email: client.email, expires_at: new Date(Date.now() + INVITE_DAYS * 86400000).toISOString() })
+  if (ins.error) throw new Error(`invite: ${ins.error.message}`)
+  const msg = { subject: INVITE_DEFAULTS.subject, body: INVITE_DEFAULTS.body }
+  const email = buildInviteEmail({ msg, client, salon, inviteUrl: `${base}/book/join?t=${encodeURIComponent(token)}`, unsubscribeUrl: unsub.url, days: INVITE_DAYS })
+  const r = await sendEmailBatch({ fromName: salon.name, emails: [{ to: client.email, ...email, headers: unsub.headers, replyTo: salon.replyTo }] })
+  if (!r.ok) { await admin.from('client_invites').delete().eq('token_hash', hashToken(token)); return { ok: false, reason: 'send_failed' } }
+  await admin.from('clients').update({ account_invited_at: new Date().toISOString() }).eq('id', c.id)
+  return { ok: true }
 }
 
 export const REVIEW_DEFAULT_MESSAGE = 'Hi {first name}, thank you for visiting {salon}! If you enjoyed your visit, a quick Google review helps us a lot. It only takes a minute.'

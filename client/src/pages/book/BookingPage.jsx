@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, ChevronDown, Sparkles, Users, ArrowDownUp, AlertTriangle, Image as ImageIcon, Trash2 } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
+import ReferralField from './ReferralField.jsx'
 import PhoneField from '../../components/PhoneField.jsx'
 import { splitPhone, formatNational } from '../../utils/phone.mjs'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
@@ -133,6 +134,8 @@ export default function BookingPage() {
   const planReq = useRef(0)
   const [customer, setCustomer] = useState(() => ({ firstName: '', lastName: '', phone: '', email: '', ...loadSavedContact(), notes: '', website: '' }))
   const [remembered, setRemembered] = useState(() => Boolean(loadSavedContact()))
+  const [referrerPhone, setReferrerPhone] = useState('') // "Referred by a friend?" (new clients; checked on the server)
+  const [referralNoted, setReferralNoted] = useState(false)
   const [marketingOptIn, setMarketingOptIn] = useState(false) // "Email me news and offers" (unticked by default, CASL)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
@@ -439,7 +442,7 @@ export default function BookingPage() {
       const res = await bookingApi('book', {
         guests: payloadGuests, date: slot.date, start: slot.start, maxStay: stay,
         customer: { ...customer, phone: customer.phone }, website: customer.website,
-        marketingOptIn, promoToken,
+        marketingOptIn, promoToken, ...(referrerPhone ? { referrerPhone } : {}),
         // Signed in: the visit goes to their own client record, unless they book for someone else (button, or "Myself" removed)
         ...(account && getSession() ? { session: getSession(), forSomeoneElse: forOther || !selfIn } : {}),
       })
@@ -448,6 +451,7 @@ export default function BookingPage() {
       setRemembered(true)
       setResult(res.summary)
       setEmailed(!!res.emailed)
+      setReferralNoted(!!res.referralNoted)
       setHasAcct(!!res.hasAccount)
       // Conversion tracking: only now that the server has saved the booking
       pushBookingComplete(res.summary, config.tracking?.currency)
@@ -473,7 +477,7 @@ export default function BookingPage() {
 
   function startOver() {
     setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0); setPreview(null); setSoloTechId(null); setRestoredNote(false)
-    setCustomer(c => ({ ...c, notes: '' }))
+    setCustomer(c => ({ ...c, notes: '' })); setReferrerPhone(''); setReferralNoted(false)
     setStep('services')
     loadConfig()
   }
@@ -899,6 +903,7 @@ export default function BookingPage() {
               <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={customer.website}
                 onChange={e => setCustomer(c => ({ ...c, website: e.target.value }))}
                 className="absolute -left-[9999px] w-px h-px opacity-0" name="website" />
+              {config.referral && <ReferralField value={referrerPhone} onChange={setReferrerPhone} />}
               {!account.profile.marketingOptIn && <MarketingCheckbox checked={marketingOptIn} onChange={setMarketingOptIn} salonName={config.salonName} />}
             </div>
           )}
@@ -937,6 +942,7 @@ export default function BookingPage() {
             <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={customer.website}
               onChange={e => setCustomer(c => ({ ...c, website: e.target.value }))}
               className="absolute -left-[9999px] w-px h-px opacity-0" name="website" />
+            {config.referral && <ReferralField value={referrerPhone} onChange={setReferrerPhone} />}
             <MarketingCheckbox checked={marketingOptIn} onChange={setMarketingOptIn} salonName={config.salonName} />
           </div>}
 
@@ -961,6 +967,9 @@ export default function BookingPage() {
       )}
 
       {/* ── 5. Done ── */}
+      {step === 'done' && result && referralNoted && (
+        <p className="text-sm text-gray-700 bg-white border border-gray-200 rounded-2xl px-4 py-3 mb-3">Thanks, we've noted your referral. Your friend gets their thank-you credit once your first visit is paid and your email is verified, if you're a new client.</p>
+      )}
       {step === 'done' && result && !account && (
         <GuestDone selfIn={selfIn} result={result} config={config} offer={accountOffer} emailed={emailed} hasAccount={hasAcct} mismatch={mismatch} optedIn={marketingOptIn} onAnother={startOver} />
       )}
