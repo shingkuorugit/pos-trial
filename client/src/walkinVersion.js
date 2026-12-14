@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.29.1'
+export const WALKIN_VERSION = '0.30.1'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,12 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.30.1', notes: [
+    { en: 'Loyalty settings now sit at the bottom of the "Checkout/Payments/Loyalty" page (the separate Loyalty menu item is hidden while the walk-in checkout is on).', vi: 'Cài đặt tích điểm giờ nằm cuối trang "Tính tiền/Thanh toán/Tích điểm" (mục Tích điểm riêng được ẩn khi bật tính tiền nút lớn).' },
+  ] },
+  { version: '0.30.0', notes: [
+    { en: 'Admin → "Checkout and Payments" now holds the money settings: till float, tax rate, daily close flag, currency, credit card surcharge, cash discount and discount buttons (each saves as soon as you leave the box). "Salon & payments" is now "Salon information", and the settings menu lists it first, then Checkout and Payments, Nail techs, Services.', vi: 'Quản trị → "Tính tiền và thanh toán" giờ chứa các cài đặt tiền: tiền đầu quầy, thuế, mức cảnh báo chốt ngày, tiền tệ, phụ phí thẻ, giảm giá tiền mặt và nút giảm giá (mỗi ô tự lưu khi bạn rời khỏi). "Tiệm & thanh toán" nay là "Thông tin tiệm"; menu cài đặt xếp: Thông tin tiệm, Tính tiền và thanh toán, Thợ, Dịch vụ.' },
+  ] },
   { version: '0.29.1', notes: [
     { en: 'New booking now always starts empty, even when you come to it from another page (Reports, Calendar…) while a customer was still on the sale. Before, the old customer could still show on the right.', vi: 'Nút Lịch hẹn mới giờ luôn bắt đầu trống, kể cả khi bạn vào từ trang khác (Báo cáo, Lịch…) lúc đang có khách trong giỏ. Trước đây khách cũ vẫn có thể hiện bên phải.' },
   ] },

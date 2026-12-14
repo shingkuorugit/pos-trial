@@ -124,7 +124,7 @@ export default function Activity() {
     <div className="max-w-4xl mx-auto">
       <div className="flex items-start justify-between gap-3">
         <h1 className="text-2xl font-bold text-gray-900">{t.act_title}</h1>
-        <Link to="/admin/security" className="text-sm font-semibold text-pink-600 hover:underline shrink-0 mt-1">{t.act_options}</Link>
+        <Link to="/admin/logins" className="text-sm font-semibold text-pink-600 hover:underline shrink-0 mt-1">{t.act_options}</Link>
       </div>
       <p className="text-sm text-gray-500 mt-1 mb-5">{t.act_sub}</p>
 

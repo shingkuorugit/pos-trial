@@ -67,12 +67,12 @@ function NotePreview({ client, t, techNames }) {
   // Favourite professionals the client (or staff) picked, by name; unknown / inactive ids are skipped
   const favs = (client.preferred_tech_ids ?? []).map(id => techNames.get(id)).filter(Boolean)
   const line = (label, text) => text ? (
-    <p className="text-xs text-gray-500 italic truncate max-w-full">
-      <span className="not-italic font-semibold text-gray-400">{label}: </span>{String(text).replace(/\s+/g, ' ')}
+    <p className="text-sm text-gray-600 italic truncate max-w-full">
+      <span className="not-italic font-semibold text-gray-500">{label}: </span>{String(text).replace(/\s+/g, ' ')}
     </p>
   ) : null
   return <>{favs.length > 0 && (
-    <p className="text-xs text-pink-700 truncate max-w-full">
+    <p className="text-sm text-pink-700 truncate max-w-full">
       <span className="font-semibold">&#9733; Favourite: </span>{favs.join(', ')}
     </p>
   )}{line(t.clients_notes, client.notes)}{line(t.clients_clientNote, client.client_notes)}</>
@@ -837,26 +837,31 @@ export default function Clients() {
                 <button
                   key={client.id}
                   onClick={() => setSelected(client)}
-                  className="w-full flex items-center justify-between px-5 py-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 text-left"
+                  className="w-full grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 px-5 py-4 border-b border-gray-100 last:border-0 hover:bg-gray-50 text-left"
                 >
+                  {/* Left: who they are */}
                   <div className="min-w-0">
-                    <p className="font-medium text-gray-900">{client.name}</p>
-                    <p className="text-xs text-gray-500 truncate">
+                    <p className="text-lg font-semibold text-gray-900 truncate">{client.name}</p>
+                    <p className="text-base text-gray-600 truncate">
                       {(hideContact ? [maskPhone(client.phone), maskEmailAddress(client.email)] : [client.phone ? formatPhone(client.phone) : null, client.email]).filter(Boolean).join(' · ') || t.clients_noContact}
                     </p>
                     {client.email && verifiedIds.has(client.id) && <VerifiedEmail />}
-                    <NotePreview client={client} t={t} techNames={techNames} />
-                    {client.client_id_number && (
-                      <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
-                    )}
                   </div>
-                  <div className="text-right shrink-0 ml-4">
-                    <p className="text-sm font-medium text-gray-700">{client.visit_count || 0} visits</p>
+                  {/* Middle (wide screens) / under the name (phones): favourites and notes, larger and with room */}
+                  <div className="min-w-0 col-span-2 md:col-span-1 md:order-none order-last">
+                    <NotePreview client={client} t={t} techNames={techNames} />
+                  </div>
+                  {/* Right: visits, last visit, credits, client number */}
+                  <div className="text-right shrink-0 row-start-1 col-start-2 md:col-start-3">
+                    <p className="text-base font-semibold text-gray-800">{client.visit_count || 0} visits</p>
                     {recentDates[0] && (
-                      <p className="text-xs text-gray-400">{t.clients_lastLabel} {formatDate(recentDates[0])}</p>
+                      <p className="text-sm text-gray-500">{t.clients_lastLabel} {formatDate(recentDates[0])}</p>
                     )}
                     {loyaltyOn && (client.referral_credits || 0) > 0 && (
-                      <p className="text-xs text-green-700 font-medium">{client.referral_credits} {client.referral_credits !== 1 ? t.clients_loyaltyP : t.clients_loyalty}</p>
+                      <p className="text-sm text-green-700 font-medium">{client.referral_credits} {client.referral_credits !== 1 ? t.clients_loyaltyP : t.clients_loyalty}</p>
+                    )}
+                    {client.client_id_number && (
+                      <p className="text-xs text-gray-400 font-mono">{formatClientId(client.client_id_number)}</p>
                     )}
                   </div>
                 </button>

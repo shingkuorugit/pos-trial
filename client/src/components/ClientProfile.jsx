@@ -244,7 +244,7 @@ function ClientChoices({ client, onUpdated }) {
 /** Small green tag: this client's online-account email was verified (migration 046). */
 export function VerifiedEmail() {
   const { t } = useLanguage()
-  return <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-green-700"><Check size={12} /> {t.clients_verifiedEmail}</span>
+  return <span className="inline-flex items-center gap-1 text-sm font-semibold text-green-700"><Check size={14} /> {t.clients_verifiedEmail}</span>
 }
 
 export function ClientDetail({ client: initialClient, onClose, onSaved }) {

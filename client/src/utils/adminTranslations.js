@@ -54,6 +54,8 @@ export const adminEn = {
 
   // Admin settings: sections
   ad_global:       'Salon & payments',
+  ad_salonCard:    'Salon details',
+  ad_paymentsCard: 'Payments',
   ad_taxHint:      'Ontario HST = 13%',
   ad_tillHint:     'Amount to return to the cash till before closing',
   ad_cad:          'CAD (Canadian Dollar)',
@@ -456,6 +458,8 @@ export const adminVi = {
 
   // Admin settings: sections
   ad_global:       'Tiệm & thanh toán',
+  ad_salonCard:    'Thông tin tiệm',
+  ad_paymentsCard: 'Thanh toán',
   ad_taxHint:      'HST Ontario = 13%',
   ad_tillHint:     'Số tiền để lại trong két trước khi đóng ngày',
   ad_cad:          'CAD (Đô Canada)',

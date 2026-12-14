@@ -4,6 +4,8 @@ import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import Switch from '../../components/Switch.jsx'
 import { toast } from '../../components/Toast.jsx'
+import MoneyCards from '../../components/MoneyCards.jsx'
+import AdminSettings from './Settings.jsx'
 import { useRecentPassword } from '../../hooks/useRecentPassword.jsx'
 
 const input = 'w-32 border border-gray-300 rounded-lg px-3 py-2 text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -56,6 +58,9 @@ export default function CheckoutSettings() {
         <h1 className="text-2xl font-bold text-gray-900">{t.ks_title}</h1>
         <p className="text-sm text-gray-500 mt-1">{t.ks_intro}</p>
       </div>
+
+      {/* Till float, tax, close flag, currency, card surcharge, cash discount, discount buttons (each saves at once) */}
+      <MoneyCards settings={settings} onSaved={patch => setSettings(s => ({ ...s, ...patch }))} />
 
       {/* Access code */}
       <section className="bg-white rounded-xl border border-gray-200 p-5">
@@ -154,6 +159,9 @@ export default function CheckoutSettings() {
             className={`${btn} bg-pink-600 text-white hover:bg-pink-700`}>{t.ks_save}</button>
         </div>
       </section>
+
+      {/* Loyalty (switch, spend rules, reward goal, reset): same form as before, with its own Save bar */}
+      <AdminSettings section="loyalty" embedded />
     </div>
   )
 }

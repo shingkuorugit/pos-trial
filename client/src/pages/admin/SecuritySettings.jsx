@@ -9,10 +9,10 @@ import { notifySecurityChanged } from '../../hooks/useSecurity.js'
 import { parseIdleMinutes, IDLE_CHOICES } from '../../utils/security.mjs'
 
 /**
- * Admin → Security. Every switch here is OFF by default and saves at once, so a simple
+ * The security options, shown at the bottom of Admin → Logins & Security. Every switch here is OFF by default and saves at once, so a simple
  * salon is never forced into extra steps. Always-on protections are listed at the bottom.
  */
-export default function SecuritySettings() {
+export default function SecurityOptions() {
   const { t } = useLanguage()
   const [settings, setSettings] = useState(null)
   const [busy, setBusy] = useState('')
@@ -38,9 +38,9 @@ export default function SecuritySettings() {
   const defaultCode = String(settings.walkin_enabled) === 'true' && String(settings.kiosk_access_code_default) === 'true'
 
   return (
-    <div className="max-w-xl mx-auto flex flex-col gap-5">
+    <div className="flex flex-col gap-5 mt-10 pt-8 border-t border-gray-200">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 mb-1">{t.nav_setSecurity}</h1>
+        <h2 className="text-xl font-bold text-gray-900 mb-1">{t.nav_setSecurity}</h2>
         <p className="text-sm text-gray-500">{t.set_securityD}</p>
       </div>
 

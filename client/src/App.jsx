@@ -36,7 +36,6 @@ import LegalPage from './pages/book/LegalPage'
 import Unsubscribe from './pages/book/Unsubscribe'
 import JoinAccount from './pages/book/JoinAccount'
 import ClaimCredits from './pages/book/ClaimCredits'
-import SecuritySettings from './pages/admin/SecuritySettings'
 import { ForgotPassword, ResetPassword } from './pages/book/PasswordReset'
 import Today from './pages/Today.jsx'
 import Branding from './pages/admin/Branding.jsx'
@@ -161,7 +160,7 @@ function AppRoutes() {
                 />
                 <Route
                   path="/admin/security"
-                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><SecuritySettings /></AdminGuard></ProtectedRoute>}
+                  element={<Navigate to="/admin/logins" replace />}
                 />
                 <Route
                   path="/admin/legal"

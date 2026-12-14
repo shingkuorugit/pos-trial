@@ -16,6 +16,7 @@ import AllTechsSwitch from '../components/AllTechsSwitch.jsx'
 import { toast } from '../components/Toast.jsx'
 import { useDragSort, moveItem, DragHandle, OrderArrows } from '../components/DragSort.jsx'
 import { emailCase, nameCase } from '../utils/textCase.mjs'
+import SecurityOptions from './admin/SecuritySettings.jsx'
 
 
 const ROLE_COLORS = {
@@ -828,6 +829,7 @@ export default function StaffSettings({ section = 'techs' }) {
             ))}
           </div>
         )}
+        <SecurityOptions />
       </div>
       )}
     </div>

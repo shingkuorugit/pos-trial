@@ -189,18 +189,17 @@ export default function Layout({ children }) {
       ...(isOwner ? [{ to: '/payroll', label: t.nav_payroll, icon: DollarSign }] : []),
     ] },
     { key: 'settings', title: t.nav_secSettings, items: isOwner ? [
-      ...(walkinOn ? [{ to: '/admin/checkout', label: t.ks_nav, icon: ShoppingBag }] : []),
       { to: '/admin/settings', label: t.nav_setSalon, icon: Store },
-      { to: '/admin/services', label: t.nav_setServices, icon: Scissors, warn: !!setupReview.services?.length },
+      ...(walkinOn ? [{ to: '/admin/checkout', label: t.ks_nav, icon: ShoppingBag }] : []),
       { to: '/admin/techs', label: t.nav_setTechs, icon: UserCog, warn: !!setupReview.techs?.length },
+      { to: '/admin/services', label: t.nav_setServices, icon: Scissors, warn: !!setupReview.services?.length },
       { to: '/admin/rotation', label: t.nav_setRotation, icon: ListOrdered },
+      { to: '/admin/branding', label: t.nav_setBranding, icon: Palette },
       { to: '/admin/appointments', label: t.nav_setBooking, icon: Globe, warn: !!setupReview.booking?.length },
       { to: '/admin/emails', label: t.nav_setEmails, icon: Mail },
-      { to: '/admin/branding', label: t.nav_setBranding, icon: Palette },
-      { to: '/admin/loyalty', label: t.nav_setLoyalty, icon: Gift },
+      ...(walkinOn ? [] : [{ to: '/admin/loyalty', label: t.nav_setLoyalty, icon: Gift }]), // with the walk-in checkout on, Loyalty lives inside Checkout/Payments/Loyalty
       { to: '/admin/legal', label: t.nav_setLegal, icon: Scale },
       { to: '/admin/logins', label: t.nav_setLogins, icon: ShieldCheck },
-      { to: '/admin/security', label: t.nav_setSecurity, icon: Lock },
       { to: '/activity', label: t.nav_setActivity, icon: History },
     ] : [] },
   ].filter(sec => sec.items.length)
