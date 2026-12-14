@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.36.2'
+export const WALKIN_VERSION = '0.36.3'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.36.3', notes: [
+    { en: 'The Referred by and Email buttons now also show on the calendar booking screen (next to Add name and Add phone number) once the customer is added.', vi: 'Nút Người giới thiệu và Email nay cũng hiện trên màn hình đặt lịch từ lịch (cạnh Thêm tên và Thêm số điện thoại) sau khi đã thêm khách.' },
+  ] },
   { version: '0.36.2', notes: [
     { en: 'Fixed In progress cards being cut off inside the stage columns: they now keep their full height, so every button shows.', vi: 'Đã sửa thẻ Đang làm bị cắt trong các cột giai đoạn: thẻ giữ đủ chiều cao nên mọi nút đều hiện.' },
   ] },

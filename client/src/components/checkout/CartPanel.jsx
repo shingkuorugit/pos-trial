@@ -103,9 +103,9 @@ export default function CartPanel({ bookSlot = false, view = 'medium', cart, tec
           {!bookSlot && <button type="button" onClick={onDiscount} className={extra}><Percent size={24} className="short:w-5 short:h-5" />{t.wk_discount}</button>}
           <button type="button" onClick={onName} className={extra}><UserPen size={24} className="short:w-5 short:h-5" />{cart.client && !cart.client.created ? t.wk_nameBtn : t.wk_addName}</button>
           <button type="button" onClick={onPhone} className={extra}><Phone size={24} className="short:w-5 short:h-5" />{cart.client ? t.wk_phone : t.wk_addPhone}</button>
-          {!bookSlot && cart.client && onEmail && <button type="button" onClick={onEmail} className={extra}><Mail size={24} className="short:w-5 short:h-5" />{t.wk_emailBtn}</button>}
-          {!bookSlot && referralOn && cart.client && !referrer && onReferrer && <button type="button" onClick={onReferrer} className={extra}><Gift size={24} className="short:w-5 short:h-5" />{t.wk_referBtn}</button>}
-          {!bookSlot && referralOn && referrer && <p className={`${extra} col-span-full flex items-center justify-center rounded-xl bg-green-50 text-green-800 font-semibold`}>{t.wk_referredBy.replace('{name}', referrer)}</p>}
+          {cart.client && onEmail && <button type="button" onClick={onEmail} className={extra}><Mail size={24} className="short:w-5 short:h-5" />{t.wk_emailBtn}</button>}
+          {referralOn && cart.client && !referrer && onReferrer && <button type="button" onClick={onReferrer} className={extra}><Gift size={24} className="short:w-5 short:h-5" />{t.wk_referBtn}</button>}
+          {referralOn && referrer && <p className={`${extra} col-span-full flex items-center justify-center rounded-xl bg-green-50 text-green-800 font-semibold`}>{t.wk_referredBy.replace('{name}', referrer)}</p>}
         </div>
       )}
       {!locked && (
