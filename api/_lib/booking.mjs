@@ -1022,7 +1022,8 @@ const actions = {
     if (!date) throw new PublicError(400, 'Please pick a date.')
     const assignment = await planAt(admin, catalog, settings, guests, date, body.start, null, validMaxStay(body.maxStay, guests))
     const rows = itemRows(null, guests, assignment, date, settings.flexAny)
-    const promo = await promoFor(admin, body.promoToken, guests)
+    // A preview never fails because of the offer (expired, used, wrong person): it just shows the normal price; booking itself is strict
+    const promo = await promoFor(admin, body.promoToken, guests).catch(() => null)
     return { plan: summarize({ customer_name: 'Yourself', status: 'booked', items: rows, promo_name: promo?.name, promo_discount: promo?.discount }, catalog.techMap, new Map(), settings.taxRate) }
   },
 

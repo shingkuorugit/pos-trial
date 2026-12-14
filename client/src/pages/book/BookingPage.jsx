@@ -98,12 +98,14 @@ export default function BookingPage() {
   const [config, setConfig] = useState(null)
   // Online promo from an emailed link (/book?promo=<token>): kept for this tab so Google sign-in and reloads don't lose it
   const [promo, setPromo] = useState(null) // { token, info } | null
+  // The token is known straight away (link or this tab's memory), so a time picked or restored before the offer has loaded (e.g. back from Google sign-in) is still priced with it
+  const [promoRaw] = useState(() => { try { return new URLSearchParams(window.location.search).get('promo') || sessionStorage.getItem('book_promo_v1') || '' } catch { return '' } })
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get('promo') || sessionStorage.getItem('book_promo_v1')
+    const t = promoRaw
     if (!t) return
     sessionStorage.setItem('book_promo_v1', t)
     bookingApi('promo-info', { token: t }).then(r => setPromo({ token: t, info: r })).catch(() => setPromo({ token: t, info: { valid: false } }))
-  }, [])
+  }, [promoRaw])
   const promoToken = promo?.info?.valid ? promo.token : undefined
   const [loadError, setLoadError] = useState('')
   const [step, setStep] = useState(() => (draft?.slot ? 'details' : draft ? 'time' : 'services'))
@@ -270,7 +272,7 @@ export default function BookingPage() {
     setPlanError('')
     const req = ++planReq.current
     try {
-      const res = await bookingApi('plan', { guests: payloadGuests, date: s.date, start: s.start, maxStay: stay, promoToken })
+      const res = await bookingApi('plan', { guests: payloadGuests, date: s.date, start: s.start, maxStay: stay, promoToken: promoRaw || undefined })
       if (req === planReq.current) setPlan({ date: s.date, start: s.start, data: res.plan })
     } catch (err) {
       if (req !== planReq.current) return
