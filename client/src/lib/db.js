@@ -338,12 +338,14 @@ export const db = {
     const slip = await db.getSlip(slipId)
     if (!slip) throw new Error('Sale not found')
     if (slip.is_voided) return
+    const giftHandled = await db.reverseGiftCardsForSlip(slipId) // first: refuses when the card this sale sold was already used
     const { error } = await supabase.from('slips')
       .update({ is_voided: true, void_reason: reason ? `Undone at checkout: ${reason}` : 'Undone at checkout' }).eq('id', slipId)
     if (error) throw new Error(error.message)
     await db.revokeReferralForSlip(slipId)
     const gc = Number(slip.payment_gift_card) || 0
-    if (gc > 0 && slip.gift_card_number) {
+    // (074 gives the balance back through reverseGiftCardsForSlip above; this is the old way for databases without it)
+    if (gc > 0 && slip.gift_card_number && !giftHandled) {
       const { data: card } = await supabase.from('gift_cards').select('remaining_balance').eq('code', slip.gift_card_number).maybeSingle()
       if (card) await supabase.from('gift_cards').update({ remaining_balance: Math.round((Number(card.remaining_balance) + gc) * 100) / 100 }).eq('code', slip.gift_card_number)
     }
@@ -1943,17 +1945,27 @@ export const db = {
     }
 
     if (gift_card_sales?.length > 0) {
-      await supabase.from('slip_gift_card_sales').insert(
-        gift_card_sales.map(g => ({ slip_id: slip.id, code: g.code, amount: g.amount }))
-      )
-      await supabase.from('gift_cards').insert(
-        gift_card_sales.map(g => ({
-          code:              g.code,
-          original_amount:   g.amount,
-          remaining_balance: g.amount,
-          issued_slip_id:    slip.id,
-        }))
-      )
+      // Gift card system on (migration 074): the DATABASE makes the number; the typed/random code from the old slip form is ignored.
+      // Off (or 074 not run): the old behaviour, so existing salons keep working.
+      let sold = null
+      try {
+        sold = []
+        for (const g of gift_card_sales) {
+          const r = await db._giftRpc('gift_card_issue', { p_amount: g.amount, p_buyer_name: g.buyer_name ?? null, p_buyer_phone: g.buyer_phone ?? null, p_slip: slip.id, p_sold_by: g.sold_by ?? null })
+          if (r.missing) { sold = null; break }
+          sold.push({ code: r.data, amount: g.amount })
+        }
+      } catch (e) {
+        if (/turned off/i.test(e.message)) sold = null
+        else return failed(e)
+      }
+      if (sold) {
+        const { error: gsErr } = await supabase.from('slip_gift_card_sales').insert(sold.map(g => ({ slip_id: slip.id, code: g.code, amount: g.amount })))
+        if (gsErr) return failed(gsErr)
+      } else {
+        await supabase.from('slip_gift_card_sales').insert(gift_card_sales.map(g => ({ slip_id: slip.id, code: g.code, amount: g.amount })))
+        await supabase.from('gift_cards').insert(gift_card_sales.map(g => ({ code: g.code, original_amount: g.amount, remaining_balance: g.amount, issued_slip_id: slip.id })))
+      }
     }
 
     return db.getSlip(slip.id)
@@ -2036,6 +2048,7 @@ export const db = {
   async voidSlip(id, reason) {
     const slip = await db.getSlip(id)
     if (!slip || slip.is_voided) return
+    await db.reverseGiftCardsForSlip(id) // refuses when the card this sale sold was already used
     await supabase.from('slips').update({ is_voided: true, void_reason: reason || null }).eq('id', id)
     await db.revokeReferralForSlip(id)
 
@@ -2177,12 +2190,35 @@ export const db = {
   },
 
   // ── Gift Cards ─────────────────────────────────────────────────────────────
-  async lookupGiftCard(code) {
-    const { data } = await supabase.from('gift_cards').select('*').eq('code', code).maybeSingle()
-    return data
+  /** Call a gift card function (migration 074). { missing: true } when 074 has not been run; other errors throw. */
+  async _giftRpc(fn, args) {
+    const { data, error } = await supabase.rpc(fn, args)
+    if (error) {
+      if (/find the function|schema cache/i.test(error.message)) return { missing: true }
+      throw new Error(error.message)
+    }
+    return { data }
   },
 
-  async redeemGiftCard(code, amount) {
+  /** The number typed at the till: { found, invalid, code, status, remaining_balance, original_amount, buyer_name }. Wrong numbers count toward a one-minute lock. */
+  async checkGiftCard(code) {
+    const r = await db._giftRpc('gift_card_lookup', { p_code: String(code ?? '') })
+    if (r.missing) { // 074 not run: the old direct lookup
+      const { data } = await supabase.from('gift_cards').select('*').eq('code', String(code ?? '').trim()).maybeSingle()
+      return data ? { found: true, code: data.code, status: Number(data.remaining_balance) > 0 ? 'sold' : 'redeemed', remaining_balance: Number(data.remaining_balance), original_amount: Number(data.original_amount) } : { found: false }
+    }
+    const d = r.data ?? {}
+    return d.found ? { found: true, code: d.code, status: d.status, remaining_balance: Number(d.remaining), original_amount: Number(d.original), buyer_name: d.buyer_name ?? '' } : { found: false, invalid: !!d.invalid }
+  },
+
+  async lookupGiftCard(code) {
+    const c = await db.checkGiftCard(code)
+    return c.found ? c : null
+  },
+
+  async redeemGiftCard(code, amount, slipId = null) {
+    const r = await db._giftRpc('gift_card_redeem', { p_code: String(code), p_amount: amount, p_slip: slipId })
+    if (!r.missing) return
     const { data: card } = await supabase
       .from('gift_cards').select('remaining_balance').eq('code', code).maybeSingle()
     if (!card) throw new Error('Gift card not found')
@@ -2190,6 +2226,37 @@ export const db = {
     const { error } = await supabase
       .from('gift_cards').update({ remaining_balance: Math.max(0, newBal) }).eq('code', code)
     if (error) throw new Error(error.message)
+  },
+
+  /** A sale is being undone / voided: cancel the card it sold (refuses when already used) and give back what it took off other cards. */
+  async reverseGiftCardsForSlip(slipId) {
+    const v = await db._giftRpc('gift_card_void_for_slip', { p_slip: slipId })
+    if (v.missing) return false
+    await db._giftRpc('gift_card_restore_for_slip', { p_slip: slipId })
+    return true
+  },
+
+  /** The Gift cards tab (owner + manager): every card, newest first. */
+  async getGiftCards() {
+    const { data, error } = await supabase.from('gift_cards').select('*').order('created_at', { ascending: false }).limit(2000)
+    if (error) throw new Error(error.message)
+    return data ?? []
+  },
+  async getGiftCardEvents(cardId) {
+    const { data, error } = await supabase.from('gift_card_events').select('*').eq('card_id', cardId).order('created_at', { ascending: true })
+    if (error) throw new Error(error.message)
+    return data ?? []
+  },
+  /** Owner: refund what is left on a card (it can no longer be used). Returns the amount refunded. */
+  async refundGiftCard(cardId, note = '') {
+    const r = await db._giftRpc('gift_card_refund', { p_card: cardId, p_note: note })
+    if (r.missing) throw new Error('Run migration 074 in the database first.')
+    return Number(r.data)
+  },
+  /** Sum of unspent balances (what the salon still owes) + cards sold, for the tab and the daily close. */
+  async giftCardOutstanding() {
+    const { data } = await supabase.from('gift_cards').select('remaining_balance, status').in('status', ['sold', 'partial'])
+    return Math.round((data ?? []).reduce((s, c) => s + Number(c.remaining_balance || 0), 0) * 100) / 100
   },
 
   // ── Salon data reset (migration 034): IT arms in SQL, owner approves here ──

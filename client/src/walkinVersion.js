@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.37.4'
+export const WALKIN_VERSION = '0.38.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.38.0', notes: [
+    { en: 'Gift cards: Sell gift card on the first screen (amount, buyer name and phone, staff PIN, payment). The system makes the number and shows it to write on the card. At payment, type the number and press Find to use a card. Turn on under Checkout & payments.', vi: 'Thẻ quà tặng: nút Bán thẻ quà tặng ở màn hình đầu (số tiền, tên và số điện thoại người mua, PIN nhân viên, thanh toán). Hệ thống tạo số thẻ để ghi lên thẻ. Khi thanh toán, gõ số thẻ rồi bấm Tìm để dùng. Bật trong Thanh toán.' },
+  ] },
   { version: '0.37.4', notes: [
     { en: 'In progress cards no longer repeat the status (Waiting / Being worked on): the column already says it.', vi: 'Thẻ Đang phục vụ không còn lặp lại trạng thái (Đang chờ / Đang làm): cột đã cho biết rồi.' },
   ] },

@@ -40,7 +40,9 @@ export function maxCreditsFor({ balance, value, subtotal, discount = 0 }) {
 /** What n credits are worth in dollars. */
 export const creditsWorth = (n, value) => r2((Math.floor(Number(n) || 0)) * (Number(value) || 0))
 
-export function computeSale({ subtotal, discount = 0, taxRate = 0, settings = {}, pays = [] }) {
+export function computeSale({ subtotal, discount = 0, taxRate = 0, settings = {}, pays = [], giftSale = 0 }) {
+  // giftSale = a gift card being SOLD on this sale: money to collect, but no tax, no discount, no tip, no commission, and not revenue (slip.total stays the services only)
+  const gift = r2(giftSale)
   const taxable = Math.max(r2(subtotal) - r2(discount), 0)
   const tax = r2(taxable * (Number(taxRate) || 0))
   const serviceTotal = r2(taxable + tax)
@@ -57,7 +59,7 @@ export function computeSale({ subtotal, discount = 0, taxRate = 0, settings = {}
   const cardTips = r2(pays.reduce((s, p) => s + (ELECTRONIC_TIP_METHODS.includes(p.method) ? r2(p.tip) : 0), 0))
   const cashTips = r2(pays.reduce((s, p) => s + (p.method === 'cash' ? r2(p.tip) : 0), 0))
   const tips = r2(cardTips + cashTips)
-  const billDue = r2(serviceTotal - cashDiscount)
+  const billDue = r2(serviceTotal - cashDiscount + gift)
   const paidBase = r2(pays.reduce((s, p) => s + r2(p.base), 0))
   const remaining = r2(billDue - paidBase)
 
@@ -68,7 +70,7 @@ export function computeSale({ subtotal, discount = 0, taxRate = 0, settings = {}
   const total = r2(serviceTotal + cardFee - cashDiscount)
   return {
     discount: r2(Math.min(r2(discount), r2(subtotal))), taxable, tax, serviceTotal, cashDiscount, cardFee, tips, cardTips, cashTips, billDue, remaining,
-    total, surcharge: r2(cardFee - cashDiscount), grandTotal: r2(total + tips), payment,
+    total, surcharge: r2(cardFee - cashDiscount), grandTotal: r2(total + tips + gift), giftSale: gift, payment,
   }
 }
 
@@ -147,7 +149,7 @@ export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTip
     .filter(t => t.cash_tip > 0 || t.card_tip > 0)
 
   return {
-    date, clientId: cart.client?.id ?? null, clientName: cart.client?.name || cart.customerName || 'Walk-in',
+    date, clientId: cart.client?.id ?? null, clientName: cart.client?.name || cart.customerName || cart.giftSale?.buyerName || 'Walk-in',
     created_by: userId, status: 'open', is_voided: false, commission_basis: commissionBasis,
     discount_amount: r2(Math.min(sale.discount - creditAmt, r2(subtotal))), discount_reason: sale.discount > 0 ? (discountReasonOf(cart) || discountReason) : null,
     payment_cash: sale.payment.cash, payment_credit: sale.payment.credit, payment_debit: sale.payment.debit,
@@ -161,6 +163,8 @@ export function buildSlip({ cart, techs, services, sale, tipByTech = {}, cashTip
     // Loyalty (same rule as the slip form): floor(subtotal before discount / spend), only for a known client
     notes: null, referral_credits_used: creditAmt > 0 ? Math.floor(creditsUsed) : 0, referral_discount_amount: creditAmt,
     loyalty_credits_earned: loyaltySpend > 0 && cart.client?.id ? Math.floor(r2(subtotal) / loyaltySpend) : 0,
-    gift_card_sales_total: 0, line_items, tips, gift_card_sales: [],
+    gift_card_sales_total: r2(cart.giftSale?.amount), line_items, tips,
+    // a gift card sold on this sale: the database makes the number when the slip is saved (db.addSlip)
+    gift_card_sales: cart.giftSale?.amount > 0 ? [{ amount: r2(cart.giftSale.amount), buyer_name: cart.giftSale.buyerName || null, buyer_phone: cart.giftSale.buyerPhone || null, sold_by: collectedBy?.name || null }] : [],
   }
 }

@@ -27,6 +27,7 @@ export default function CartPanel({ bookSlot = false, view = 'medium', cart, tec
   const subtotal = subtotalOf(cart)
   const discount = discountOf(cart)
   const { tax, serviceTotal: total } = computeSale({ subtotal, discount, taxRate })
+  const gift = Number(cart.giftSale?.amount) || 0   // a gift card being sold on this sale (no tax)
   const hasStart = !bookSlot && !!onStart && groups.length > 0 && !cart.appointmentId && !cart.discount
   const hasBook = !bookSlot && !!onBookTime && groups.length > 0 && !cart.appointmentId && !cart.discount
   const z = SIZES[view] ?? SIZES.medium
@@ -59,7 +60,13 @@ export default function CartPanel({ bookSlot = false, view = 'medium', cart, tec
       )}
 
       <div className="flex-1 overflow-y-auto px-5 min-h-[7rem]">
-        {groups.length === 0 && <p className="py-10 text-2xl text-gray-400">{t.wk_cartEmpty}</p>}
+        {groups.length === 0 && gift === 0 && <p className="py-10 text-2xl text-gray-400">{t.wk_cartEmpty}</p>}
+        {gift > 0 && (
+          <div className="border-t border-gray-200 py-3 flex flex-col gap-1">
+            <p className={`flex justify-between gap-3 ${z.item} font-bold text-purple-800`}><span>{t.gs_cartLine}</span><span className="shrink-0">{fmt(gift)}</span></p>
+            {cart.giftSale?.buyerName && <p className={`${z.tech} text-gray-600`}>{cart.giftSale.buyerName}</p>}
+          </div>
+        )}
         {groups.map(({ main, addons }) => (
           <div key={main.id} className="border-t border-gray-200 py-3 flex gap-3">
             <div className="flex-1 min-w-0 flex flex-col gap-1.5">
@@ -91,7 +98,7 @@ export default function CartPanel({ bookSlot = false, view = 'medium', cart, tec
         {taxRate > 0 && groups.length > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_tax}</span><span>{fmt(locked && paySale ? paySale.tax : tax)}</span></p>}
         {locked && paySale?.cardFee > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_cardFee}</span><span>+{fmt(paySale.cardFee)}</span></p>}
         {locked && paySale?.cashDiscount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_cashDiscount}</span><span>−{fmt(paySale.cashDiscount)}</span></p>}
-        <p className={`flex justify-between ${z.total} font-bold text-gray-900 pt-1`}><span>{t.wk_total}</span><span>{fmt(locked && paySale ? paySale.total : total)}</span></p>
+        <p className={`flex justify-between ${z.total} font-bold text-gray-900 pt-1`}><span>{t.wk_total}</span><span>{fmt((locked && paySale ? paySale.total : total) + gift)}</span></p>
       </div>
       )}
 

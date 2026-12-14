@@ -62,7 +62,9 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
   const manualDiscount = discountOf(cart)
   const maxCredits = loyaltyOn && clientId && !(cart.promo && !cart.promo.stack) ? maxCreditsFor({ balance, value: creditValue, subtotal: subtotalOf(cart), discount: manualDiscount }) : 0
   const creditAmt = creditsWorth(credits, creditValue)
-  const args = { subtotal: subtotalOf(cart), discount: manualDiscount + creditAmt, taxRate, settings, pays }
+  const giftSaleAmt = Number(cart.giftSale?.amount) || 0   // selling a gift card: no tips, and a gift card can't pay for a gift card
+  const giftOnly = giftSaleAmt > 0 && cart.lines.length === 0
+  const args = { subtotal: subtotalOf(cart), discount: manualDiscount + creditAmt, taxRate, settings, pays, giftSale: giftSaleAmt }
   const sale = computeSale(args)
   const remaining = sale.remaining
   const cashDue = dueWith(args, 'cash')
@@ -93,7 +95,7 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
   }) // no deps: re-points at the latest state on every render
   function apply(p) { setPays(ps => [...ps, { tip: 0, ...p }]); setPending(null); setMethod(null); go('choose') }
   function needTip(p) {
-    if (ELECTRONIC_TIP_METHODS.includes(p.method) && sale.cardTips === 0) { setPending(p); go('tip') } else apply(p)
+    if (!giftOnly && ELECTRONIC_TIP_METHODS.includes(p.method) && sale.cardTips === 0) { setPending(p); go('tip') } else apply(p)
   }
   function removePay(i) {
     const p = pays[i]
@@ -110,14 +112,22 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
     needTip({ method: m, base: dueWith(args, m) })
   }
 
-  async function giftKey(k) {
-    const code = pressKey(gift.code, k, { decimal: false, maxLen: 6 })
-    setGift({ code, card: null, msg: '' })
-    if (code.length !== 6) return
-    const card = await db.lookupGiftCard(code).catch(() => null)
-    if (!card) setGift({ code, card: null, msg: t.wk_giftNotFound })
-    else if (!(Number(card.remaining_balance) > 0)) setGift({ code, card: null, msg: t.wk_giftEmpty })
-    else setGift({ code, card, msg: '' })
+  // Numbers are 6-8 digits, so nothing is looked up while typing: the number is checked when Find is pressed (wrong ones count toward a one-minute lock)
+  function giftKey(k) {
+    setGift(g => ({ code: pressKey(g.code, k, { decimal: false, maxLen: 8 }), card: null, msg: '' }))
+  }
+  async function giftFind() {
+    const code = gift.code
+    if (code.length < 6 || gift.looking) return
+    setGift(g => ({ ...g, looking: true, msg: '' }))
+    let c
+    try { c = await db.checkGiftCard(code) } catch (e) {
+      setGift({ code, card: null, msg: /GIFT_LOCKED/.test(e.message) ? t.wk_giftLocked : (e.message || String(e)) }); return
+    }
+    if (!c.found) setGift({ code, card: null, msg: c.invalid ? t.wk_giftInvalid : t.wk_giftNotFound })
+    else if (c.status === 'void' || c.status === 'refunded') setGift({ code, card: null, msg: fill(t.wk_giftUnusable, { status: c.status === 'void' ? t.wk_giftVoid : t.wk_giftRefunded }) })
+    else if (!(Number(c.remaining_balance) > 0)) setGift({ code, card: null, msg: t.wk_giftEmpty })
+    else setGift({ code, card: c, msg: '' })
   }
 
   async function finish() {
@@ -133,7 +143,7 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
       })
       const d = steps.current
       if (!d.slip) { d.slip = await db.addSlip(slipData); setSlipSaved(true) }
-      if (!d.gift && sale.payment.gift_card > 0 && giftNumber) { await db.redeemGiftCard(giftNumber, sale.payment.gift_card); d.gift = true }
+      if (!d.gift && sale.payment.gift_card > 0 && giftNumber) { await db.redeemGiftCard(giftNumber, sale.payment.gift_card, d.slip.id); d.gift = true }
       if (!d.visit && slipData.clientId) { await db.incrementVisit(slipData.clientId).catch(() => {}); d.visit = true }
       if (!d.redeemed && credits > 0 && slipData.clientId) { await db.redeemReferralCredits(slipData.clientId, credits).catch(() => {}); d.redeemed = true }
       if (!d.promo && cart.promo?.codeId) { await db.redeemPromo({ slipId: d.slip.id, codeId: cart.promo.codeId }).catch(() => {}); d.promo = true }
@@ -148,7 +158,9 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
         d.appt = true
       }
       const slip = d.slip
-      setSaved({ change })
+      // the gift card this sale sold: its number was made by the database when the slip was saved
+      const giftCode = giftSaleAmt > 0 ? (slip.gift_card_sales?.[0]?.code ?? null) : null
+      setSaved({ change, giftCode })
       onSaved?.(slip, sale.grandTotal)
     } catch (e) {
       setErr(`${t.wk_saveFailed} (${e.message || e})`)
@@ -162,6 +174,13 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
       <div className={`flex flex-col items-center ${z.gap} py-4 text-center`}>
         <CheckCircle2 size={b.icon} className="text-green-600" />
         <p className={`${b.saveTitle} font-bold text-gray-900`}>{t.wk_saved}</p>
+        {saved.giftCode && (
+          <div className={`rounded-3xl bg-purple-50 border-4 border-purple-300 ${b.card} flex flex-col gap-2`}>
+            <p className={`${b.changeLbl} font-semibold text-purple-900`}>{t.wk_giftWrite}</p>
+            <p className={`${b.changeNum} font-bold text-purple-900 tracking-[0.2em] select-all`}>{saved.giftCode}</p>
+            <p className={`${b.hint} text-purple-800`}>{fmt(giftSaleAmt)}{cart.giftSale?.buyerName ? ` · ${cart.giftSale.buyerName}` : ''}</p>
+          </div>
+        )}
         {saved.change > 0 && (
           <div className={`rounded-3xl bg-amber-50 border-4 border-amber-300 ${b.card}`}>
             <p className={`${b.changeLbl} font-semibold text-amber-900`}>{t.wk_changeDue}</p>
@@ -184,7 +203,7 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
     const keyIn = k => (field === 'tip' ? setTipVal : setVal)(v => pressKey(v, k))
     const confirm = () => { setChange(c => Math.round((c + h.change) * 100) / 100); apply({ method: 'cash', base: h.base, tip: h.tip }) }
     // Enter: after the cash amount go to the tip box; Enter again (or on the tip) finishes.
-    const onEnter = () => { if (!(given > 0)) return; if (field === 'given') setField('tip'); else if (h.tipOk) confirm() }
+    const onEnter = () => { if (!(given > 0)) return; if (field === 'given' && !giftOnly) setField('tip'); else if (h.tipOk) confirm() }
     const ring = on => (on ? 'border-pink-600 ring-4 ring-pink-200' : 'border-gray-200')
     const lbl = 'text-base font-semibold text-gray-600 leading-tight'
     const field2 = 'rounded-2xl border-2 px-3 py-1 min-h-12 flex items-center justify-end text-2xl font-bold overflow-hidden'
@@ -205,14 +224,14 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
           {val ? `$${val}` : <span className="text-gray-300">$0</span>}
         </button>
         <NumberPad view={view} fill onKey={keyIn} onEnter={onEnter} />
-        <div className={`grid grid-cols-2 ${z.gap} shrink-0`}>
-          <div className="flex flex-col gap-1 min-w-0">
+        <div className={`grid ${giftOnly ? 'grid-cols-1' : 'grid-cols-2'} ${z.gap} shrink-0`}>
+          {!giftOnly && <div className="flex flex-col gap-1 min-w-0">
             <span className={lbl}>{t.wk_cashTip}</span>
             <button type="button" onClick={() => setField('tip')} onMouseDown={e => e.preventDefault()} aria-pressed={field === 'tip'}
               className={`${field2} bg-white ${ring(field === 'tip')}`}>
               {tipVal ? `$${tipVal}` : <span className="text-gray-300">$0</span>}
             </button>
-          </div>
+          </div>}
           <div className="flex flex-col gap-1 min-w-0" aria-live="polite">
             <span className={lbl}>{t.wk_change}</span>
             <div className={`${field2} ${!h.tipOk ? 'border-red-300 bg-red-50 !justify-start !text-sm !font-semibold text-red-700 leading-tight' : h.change > 0 ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-gray-200 bg-gray-50 text-gray-300'}`}>
@@ -305,7 +324,11 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
         {gift.card
           ? <button type="button" onClick={() => { setGiftNumber(gift.code); apply({ method: 'gift_card', base: use }) }}
               className={`${big} bg-green-600 text-white hover:bg-green-700 active:bg-green-700`}>{fill(t.wk_useGift, { amount: fmt(use) })}</button>
-          : <NumberPad view={view} fill decimal={false} onKey={giftKey} />}
+          : <>
+              <NumberPad view={view} fill decimal={false} onKey={giftKey} onEnter={giftFind} />
+              <button type="button" disabled={gift.code.length < 6 || !!gift.looking} onClick={giftFind}
+                className={`${big} bg-pink-600 text-white hover:bg-pink-700 active:bg-pink-700`}>{gift.looking ? t.wk_searching : t.wk_giftFind}</button>
+            </>}
         <button type="button" onClick={() => go('choose')} className={ghost}>{t.wk_back}</button>
       </div>
     )
@@ -315,7 +338,7 @@ export default function PayScreen({ cart, techs, services, settings, taxRate, co
   const done = pays.length > 0 && remaining <= 0
   const tiles = [
     ['cash', Banknote], ['credit', CreditCard], ['debit', CreditCard],
-    ...(giftNumber ? [] : [['gift_card', Gift]]), ['etransfer', Send],
+    ...(giftNumber || giftOnly ? [] : [['gift_card', Gift]]), ['etransfer', Send],
   ]
   return (
     <div className={`flex flex-col ${z.gap} lg:h-full lg:min-h-0`}>

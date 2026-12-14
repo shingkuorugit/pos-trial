@@ -69,6 +69,7 @@ export default function SlipForm() {
   const [giftCardNumber,  setGiftCardNumber]  = useState('')
   const [showGCModal,     setShowGCModal]     = useState(false)
   const [gcModalInput,    setGcModalInput]    = useState('')
+  const [gcSearch,        setGcSearch]        = useState('')   // the number the user pressed Find on (numbers are 6-8 digits, so no lookup while typing)
   const [gcLookupResult,  setGcLookupResult]  = useState(null)
   const [gcLookupLoading, setGcLookupLoading] = useState(false)
   const [notes,          setNotes]          = useState('')
@@ -161,16 +162,16 @@ export default function SlipForm() {
 
   useEffect(() => { setReferralCreditsToUse(0) }, [selectedClient?.id])
 
-  // Lookup gift card balance whenever the modal input reaches 6 digits or the modal opens
+  // Look up the gift card when Find is pressed (wrong numbers count toward a short lock, so not on every digit)
   useEffect(() => {
     if (!showGCModal) { setGcLookupResult(null); return }
-    if (!/^\d{6}$/.test(gcModalInput)) { setGcLookupResult(null); return }
+    if (!/^\d{6,8}$/.test(gcSearch)) { setGcLookupResult(null); return }
     setGcLookupLoading(true)
-    db.lookupGiftCard(gcModalInput).then(result => {
+    db.lookupGiftCard(gcSearch).catch(() => null).then(result => {
       setGcLookupResult(result)
       setGcLookupLoading(false)
     })
-  }, [gcModalInput, showGCModal])
+  }, [gcSearch, showGCModal])
 
   const clientResults = useMemo(() => {
     if (!clientSearch.trim()) return []
@@ -470,7 +471,7 @@ export default function SlipForm() {
         const saved = await db.addSlip(slipData)
         savedId = saved.id
         if (parseFloat(payment.gift_card) > 0 && giftCardNumber) {
-          await db.redeemGiftCard(giftCardNumber, parseFloat(payment.gift_card))
+          await db.redeemGiftCard(giftCardNumber, parseFloat(payment.gift_card), savedId)
         }
         if (clientId) await db.incrementVisit(clientId)
         if (creditsEarned > 0) await db.awardLoyaltyCredits(clientId, creditsEarned)
@@ -760,7 +761,9 @@ export default function SlipForm() {
             <div className="flex flex-col gap-2">
               {giftCardSales.map(gc => (
                 <div key={gc._id} className="flex items-center gap-2">
-                  <span className="text-sm font-mono font-bold text-purple-700 w-20 shrink-0">#{gc.code}</span>
+                  {settings.gift_cards_enabled === 'true' && !isEdit
+                    ? <span className="text-xs font-semibold text-purple-700 w-28 shrink-0">{t.form_gcAutoNumber}</span>
+                    : <span className="text-sm font-mono font-bold text-purple-700 w-20 shrink-0">#{gc.code}</span>}
                   {isEdit ? (
                     <span className="flex-1 text-sm text-gray-700">{fmt(parseFloat(gc.amount) || 0)}</span>
                   ) : (
@@ -996,22 +999,23 @@ export default function SlipForm() {
             <input
               type="text"
               autoFocus
-              maxLength={6}
+              maxLength={8}
               placeholder={t.form_gcPlaceholder}
               value={gcModalInput}
-              onChange={e => setGcModalInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              onChange={e => { setGcModalInput(e.target.value.replace(/\D/g, '').slice(0, 8)); setGcSearch('') }}
               onKeyDown={e => {
-                if (e.key === 'Enter' && gcLookupResult) {
-                  setGiftCardNumber(gcModalInput)
-                  setShowGCModal(false)
-                }
+                if (e.key !== 'Enter') return
+                if (gcLookupResult && gcSearch === gcModalInput) { setGiftCardNumber(gcModalInput); setShowGCModal(false) }
+                else if (gcModalInput.length >= 6) setGcSearch(gcModalInput)
               }}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-pink-500"
             />
+            <button type="button" disabled={gcModalInput.length < 6} onClick={() => setGcSearch(gcModalInput)}
+              className="w-full mb-2 border border-pink-300 text-pink-700 rounded-lg py-2 text-sm font-medium hover:bg-pink-50 disabled:opacity-40">{t.form_gcFind}</button>
             {gcLookupLoading && (
               <p className="text-xs text-gray-400 mb-3">{t.loading}</p>
             )}
-            {!gcLookupLoading && gcModalInput.length === 6 && gcLookupResult && (
+            {!gcLookupLoading && gcSearch === gcModalInput && gcSearch.length >= 6 && gcLookupResult && (
               <div className="mb-3">
                 <p className="text-xs text-green-700 font-medium">
                   {t.form_gcBalanceLabel}: {fmt(gcLookupResult.remaining_balance)}
@@ -1021,7 +1025,7 @@ export default function SlipForm() {
                 )}
               </div>
             )}
-            {!gcLookupLoading && gcModalInput.length === 6 && !gcLookupResult && (
+            {!gcLookupLoading && gcSearch === gcModalInput && gcSearch.length >= 6 && !gcLookupResult && (
               <p className="text-xs text-red-600 mb-3">{t.form_gcNotFound}</p>
             )}
             <div className="flex gap-2">

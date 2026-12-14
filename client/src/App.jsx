@@ -23,6 +23,7 @@ import AdminSettings from './pages/admin/Settings'
 import StaffSettings from './pages/StaffSettings'
 import DailyCloseHistory from './pages/DailyCloseHistory'
 import Referrals from './pages/Referrals'
+import GiftCards from './pages/GiftCards'
 import AdminGuard from './components/AdminGuard'
 import AppointmentSettings from './pages/admin/AppointmentSettings'
 import TechProfile from './pages/admin/TechProfile'
@@ -103,6 +104,7 @@ function AppRoutes() {
                   path="/close-history"
                   element={<ProtectedRoute requiredRole="manager"><DailyCloseHistory /></ProtectedRoute>}
                 />
+                <Route path="/gift-cards" element={<ProtectedRoute requiredRole="manager"><GiftCards /></ProtectedRoute>} />
                 <Route
                   path="/referrals"
                   element={<ProtectedRoute requiredRole="receptionist"><Referrals /></ProtectedRoute>}

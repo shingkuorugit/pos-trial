@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import Calendar from './Calendar.jsx'
 import BigWindow from '../components/BigWindow.jsx'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Undo2, Search, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote, MoreHorizontal } from 'lucide-react'
+import { ArrowLeft, Undo2, Search, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote, MoreHorizontal, Gift } from 'lucide-react'
 import { runningTechs, visitStage, serviceProgress, VISIT_STAGES } from '../utils/inProgress.mjs'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
@@ -21,6 +21,7 @@ import DiscountStep from '../components/checkout/DiscountStep.jsx'
 import PhoneStep from '../components/checkout/PhoneStep.jsx'
 import ReferrerStep from '../components/checkout/ReferrerStep.jsx'
 import EmailStep from '../components/checkout/EmailStep.jsx'
+import GiftSaleStep from '../components/checkout/GiftSaleStep.jsx'
 import NameStep from '../components/checkout/NameStep.jsx'
 import ClientInfo from '../components/checkout/ClientInfo.jsx'
 import ClientProfile from '../components/ClientProfile.jsx'
@@ -191,6 +192,9 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
   // In progress list: is another customer's sale (or a half-built walk-in) on screen that would be lost?
   const usePins = String(data?.settings.kiosk_use_pins) === 'true'
   const payPins = usePins && !!data?.techs.some(x => x.has_pin)
+  const giftOn = String(data?.settings.gift_cards_enabled) === 'true'          // owner switch: gift cards (migration 074)
+  const giftPin = !!data?.techs.some(x => x.has_pin)                            // selling a card asks for a staff PIN whenever any tech has one, even with PINs off for payments
+  const dropGift = () => setCart(c => (c.giftSale ? emptyCart() : c))            // leaving a gift card sale half-way: forget it
   function blocksSwitch(apptId) {
     if (cart.appointmentId === apptId || cart.lines.length === 0) return false
     if (!cart.appointmentId) return true
@@ -675,7 +679,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
       )}
       <div className="flex items-center gap-5 flex-wrap">
         {(step !== 'home' || cat) && (
-          <button type="button" onClick={step === 'pay' || step === 'collector' ? () => { if (step === 'pay' && payBack.current?.()) return; setPayCart(null); setCollector(null); backToTech() } : step === 'home' ? () => setCat(null) : step === 'pickTech' ? () => { setDraft(null); setStep('home') } : backToTech} className={`${bigBtn} flex items-center gap-2`}>
+          <button type="button" onClick={step === 'pay' || step === 'collector' ? () => { if (step === 'pay' && payBack.current?.()) return; setPayCart(null); setCollector(null); dropGift(); backToTech() } : step === 'home' ? () => setCat(null) : step === 'pickTech' ? () => { setDraft(null); setStep('home') } : backToTech} className={`${bigBtn} flex items-center gap-2`}>
             <ArrowLeft size={28} /> {t.wk_back}
           </button>
         )}
@@ -698,6 +702,12 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
             <Users size={20} /> {t.wk_inProgress}
             {todays.length > 0 && <span className="min-w-6 h-6 px-1.5 rounded-full bg-pink-600 text-white text-sm flex items-center justify-center">{todays.length}</span>}
             {previousList.length > 0 && <span className="min-w-6 h-6 px-1.5 rounded-full bg-yellow-400 text-yellow-950 text-sm flex items-center justify-center" title={t.wk_tabPrevious}>{previousList.length}</span>}
+          </button>
+        )}
+        {giftOn && !slot && step === 'home' && cart.lines.length === 0 && !cart.appointmentId && (
+          <button type="button" onClick={() => setStep('giftSale')}
+            className="min-h-11 rounded-xl border-2 border-purple-300 bg-purple-50 px-3 text-base font-bold text-purple-900 flex items-center gap-1.5 hover:bg-purple-100 active:bg-purple-100">
+            <Gift size={20} /> {t.gs_sell}
           </button>
         )}
         {canUndo && (
@@ -735,8 +745,13 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null,
                 ))}</div>
           )}
 
+          {step === 'giftSale' && (
+            <GiftSaleStep view={view} onCancel={backToTech}
+              onDone={g => { const c = { ...emptyCart(), giftSale: g }; setCart(c); setPayCart(c); setCollector(null); setStep(giftPin ? 'collector' : 'pay') }} />
+          )}
+
           {step === 'collector' && (
-            <PinStep view={view} onCancel={() => { setPayCart(null); setCollector(null); backToTech() }} onOk={x => { setCollector({ id: x.id, name: x.name }); setStep('pay') }} />
+            <PinStep view={view} onCancel={() => { setPayCart(null); setCollector(null); dropGift(); backToTech() }} onOk={x => { setCollector({ id: x.id, name: x.name }); setStep('pay') }} />
           )}
 
 

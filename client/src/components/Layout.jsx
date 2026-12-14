@@ -19,6 +19,7 @@ import SettingsSearch from './SettingsSearch.jsx'
 import LanguageToggle from './LanguageToggle.jsx'
 import WalkinVersion from './WalkinVersion.jsx'
 import { useWalkinOn } from '../hooks/useWalkin.js'
+import { useGiftCardsOn } from '../hooks/useGiftCards.js'
 import { useIdleSignOut } from '../hooks/useIdleSignOut.js'
 import { brandFromSettings } from '../utils/branding.mjs'
 import { applyBranding, BRAND_EVENT } from '../utils/applyBranding.js'
@@ -28,6 +29,7 @@ const INACTIVITY_MS = 60 * 60 * 1000 // 1 hour
 export default function Layout({ children }) {
   const { user, role, signOut, techId } = useAuth()
   const { t } = useLanguage()
+  const giftOn = useGiftCardsOn() === true   // gift cards switched on (Admin → Checkout & payments)
   const walkinOn = useWalkinOn() === true   // big-button checkout switched on (Admin → Settings)
   const location = useLocation()
   const navigate = useNavigate()
@@ -186,6 +188,7 @@ export default function Layout({ children }) {
       // Owner: Loyalty is a tab on Clients. Others (no Clients page) keep their Loyalty item.
       ...(isOwner ? [{ to: '/clients', label: t.nav_clients, icon: Users, also: ['/referrals', '/clients/email'] }] : []),
       ...(loyaltyOn && !isOwner && isFrontDesk(role) ? [{ to: '/referrals', label: t.nav_loyalty, icon: Gift }] : []),
+      ...(giftOn && isManager ? [{ to: '/gift-cards', label: t.gc_nav, icon: Gift }] : []),
     ] },
     { key: 'business', title: t.nav_secBusiness, items: [
       // Reports, Close history and Slip report share one item (tabs on the page).
