@@ -5,7 +5,6 @@ import { useLanguage } from '../context/LanguageContext'
 import { fill } from '../utils/adminTranslations.js'
 import { toast } from './Toast.jsx'
 import { useDragSort, moveItem, DragHandle, OrderArrows } from './DragSort.jsx'
-import PaymentsCard from './PaymentsCard.jsx'
 
 const INPUT = 'border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500'
 const EMPTY_PRESET = { name: '', mode: 'percent', value: '' }
@@ -21,66 +20,65 @@ function Row({ label, hint, children }) {
   )
 }
 
-/** Credit card surcharge: type (% or $) saves when tapped, the amount when you leave the box. */
-function SurchargeCard({ settings, onSaved }) {
+/** Payments tab: till float, tax rate, daily close flag, currency, credit card surcharge, cash discount. */
+export function PaymentsTab({ draft, set }) {
   const { t } = useLanguage()
-  const [value, setValue] = useState(String(settings.credit_surcharge_value ?? ''))
-  const mode = settings.credit_surcharge_mode ?? 'percent'
-  async function save(patch) {
-    try { await db.updateSettings(patch); onSaved(patch); toast(t.sb_saved) } catch (e) { toast(e.message || t.ad_saveFailed, 'error') }
-  }
-  return (
-    <section className={CARD}>
-      <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2"><CreditCard size={16} /> {t.settings_creditSurcharge}</h2>
-      <p className="text-xs text-gray-500 mb-4">{t.ad_surchargeD}</p>
-      <div className="flex flex-col gap-4">
-        <Row label={t.ad_surchargeType}>
-          <div className="flex rounded-lg overflow-hidden border border-gray-300 w-fit">
-            {[['percent', '%'], ['fixed', '$']].map(([m, label]) => (
-              <button key={m} type="button" onClick={() => { if (m !== mode) save({ credit_surcharge_mode: m }) }}
-                className={`px-4 py-2 text-sm font-medium transition-colors ${mode === m ? 'bg-pink-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>{label}</button>
-            ))}
-          </div>
-        </Row>
-        <Row label={t.ad_surchargeAmt} hint={mode === 'percent' ? t.ad_surchargePctH : t.ad_surchargeFixH}>
-          <input type="number" step="0.01" min="0" max={mode === 'percent' ? 100 : undefined} value={value}
-            onChange={e => setValue(e.target.value)} onFocus={e => e.target.select()}
-            onBlur={() => { const v = parseFloat(value) || 0; setValue(String(v)); if (v !== (parseFloat(settings.credit_surcharge_value) || 0)) save({ credit_surcharge_value: v }) }}
-            placeholder={t.ad_zeroOff} className={`w-40 ${INPUT}`} />
-        </Row>
-        {parseFloat(value) > 0 && (
-          <p className="text-xs text-orange-700 bg-orange-50 rounded-lg px-3 py-2">
-            {mode === 'percent' ? fill(t.ad_surchargePctN, { x: value }) : fill(t.ad_surchargeFixN, { x: parseFloat(value).toFixed(2) })}
-          </p>
-        )}
-      </div>
-    </section>
+  const mode = draft.credit_surcharge_mode
+  const fieldNum = (key, props = {}) => (
+    <input type="number" value={draft[key]} onChange={e => set(key, e.target.value)} onFocus={e => e.target.select()} className={`w-40 ${INPUT}`} {...props} />
   )
-}
-
-/** Cash discount (% off when paying cash). */
-function CashDiscountCard({ settings, onSaved }) {
-  const { t } = useLanguage()
-  const [value, setValue] = useState(String(settings.cash_discount_pct ?? ''))
-  async function save(patch) {
-    try { await db.updateSettings(patch); onSaved(patch); toast(t.sb_saved) } catch (e) { toast(e.message || t.ad_saveFailed, 'error') }
-  }
   return (
-    <section className={CARD}>
-      <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2"><Banknote size={16} /> {t.settings_cashDiscount}</h2>
-      <p className="text-xs text-gray-500 mb-4">{t.ad_cashDiscD}</p>
-      <Row label={t.ad_cashDiscLbl} hint={t.ad_cashDiscHint}>
-        <input type="number" step="0.1" min="0" max="100" value={value} onChange={e => setValue(e.target.value)} onFocus={e => e.target.select()}
-          onBlur={() => { const v = parseFloat(value) || 0; setValue(String(v)); if (v !== (parseFloat(settings.cash_discount_pct) || 0)) save({ cash_discount_pct: v }) }}
-          placeholder={t.ad_zeroOff} className={`w-40 ${INPUT}`} />
-      </Row>
-      {parseFloat(value) > 0 && <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 mt-4">{fill(t.ad_cashDiscN, { x: value })}</p>}
-    </section>
+    <>
+      <section className={CARD}>
+        <h2 className="font-semibold text-gray-800 mb-4 flex items-center gap-2"><CreditCard size={16} /> {t.ad_paymentsCard}</h2>
+        <div className="flex flex-col gap-4">
+          <Row label={t.settings_tillFloat} hint={t.ad_tillHint}>{fieldNum('till_float', { step: 1, min: 0, placeholder: fill(t.ad_eg, { x: 150 }) })}</Row>
+          <Row label={t.settings_taxRate} hint={t.ad_taxHint}>{fieldNum('tax_pct', { step: 0.01, min: 0, max: 100, placeholder: fill(t.ad_eg, { x: 13 }) })}</Row>
+          <Row label={t.settings_varianceFlag} hint={t.settings_varianceFlagHint}>{fieldNum('close_variance_flag', { step: 1, min: 0 })}</Row>
+          <Row label={t.settings_currency}>
+            <select value={draft.currency} onChange={e => set('currency', e.target.value)} className={`w-40 ${INPUT}`}>
+              <option value="CAD">{t.ad_cad}</option>
+              <option value="USD">{t.ad_usd}</option>
+            </select>
+          </Row>
+        </div>
+      </section>
+
+      <section className={CARD}>
+        <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2"><CreditCard size={16} /> {t.settings_creditSurcharge}</h2>
+        <p className="text-xs text-gray-500 mb-4">{t.ad_surchargeD}</p>
+        <div className="flex flex-col gap-4">
+          <Row label={t.ad_surchargeType}>
+            <div className="flex rounded-lg overflow-hidden border border-gray-300 w-fit">
+              {[['percent', '%'], ['fixed', '$']].map(([m, label]) => (
+                <button key={m} type="button" onClick={() => set('credit_surcharge_mode', m)}
+                  className={`px-4 py-2 text-sm font-medium transition-colors ${mode === m ? 'bg-pink-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>{label}</button>
+              ))}
+            </div>
+          </Row>
+          <Row label={t.ad_surchargeAmt} hint={mode === 'percent' ? t.ad_surchargePctH : t.ad_surchargeFixH}>
+            {fieldNum('credit_surcharge_value', { step: 0.01, min: 0, max: mode === 'percent' ? 100 : undefined, placeholder: t.ad_zeroOff })}
+          </Row>
+          {parseFloat(draft.credit_surcharge_value) > 0 && (
+            <p className="text-xs text-orange-700 bg-orange-50 rounded-lg px-3 py-2">
+              {mode === 'percent' ? fill(t.ad_surchargePctN, { x: draft.credit_surcharge_value }) : fill(t.ad_surchargeFixN, { x: parseFloat(draft.credit_surcharge_value).toFixed(2) })}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section className={CARD}>
+        <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2"><Banknote size={16} /> {t.settings_cashDiscount}</h2>
+        <p className="text-xs text-gray-500 mb-4">{t.ad_cashDiscD}</p>
+        <Row label={t.ad_cashDiscLbl} hint={t.ad_cashDiscHint}>{fieldNum('cash_discount_pct', { step: 0.1, min: 0, max: 100, placeholder: t.ad_zeroOff })}</Row>
+        {parseFloat(draft.cash_discount_pct) > 0 && <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 mt-4">{fill(t.ad_cashDiscN, { x: draft.cash_discount_pct })}</p>}
+      </section>
+    </>
   )
 }
 
 /** Discount buttons shown on the slip form / checkout: add, delete and drag to reorder (all save at once). */
-function DiscountPresetsCard() {
+export function DiscountPresetsCard() {
   const { t } = useLanguage()
   const [presets, setPresets] = useState([])
   const [newPreset, setNewPreset] = useState(EMPTY_PRESET)
@@ -148,17 +146,5 @@ function DiscountPresetsCard() {
         {error && <p className="text-xs text-red-600">{error}</p>}
       </form>
     </section>
-  )
-}
-
-/** Everything about taking money, in one stack: Payments, credit card surcharge, cash discount, discount presets. */
-export default function MoneyCards({ settings, onSaved }) {
-  return (
-    <>
-      <PaymentsCard settings={settings} onSaved={onSaved} />
-      <SurchargeCard settings={settings} onSaved={onSaved} />
-      <CashDiscountCard settings={settings} onSaved={onSaved} />
-      <DiscountPresetsCard />
-    </>
   )
 }

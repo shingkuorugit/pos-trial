@@ -188,17 +188,24 @@ export default function Layout({ children }) {
       ...(isManager ? [{ to: '/reports', label: t.nav_reports, icon: BarChart2, also: ['/close-history', '/raw-report'] }] : []),
       ...(isOwner ? [{ to: '/payroll', label: t.nav_payroll, icon: DollarSign }] : []),
     ] },
-    { key: 'settings', title: t.nav_secSettings, items: isOwner ? [
+    // Settings, in four small groups (owner only)
+    { key: 'set-salon', title: t.nav_secSalon, items: isOwner ? [
       { to: '/admin/settings', label: t.nav_setSalon, icon: Store },
-      ...(walkinOn ? [{ to: '/admin/checkout', label: t.ks_nav, icon: ShoppingBag }] : []),
+      { to: '/admin/branding', label: t.nav_setBranding, icon: Palette },
       { to: '/admin/techs', label: t.nav_setTechs, icon: UserCog, warn: !!setupReview.techs?.length },
       { to: '/admin/services', label: t.nav_setServices, icon: Scissors, warn: !!setupReview.services?.length },
       { to: '/admin/rotation', label: t.nav_setRotation, icon: ListOrdered },
-      { to: '/admin/branding', label: t.nav_setBranding, icon: Palette },
+    ] : [] },
+    { key: 'set-selling', title: t.nav_secSelling, items: isOwner ? [
+      { to: '/admin/checkout', label: t.ks_nav, icon: ShoppingBag },
+      { to: '/admin/loyalty', label: t.nav_setLoyalty, icon: Gift },
+    ] : [] },
+    { key: 'set-online', title: t.nav_secOnline, items: isOwner ? [
       { to: '/admin/appointments', label: t.nav_setBooking, icon: Globe, warn: !!setupReview.booking?.length },
       { to: '/admin/emails', label: t.nav_setEmails, icon: Mail },
-      ...(walkinOn ? [] : [{ to: '/admin/loyalty', label: t.nav_setLoyalty, icon: Gift }]), // with the walk-in checkout on, Loyalty lives inside Checkout/Payments/Loyalty
       { to: '/admin/legal', label: t.nav_setLegal, icon: Scale },
+    ] : [] },
+    { key: 'set-admin', title: t.nav_secAdmin, items: isOwner ? [
       { to: '/admin/logins', label: t.nav_setLogins, icon: ShieldCheck },
       { to: '/activity', label: t.nav_setActivity, icon: History },
     ] : [] },

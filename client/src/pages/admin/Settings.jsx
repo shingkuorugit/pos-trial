@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import { Settings2, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin, Phone, Image as ImageIcon, Globe, Loader2 } from 'lucide-react'
@@ -17,8 +17,7 @@ import SaveBar, { useSaveStatus } from '../../components/SaveBar.jsx'
 import { toast } from '../../components/Toast.jsx'
 import SetupChecklist from '../../components/SetupChecklist.jsx'
 import WalkinSwitch from '../../components/WalkinSwitch.jsx'
-import MoneyCards from '../../components/MoneyCards.jsx'
-import { useWalkinOn } from '../../hooks/useWalkin.js'
+import PageTabs from '../../components/PageTabs.jsx'
 import { CORE_VERSION, BUILD_SHA, BUILD_TIME } from '../../version.js'
 import UpdateCheck from '../../components/UpdateCheck.jsx'
 import { emailCase } from '../../utils/textCase.mjs'
@@ -56,9 +55,10 @@ function emailSetupFrom(s) {
 // Settings typed into number boxes: held as text while typing, so clearing the box doesn't snap back to 0
 const NUMBER_KEYS = ['till_float', 'close_variance_flag', 'credit_surcharge_value', 'cash_discount_pct']
 
-// embedded: shown inside another settings page (Loyalty on Checkout/Payments/Loyalty): no page title, own heading.
-export default function AdminSettings({ section = 'salon', embedded = false }) {
+export default function AdminSettings({ section = 'salon' }) {
   const { t } = useLanguage()
+  const [tabParams] = useSearchParams()
+  const emailTab = tabParams.get('tab') === 'client' ? 'client' : tabParams.get('tab') === 'accounts' ? 'accounts' : 'notify'
   const [settings, setSettings] = useState(null)
   const [loading, setLoading] = useState(true)
   // Last-saved values: the Save bar compares against these. Things that save
@@ -76,7 +76,6 @@ export default function AdminSettings({ section = 'salon', embedded = false }) {
     })
   }, [])
 
-  const walkinOn = useWalkinOn() // null while loading
   function set(key, value) { setSettings(s => ({ ...s, [key]: value })) }
   /** Value already saved to the DB: update the form and the saved baseline. */
   function commit(key, value, quiet = false) {
@@ -266,10 +265,8 @@ export default function AdminSettings({ section = 'salon', embedded = false }) {
   }
 
   return (
-    <div className={embedded ? 'mt-2' : 'max-w-xl mx-auto'}>
-      {embedded
-        ? <h2 className="text-xl font-bold text-gray-900 mb-1 pt-6 border-t border-gray-200">{t.nav_setLoyalty}</h2>
-        : <h1 className="text-2xl font-bold text-gray-900 mb-1">{{ salon: t.nav_setSalon, emails: t.nav_setEmails, loyalty: t.nav_setLoyalty }[section]}</h1>}
+    <div className="max-w-xl mx-auto">
+      <h1 className="text-2xl font-bold text-gray-900 mb-1">{{ salon: t.nav_setSalon, emails: t.nav_setEmails, loyalty: t.nav_setLoyalty }[section]}</h1>
       <p className="text-sm text-gray-500 mb-6">{{ salon: t.set_salonD, emails: t.set_emailsD, loyalty: t.set_loyaltyD }[section]}</p>
 
       {section === 'salon' && <>
@@ -319,9 +316,6 @@ export default function AdminSettings({ section = 'salon', embedded = false }) {
             </div>
           </div>
         </div>
-
-        {/* Till float, tax, close flag, currency: on Admin → Checkout while the walk-in checkout is on; here only when it is off */}
-        {walkinOn === false && <MoneyCards settings={settings} onSaved={patch => Object.entries(patch).forEach(([k, v]) => commit(k, v, true))} />}
 
         </>}
 
@@ -391,6 +385,11 @@ export default function AdminSettings({ section = 'salon', embedded = false }) {
       )}
 
       {section === 'emails' && <>
+      <PageTabs tabs={[
+        { to: '/admin/emails', label: t.em_tabNotify, match: () => emailTab === 'notify' },
+        { to: '/admin/emails?tab=client', label: t.em_tabClient, match: () => emailTab === 'client' },
+        { to: '/admin/emails?tab=accounts', label: t.em_tabAccounts, match: () => emailTab === 'accounts' },
+      ]} />
       <Link to="/clients/email" className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-pink-600 px-5 py-4 text-white hover:bg-pink-700">
         <span className="flex items-center gap-3 min-w-0">
           <Mail size={20} className="shrink-0" />
@@ -401,6 +400,7 @@ export default function AdminSettings({ section = 'salon', embedded = false }) {
         </span>
         <span aria-hidden="true">→</span>
       </Link>
+      {emailTab === 'notify' && <>
       {/* ── Notification Emails ── */}
       <div className="bg-white rounded-xl border border-gray-200 p-5">
         <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
@@ -447,6 +447,9 @@ export default function AdminSettings({ section = 'salon', embedded = false }) {
         </form>
       </div>
 
+      </>}
+
+      {emailTab === 'accounts' && <>
       {/* ── Online account security emails ── */}
       <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
         <div className="flex items-start justify-between gap-3 mb-1">
@@ -467,6 +470,9 @@ export default function AdminSettings({ section = 'salon', embedded = false }) {
         {googleError && <p className="text-xs text-red-600 mt-2">{googleError}</p>}
       </div>
 
+      </>}
+
+      {emailTab === 'client' && <>
       {/* ── Client Confirmation Emails ── */}
       <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
         <div className="flex items-start justify-between gap-3 mb-1">
@@ -582,6 +588,7 @@ export default function AdminSettings({ section = 'salon', embedded = false }) {
         )}
       </div>
 
+      </>}
       </>}
 
       {resetOpen && <ResetCreditsModal onClose={() => setResetOpen(false)} />}

@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.30.1'
+export const WALKIN_VERSION = '0.31.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,9 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.31.0', notes: [
+    { en: 'Settings menu regrouped (Salon, Selling, Online, Admin). "Checkout & payments" is always available and has tabs: Payments (tax, till float, close flag, currency, card surcharge, cash discount, saved with the Save bar), Discounts, and Checkout screen (codes, PINs, skip button, undo; only while the walk-in checkout is on). Loyalty and Privacy & terms are their own menu items again; Email has tabs (Your notifications, Client emails, Online accounts).', vi: 'Menu cài đặt xếp lại thành các nhóm (Tiệm, Bán hàng, Trực tuyến, Quản trị). "Tính tiền & thanh toán" luôn có và có các thẻ: Thanh toán (thuế, tiền đầu quầy, mức cảnh báo chốt ngày, tiền tệ, phụ phí thẻ, giảm giá tiền mặt, lưu bằng thanh Lưu), Giảm giá, và Màn hình tính tiền (mã, PIN, nút bỏ qua, hoàn tác; chỉ khi bật tính tiền nút lớn). Tích điểm và Quyền riêng tư & điều khoản lại là mục riêng; Email có các thẻ (Thông báo cho bạn, Email gửi khách, Tài khoản trực tuyến).' },
+  ] },
   { version: '0.30.1', notes: [
     { en: 'Loyalty settings now sit at the bottom of the "Checkout/Payments/Loyalty" page (the separate Loyalty menu item is hidden while the walk-in checkout is on).', vi: 'Cài đặt tích điểm giờ nằm cuối trang "Tính tiền/Thanh toán/Tích điểm" (mục Tích điểm riêng được ẩn khi bật tính tiền nút lớn).' },
   ] },

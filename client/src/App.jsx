@@ -156,7 +156,7 @@ function AppRoutes() {
                 />
                 <Route
                   path="/admin/checkout"
-                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><WalkinGate><CheckoutSettings /></WalkinGate></AdminGuard></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><CheckoutSettings /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/security"

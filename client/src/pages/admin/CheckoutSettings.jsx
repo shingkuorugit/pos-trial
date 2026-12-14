@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { KeyRound, Users, Undo2, ShieldAlert } from 'lucide-react'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
 import Switch from '../../components/Switch.jsx'
 import { toast } from '../../components/Toast.jsx'
-import MoneyCards from '../../components/MoneyCards.jsx'
-import AdminSettings from './Settings.jsx'
+import { PaymentsTab, DiscountPresetsCard } from '../../components/MoneyCards.jsx'
+import { paymentDraft, paymentPatch } from '../../utils/paymentSettings.mjs'
+import PageTabs from '../../components/PageTabs.jsx'
+import SaveBar, { useSaveStatus } from '../../components/SaveBar.jsx'
+import { useWalkinOn } from '../../hooks/useWalkin.js'
 import { useRecentPassword } from '../../hooks/useRecentPassword.jsx'
 
 const input = 'w-32 border border-gray-300 rounded-lg px-3 py-2 text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-pink-500'
@@ -27,11 +31,30 @@ export default function CheckoutSettings() {
   const [pins, setPins] = useState({})
   const [undoMin, setUndoMin] = useState('')
   const [busy, setBusy] = useState('')
+  const [params] = useSearchParams()
+  const walkinOn = useWalkinOn() === true // the big-button checkout sections only show while that switch is on
+  const tab = params.get('tab') === 'discounts' ? 'discounts' : params.get('tab') === 'screen' && walkinOn ? 'screen' : 'payments'
+  // Typed payment settings (tax, till, surcharge...) are batched with the floating Save bar
+  const [draft, setDraft] = useState(null)
+  const [base, setBase] = useState(null)
+  const [saveState, runSave] = useSaveStatus()
+  const setField = (k, v) => setDraft(d => ({ ...d, [k]: v }))
+  const patch = draft && base ? paymentPatch(draft, base) : {}
+  const dirty = Object.keys(patch).length > 0
+  function savePayments() {
+    if (!dirty) return
+    return runSave(async () => {
+      try { await db.updateSettings(patch) } catch (e) { throw new Error(e.message || t.ad_saveFailed, { cause: e }) }
+      setSettings(s => ({ ...s, ...patch }))
+      setBase({ ...draft })
+    })
+  }
   // Setting or removing the access code / void code asks for the admin password again
   const { ask, modal } = useRecentPassword()
 
   function apply([s, ts]) {
     setSettings(s)
+    setDraft(d => d ?? paymentDraft(s)); setBase(b => b ?? paymentDraft(s))
     setUndoMin(String(s.kiosk_undo_minutes ?? 3))
     setTechs(ts.filter(x => x.is_active).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name)))
   }
@@ -59,9 +82,16 @@ export default function CheckoutSettings() {
         <p className="text-sm text-gray-500 mt-1">{t.ks_intro}</p>
       </div>
 
-      {/* Till float, tax, close flag, currency, card surcharge, cash discount, discount buttons (each saves at once) */}
-      <MoneyCards settings={settings} onSaved={patch => setSettings(s => ({ ...s, ...patch }))} />
+      <PageTabs tabs={[
+        { to: '/admin/checkout', label: t.ks_tabPayments, match: () => tab === 'payments' },
+        { to: '/admin/checkout?tab=discounts', label: t.ks_tabDiscounts, match: () => tab === 'discounts' },
+        ...(walkinOn ? [{ to: '/admin/checkout?tab=screen', label: t.ks_tabScreen, match: () => tab === 'screen' }] : []),
+      ]} className="-mb-1" />
 
+      {tab === 'payments' && draft && <PaymentsTab draft={draft} set={setField} />}
+      {tab === 'discounts' && <DiscountPresetsCard />}
+
+      {tab === 'screen' && <>
       {/* Access code */}
       <section className="bg-white rounded-xl border border-gray-200 p-5">
         <h2 className="flex items-center gap-2 font-semibold text-gray-900"><KeyRound size={18} className="text-pink-600" /> {t.ks_codeTitle}</h2>
@@ -159,9 +189,9 @@ export default function CheckoutSettings() {
             className={`${btn} bg-pink-600 text-white hover:bg-pink-700`}>{t.ks_save}</button>
         </div>
       </section>
+      </>}
 
-      {/* Loyalty (switch, spend rules, reward goal, reset): same form as before, with its own Save bar */}
-      <AdminSettings section="loyalty" embedded />
+      {tab === 'payments' && <SaveBar dirty={dirty} {...saveState} onSave={savePayments} onDiscard={() => setDraft({ ...base })} />}
     </div>
   )
 }
