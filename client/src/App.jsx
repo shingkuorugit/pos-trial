@@ -38,7 +38,10 @@ import JoinAccount from './pages/book/JoinAccount'
 import ClaimCredits from './pages/book/ClaimCredits'
 import { ForgotPassword, ResetPassword } from './pages/book/PasswordReset'
 import VerifyLink from './pages/book/VerifyLink'
+import WaitlistOffer from './pages/book/WaitlistOffer'
+import SelfCheckin from './pages/book/SelfCheckin'
 import ClientReviews from './pages/ClientReviews'
+import ClientRebook from './pages/ClientRebook'
 import Today from './pages/Today.jsx'
 import Branding from './pages/admin/Branding.jsx'
 import RotationSettings from './pages/admin/RotationSettings.jsx'
@@ -73,6 +76,8 @@ function AppRoutes() {
       <Route path="/book/forgot" element={<ForgotPassword />} />
       <Route path="/book/reset" element={<ResetPassword />} />
       <Route path="/book/verify" element={<VerifyLink />} />
+      <Route path="/book/waitlist" element={<WaitlistOffer />} />
+      <Route path="/checkin" element={<SelfCheckin />} />
       <Route
         path="/*"
         element={
@@ -122,6 +127,10 @@ function AppRoutes() {
                 <Route
                   path="/clients"
                   element={<ProtectedRoute requiredRole="owner"><Clients /></ProtectedRoute>}
+                />
+                <Route
+                  path="/clients/rebook"
+                  element={<ProtectedRoute requiredRole="owner"><ClientRebook /></ProtectedRoute>}
                 />
                 <Route
                   path="/clients/reviews"

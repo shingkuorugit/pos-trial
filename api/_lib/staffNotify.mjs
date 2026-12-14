@@ -11,7 +11,8 @@
 // only ever SENDS the email; it never touches appointment data itself.
 // ─────────────────────────────────────────────────────────────────────────────
 import { sendClientEmail } from './email.mjs'
-import { summarize, claimFor, bookingEmailMatchesClient } from './booking.mjs'
+import { summarize, claimFor, bookingEmailMatchesClient, staffWaitlistAction } from './booking.mjs'
+import { runRebook } from './clientMail.mjs'
 import { buildClientEmail, siteBaseUrl } from './clientEmail.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
 import { parseEmailPrefs, STAFF_ACTION_EMAIL } from '../../client/src/utils/emailPrefs.mjs'
@@ -26,7 +27,7 @@ async function verifyStaff(req, admin) {
   if (!user) return null
   const { data: profile } = await admin.from('user_profiles').select('role, name').eq('id', user.id).single()
   if (!profile || !STAFF_ROLES.includes(profile.role)) return null
-  return { id: user.id, name: profile.name }
+  return { id: user.id, name: profile.name, role: profile.role }
 }
 
 export function createNotifyHandler(getAdmin) {
@@ -40,6 +41,26 @@ export function createNotifyHandler(getAdmin) {
 
     let body = req.body ?? {}
     if (typeof body === 'string') { try { body = JSON.parse(body) } catch { body = {} } }
+    // Waitlist (api/_lib/waitlist.mjs): add / remove / check for openings
+    if (typeof body.action === 'string' && body.action.startsWith('waitlist-')) {
+      try {
+        return res.status(200).json(await staffWaitlistAction(admin, staff, body, req))
+      } catch (err) {
+        if (err?.status) return res.status(err.status).json({ error: err.message })
+        console.error('[notify] waitlist', err)
+        return res.status(500).json({ error: 'Something went wrong.' })
+      }
+    }
+    // Automatic rebook emails: any staff device opening the app lets the daily run happen (it gates itself, api/_lib/clientMail.mjs)
+    if (body.action === 'rebook-tick') {
+      try {
+        const r = await runRebook(admin, req)
+        return res.status(200).json({ ok: true, sent: r.sent ?? 0 })
+      } catch (err) {
+        console.error('[notify] rebook-tick', err)
+        return res.status(200).json({ ok: false })
+      }
+    }
     const appointmentId = String(body.appointmentId ?? '')
     if (!appointmentId) return res.status(400).json({ error: 'appointmentId required.' })
     // Which email, and which appointment statuses it may be sent for — the

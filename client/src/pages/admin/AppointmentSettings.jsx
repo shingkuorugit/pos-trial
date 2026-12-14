@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../lib/db.js'
+import CheckinQr from '../../components/CheckinQr.jsx'
 import { confirmHoursChange } from '../../lib/hoursWarning.js'
 import { fmt, torontoToday } from '../../utils/calculations.js'
 import { formatDateLabel } from '../../utils/schedule.mjs'
@@ -45,12 +46,16 @@ const DEFAULTS = {
   booking_cancel_anytime: false,
   flexible_any: false,
   split_offer: false,
+  waitlist_enabled: false,
+  self_checkin_enabled: false,
+  waitlist_offer_minutes: 15,
+  waitlist_max_offers: 2,
   booking_approval_threshold: 0,
   booking_max_group_size: 4,
   booking_email_confirmations: false,
 }
 
-const BOOL_KEYS = ['booking_enabled', 'booking_email_confirmations', 'booking_cancel_anytime', 'flexible_any', 'split_offer']
+const BOOL_KEYS = ['booking_enabled', 'booking_email_confirmations', 'booking_cancel_anytime', 'flexible_any', 'split_offer', 'waitlist_enabled', 'self_checkin_enabled']
 
 function asBool(v) { return v === true || v === 'true' }
 
@@ -254,6 +259,25 @@ export default function AppointmentSettings() {
             <Row label={t.as_splitOffer} hint={rules.split_offer ? t.as_splitOfferOnH : t.as_splitOfferOffH}>
               <Toggle on={rules.split_offer} onClick={() => setRule('split_offer', !rules.split_offer)} />
             </Row>
+            <Row label={t.as_checkin} hint={rules.self_checkin_enabled ? t.as_checkinOnH : t.as_checkinOffH}>
+              <Toggle on={rules.self_checkin_enabled} onClick={() => setRule('self_checkin_enabled', !rules.self_checkin_enabled)} />
+            </Row>
+            {rules.self_checkin_enabled && <CheckinQr t={t} />}
+            <Row label={t.as_waitlist} hint={rules.waitlist_enabled ? t.as_waitlistOnH : t.as_waitlistOffH}>
+              <Toggle on={rules.waitlist_enabled} onClick={() => setRule('waitlist_enabled', !rules.waitlist_enabled)} />
+            </Row>
+            {rules.waitlist_enabled && (
+              <>
+                <Row label={t.as_wlMinutes} hint={t.as_wlMinutesH}>
+                  <input type="number" min="5" max="1440" step="5" value={rules.waitlist_offer_minutes}
+                    onChange={e => setRule('waitlist_offer_minutes', Math.min(1440, Math.max(5, parseInt(e.target.value) || 15)))} className={`${INPUT} w-24`} />
+                </Row>
+                <Row label={t.as_wlMax} hint={t.as_wlMaxH}>
+                  <input type="number" min="1" max="10" step="1" value={rules.waitlist_max_offers}
+                    onChange={e => setRule('waitlist_max_offers', Math.min(10, Math.max(1, parseInt(e.target.value) || 2)))} className={`${INPUT} w-24`} />
+                </Row>
+              </>
+            )}
           </Section>
 
           <Section

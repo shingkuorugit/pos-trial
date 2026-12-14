@@ -85,6 +85,47 @@ function sortApptItems(appt) {
   }
 }
 
+// ── Waitlist (migration 071, api/_lib/waitlist.mjs) ──
+// When staff cancel or move a booking its old time is open again: ask the server to email "Take this time" to the waitlist.
+// Nothing is sent unless the owner turned the waitlist on; failures never get in the way of the calendar action.
+let waitlistOnCache = null
+async function waitlistIsOn() {
+  if (waitlistOnCache == null) {
+    const { data } = await supabase.from('app_settings').select('value').eq('key', 'waitlist_enabled').maybeSingle()
+    waitlistOnCache = data?.value === 'true'
+  }
+  return waitlistOnCache
+}
+async function waitlistPost(action, payload = {}) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/api/notify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+    body: JSON.stringify({ action, ...payload }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || 'Something went wrong.')
+  return data
+}
+async function apptSalonDate(appointmentId) {
+  const { data } = await supabase.from('appointment_items').select('start_at').eq('appointment_id', appointmentId).order('start_at').limit(1)
+  return data?.[0]?.start_at ? utcToSalon(data[0].start_at).date : null
+}
+function kickWaitlist(dates) {
+  const clean = [...new Set((dates ?? []).filter(Boolean))]
+  if (!clean.length) return
+  waitlistIsOn().then(on => (on ? waitlistPost('waitlist-kick', { dates: clean }) : null)).catch(() => {})
+}
+// Offers nobody answered in time are passed on to the next people; asked at most every 5 minutes per browser (staff calendar)
+function recheckWaitlist() {
+  try {
+    const last = Number(sessionStorage.getItem('waitlist_recheck') || 0)
+    if (Date.now() - last < 5 * 60000) return
+    sessionStorage.setItem('waitlist_recheck', String(Date.now()))
+  } catch { /* storage blocked: just go on */ }
+  waitlistIsOn().then(on => (on ? waitlistPost('waitlist-recheck') : null)).catch(() => {})
+}
+
 function overlapError() {
   const err = new Error('That time overlaps another booking for the same tech.')
   err.code = 'OVERLAP'
@@ -1403,7 +1444,9 @@ export const db = {
   },
 
   async updateAppointment(id, appt, items, { allowOverlap = false } = {}) {
+    const oldDate = items ? await apptSalonDate(id).catch(() => null) : null
     if (items) await replaceApptItems(id, items, allowOverlap)
+    if (items) kickWaitlist([oldDate])
     if (appt && Object.keys(appt).length) {
       const { error } = await supabase.from('appointments').update(appt).eq('id', id)
       if (error) throw new Error(error.message)
@@ -1412,7 +1455,9 @@ export const db = {
 
   /** Move/reschedule: items = full new item list (same shape as create). */
   async moveAppointment(id, items, { allowOverlap = false } = {}) {
+    const oldDate = await apptSalonDate(id).catch(() => null)
     await replaceApptItems(id, items, allowOverlap)
+    kickWaitlist([oldDate])
   },
 
   /**
@@ -1527,7 +1572,29 @@ export const db = {
       if (error.code === '23P01') throw overlapError()
       throw new Error(error.message)
     }
+    // A cancelled / no-show booking frees its time: tell the waitlist
+    if (status === 'cancelled' || status === 'no_show') apptSalonDate(id).then(d => kickWaitlist([d])).catch(() => {})
   },
+
+  // ── Waitlist (staff) ──
+  /** Everyone waiting (and recently booked), newest first. Front desk only (RLS). */
+  async getWaitlist() {
+    const { data, error } = await supabase.from('waitlist_entries').select('*').in('status', ['waiting', 'booked']).order('created_at', { ascending: false }).limit(200)
+    if (error) return { migrated: !/waitlist_entries/.test(error.message ?? ''), list: [] }
+    return { migrated: true, list: data ?? [] }
+  },
+  recheckWaitlist,
+  /** Lets the daily automatic rebook emails happen (api/notify rebook-tick); the server decides if anything is due. At most every 30 minutes per browser. */
+  rebookTick() {
+    try {
+      const last = Number(localStorage.getItem('rebook_tick') || 0)
+      if (Date.now() - last < 30 * 60000) return
+      localStorage.setItem('rebook_tick', String(Date.now()))
+    } catch { /* storage blocked: just go on */ }
+    waitlistPost('rebook-tick').catch(() => {})
+  },
+  /** action 'waitlist-add' | 'waitlist-remove' | 'waitlist-kick' | 'waitlist-recheck' (api/notify, front desk). */
+  waitlistStaff: waitlistPost,
 
   async completeAppointment(id, slipId) {
     // Checkout is the finish time for anyone still "running" (migration 059): their time opens up now. Best effort: never blocks the sale.

@@ -26,9 +26,11 @@ export function firstNameOf(name) {
 }
 
 /** "{first name}" → the client's first name ("there" when unknown, e.g. "Hi there"). */
-export function personalize(text, name, { html = false } = {}) {
+export function personalize(text, name, { html = false, salon = '' } = {}) {
   const first = firstNameOf(name) || 'there'
-  return String(text ?? '').replace(/\{\s*first[ _]?name\s*\}/gi, html ? esc(first) : first)
+  const out = String(text ?? '').replace(/\{\s*first[ _]?name\s*\}/gi, html ? esc(first) : first)
+  // {salon} -> the salon's name (only when the caller knows it)
+  return salon ? out.replace(/\{\s*salon\s*\}/gi, () => (html ? esc(salon) : salon)) : out
 }
 
 /** Brand colour for buttons/links (falls back to the app's pink). */
@@ -105,11 +107,12 @@ function buttonHtml(href, label, accent) {
 export function buildPromoEmail({ msg, client, salon, unsubscribeUrl }) {
   const accent = accentFor(salon?.brandColor)
   const salonName = salon?.name || 'Nail Salon'
-  const subject = personalize(msg.subject, client?.name).replace(/[\r\n]+/g, ' ').slice(0, SUBJECT_MAX)
-  const body = sanitizeRich(personalize(sanitizeRich(msg.body), client?.name, { html: true }))
+  const subject = personalize(msg.subject, client?.name, { salon: salon?.name }).replace(/[\r\n]+/g, ' ').slice(0, SUBJECT_MAX)
+  const body = sanitizeRich(personalize(sanitizeRich(msg.body), client?.name, { html: true, salon: salon?.name }))
   const buttonUrl = safeUrl(msg.buttonUrl)
   const buttonLabel = String(msg.buttonLabel ?? '').trim().slice(0, BUTTON_LABEL_MAX)
-  const reason = `You're getting this email because you agreed to receive news and offers from ${salonName}.`
+  // `msg.reason` lets automatic rebook emails say they are sent because of a recent visit (implied consent)
+  const reason = String(msg.reason ?? '').trim() || `You're getting this email because you agreed to receive news and offers from ${salonName}.`
   const foot = footer(salon, unsubscribeUrl, reason, accent)
   const base = `${F};font-size:15px;line-height:1.55;color:#374151`
 
@@ -160,6 +163,44 @@ export function buildInviteEmail({ msg, client, salon, inviteUrl, unsubscribeUrl
     <tr><td style="padding:10px 24px 12px">
       <p style="${F};margin:0;font-size:12px;line-height:1.5;color:#6b7280;text-align:center">${esc(note)}</p>
     </td></tr>
+    ${foot.html}`)
+  return { subject, text, html }
+}
+
+/**
+ * A plain notice the client asked for (waitlist confirmation / "a time opened up"): not marketing, so no unsubscribe link,
+ * but still the salon's name, address and contact details.
+ * @param lines   plain-text paragraphs (escaped here)
+ * @param details optional [{ label, value }] rows shown in a box (when, services)
+ */
+export function buildNoticeEmail({ subject, heading, lines = [], details = [], buttonLabel = '', buttonUrl = '', secondaryLabel = '', secondaryUrl = '', salon, reason }) {
+  const accent = accentFor(salon?.brandColor)
+  const salonName = salon?.name || 'Nail Salon'
+  const foot = footer(salon, null, reason || `You're getting this email because you asked to be on ${salonName}'s waitlist.`, accent)
+  const base = `${F};font-size:15px;line-height:1.55;color:#374151`
+  const btn = safeUrl(buttonUrl)
+  const link2 = safeUrl(secondaryUrl)
+  const text = [
+    heading, '', ...lines.flatMap(l => [l, '']),
+    ...details.map(d => `${d.label}: ${d.value}`),
+    btn && buttonLabel ? `\n${buttonLabel}: ${btn}` : '',
+    link2 && secondaryLabel ? `${secondaryLabel}: ${link2}` : '',
+    foot.text,
+  ].join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  const box = details.length ? `
+    <tr><td style="padding:6px 24px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f9fafb;border-radius:12px"><tr><td style="padding:14px 16px">
+      ${details.map(d => `<p style="${F};margin:0 0 6px;font-size:14px;color:#374151"><span style="color:#6b7280">${esc(d.label)}</span><br><strong>${esc(d.value)}</strong></p>`).join('')}
+    </td></tr></table></td></tr>` : ''
+  const html = shell(subject, `
+    <tr><td style="padding:28px 24px 0">
+      <p style="${F};margin:0 0 10px;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:${accent}">${esc(salonName)}</p>
+      <p style="${F};margin:0 0 12px;font-size:22px;font-weight:700;color:#111827">${esc(heading)}</p>
+      ${lines.map(l => `<p style="${base};margin:0 0 12px">${esc(l)}</p>`).join('')}
+    </td></tr>
+    ${box}
+    ${btn && buttonLabel ? buttonHtml(btn, buttonLabel, accent) : ''}
+    ${link2 && secondaryLabel ? `<tr><td align="center" style="padding:10px 24px 0"><a href="${esc(link2)}" style="${F};font-size:13px;color:#6b7280;text-decoration:underline">${esc(secondaryLabel)}</a></td></tr>` : ''}
+    <tr><td style="height:12px"></td></tr>
     ${foot.html}`)
   return { subject, text, html }
 }

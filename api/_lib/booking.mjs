@@ -34,6 +34,7 @@ import { sendStaffNotification, sendClientEmail, emailConfigured } from './email
 import { randomUUID } from 'node:crypto'
 import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, verifyLinkEmail, VERIFY_LINK_HOURS, alertEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
 import { buildClientEmail, siteBaseUrl, salonLinks } from './clientEmail.mjs'
+import { makeWaitlist } from './waitlist.mjs'
 import {
   googleConfigured, newState, buildAuthUrl, redirectUri, stateCookie, clearStateCookie, readStateCookie, readIdToken, landingUrl, failUrl, GOOGLE_TOKEN_URL,
   cleanCtx, ctxCookie, clearCtxCookie, readCtxCookie,
@@ -49,6 +50,8 @@ const BOOK_LIMIT = { max: 5, windowMin: 60 }      // bookings per device per hou
 const LOOKUP_LIMIT = { max: 5, windowMin: 15 }    // wrong lookups per device per 15 min
 const CHANGE_LIMIT = { max: 5, windowMin: 60 }    // change requests per device per hour
 const CHANGE_MAX_CHARS = 500
+const CHECKIN_LIMIT = { max: 12, windowMin: 15 }  // wrong self check-in tries per device per 15 min
+const CHECKIN_EARLY_MIN = 60                     // self check-in opens this long before the booking
 const LOGIN_LIMIT = { max: 8, windowMin: 15 }     // wrong passwords per device (and per email) per 15 min
 const ACCOUNT_LIMIT = { max: 10, windowMin: 60 }  // account creations per device per hour
 const EMAIL_SEND_LIMIT = { max: 5, windowMin: 60 } // verification / email-change codes per account per hour
@@ -161,6 +164,12 @@ async function loadSettings(admin) {
     accountEmails: s.account_email_security === 'true',
     // "Continue with Google" for client accounts: owner switch (default OFF) AND the salon's Google keys
     googleSignin: s.google_signin === 'true',
+    // Self check-in page /checkin (Online booking -> rules, default OFF)
+    checkinOn: s.self_checkin_enabled === 'true',
+    // Waitlist (Online booking -> rules, default OFF): "Notify me if a time opens" (migration 071, api/_lib/waitlist.mjs)
+    waitlistOn: s.waitlist_enabled === 'true',
+    waitlistOfferMin: Math.min(1440, Math.max(5, num(s.waitlist_offer_minutes, 15))),
+    waitlistMaxOffers: Math.min(10, Math.max(1, num(s.waitlist_max_offers, 2))),
     // Loyalty balance on My Appointments (only while the salon's loyalty program is on)
     loyaltyOn: String(s.loyalty_enabled ?? '').toLowerCase() === 'true',
     loyaltyValue: Math.max(0, Number.parseFloat(s.loyalty_credit_value) || 0),
@@ -948,10 +957,32 @@ function publicBrand(b) {
   }
 }
 
+// ── Waitlist (api/_lib/waitlist.mjs gets what it needs from here, so there is no circular import) ──
+const wl = makeWaitlist({
+  PublicError, loadSettings, loadCatalog, normalizeGuests, computeSlots, bookingWindow, planAt, itemRows, insertItems, applyMoves,
+  findOrCreateClient, findClient, validCustomer, summarize, notifyStaff, emailBodyFor, salonFor, loadForChange, canChange, allTechNames, guestsFromAppointment,
+  overLimit, recordHit, clientIp, isStaff, publicBrand,
+})
+/** The online menu exactly as /book sees it (services with add-ons, techs with their services), for emails that link to a rebook. */
+export function onlineMenu(admin, req) { return actions.config(admin, {}, req) }
+/** Email "Take this time" for the given dates (after a cancellation or move). Never throws. */
+export const kickWaitlist = wl.kick
+/** Staff waitlist actions for /api/notify (staff + role already verified there). */
+export const staffWaitlistAction = wl.staffAction
+
+// The salon day a booking starts on (for "a time opened up" after it is cancelled or moved)
+function apptDate(appt) {
+  const ms = Math.min(...(appt.items ?? []).map(i => Date.parse(i.start_at)))
+  return Number.isFinite(ms) ? utcToSalon(new Date(ms)).date : null
+}
+
 // ── Actions ─────────────────────────────────────────────────────────────────
 const actions = {
-  async config(admin) {
+  ...wl.actions,
+  async config(admin, _body, req) {
     const settings = await loadSettings(admin)
+    // Offers nobody answered in time: offer those times to the next people (no timer needed, the booking page is visited often)
+    if (settings.waitlistOn) await wl.recheck(admin, settings, req)
     // `brand` is sent even when booking is off, so the "unavailable" page is styled too.
     const brand = publicBrand(settings.brand)
     const tracking = { gtmId: settings.gtmId, currency: settings.currency }
@@ -976,6 +1007,8 @@ const actions = {
       loyalty: settings.loyaltyOn && settings.loyaltySpend > 0 ? { spend: settings.loyaltySpend, value: settings.loyaltyValue, goal: settings.loyaltyGoal } : null,
       today: w.today,
       lastDate: w.lastDate,
+      waitlist: settings.waitlistOn && emailConfigured(),
+      waitlistMinutes: settings.waitlistOfferMin,
       services: sortServices(catalog.services, settings.categoryOrder).map(s => ({
         id: s.id, name: s.name, category: s.category, price: Number(s.price) || 0, duration: s.duration_min ?? 30,
         description: typeof s.description === 'string' ? s.description.slice(0, 300) : '',
@@ -1669,7 +1702,7 @@ const actions = {
     return { changeRequest: { message, at } }
   },
 
-  async cancel(admin, body) {
+  async cancel(admin, body, req) {
     const settings = await loadSettings(admin)
     const appt = await loadForChange(admin, body)
     if (appt.status === 'cancelled') return { ok: true }
@@ -1698,7 +1731,65 @@ const actions = {
     await notifyClient(settings, 'client_cancel', appt.customer_email, buildClientEmail({
       kind: 'cancelled', summary: summarize(appt, new Map(), new Map(), settings.taxRate), appt, salon: salonFor(settings),
     }))
+    await wl.kick(admin, [apptDate(appt)], req) // the time is open again: tell the waitlist
     return { ok: true }
+  },
+
+  /** Self check-in page (/checkin): is it on, and the salon's look. */
+  async 'checkin-config'(admin) {
+    const settings = await loadSettings(admin)
+    return { enabled: settings.checkinOn, salonName: settings.salonName, brand: publicBrand(settings.brand), phone: settings.phone || null, earlyMin: CHECKIN_EARLY_MIN }
+  },
+
+  /**
+   * "I'm here": phone + first name find today's booking and mark it arrived (calendar + Checkout "In progress" show it).
+   * Only today's bookings, from CHECKIN_EARLY_MIN before the start until the visit would be over. Reveals only the
+   * time and who it is with. Wrong tries count toward a per-device limit.
+   */
+  async checkin(admin, body, req) {
+    const settings = await loadSettings(admin)
+    if (!settings.checkinOn) throw new PublicError(403, 'Self check-in is not available right now. Please see the front desk.')
+    const ipKey = `checkin:${clientIp(req)}`
+    if (!(await isStaff(admin, req)) && await overLimit(admin, ipKey, CHECKIN_LIMIT)) throw new PublicError(429, 'Too many tries. Please see the front desk.')
+    const digits = phoneDigits(body.phone)
+    const first = normName(body.firstName).split(' ')[0]
+    if (digits.length < 6 || !first) throw new PublicError(400, 'Enter your phone number and first name.')
+    const today = utcToSalon(new Date()).date
+    const { data: dayItems } = await admin.from('appointment_items').select('appointment_id')
+      .gte('start_at', salonToUtc(today, 0).toISOString()).lt('start_at', salonToUtc(today, 1440).toISOString()).eq('active', true).limit(3000)
+    const ids = [...new Set((dayItems ?? []).map(i => i.appointment_id))]
+    const mine = []
+    for (let i = 0; i < ids.length; i += 200) {
+      const rows = check(await admin.from('appointments').select('*, items:appointment_items(*)').in('id', ids.slice(i, i + 200)).in('status', ['pending', 'booked', 'arrived']), 'checkin')
+      for (const a of rows) {
+        if (phoneDigits(a.customer_phone) === digits && normName(a.customer_name).split(' ')[0] === first) mine.push(a)
+      }
+    }
+    const techs = await allTechNames(admin)
+    const now = Date.now()
+    const results = []
+    for (const a of mine) {
+      const items = (a.items ?? []).filter(it => it.active !== false)
+      if (!items.length) continue
+      const startMs = Math.min(...items.map(it => Date.parse(it.start_at)))
+      const endMs = Math.max(...items.map(it => Date.parse(it.end_at)))
+      if (now > endMs) continue
+      const time = utcToSalon(new Date(startMs)).minutes
+      if (a.status === 'pending') { results.push({ state: 'pending', time }); continue }
+      if (now < startMs - CHECKIN_EARLY_MIN * 60000) { results.push({ state: 'early', time, from: utcToSalon(new Date(startMs - CHECKIN_EARLY_MIN * 60000)).minutes }); continue }
+      const withNames = [...new Set(items.filter(it => !it.flexible).map(it => techs.get(it.tech_id)?.name).filter(Boolean))]
+      if (a.status === 'booked') {
+        let upd = await admin.from('appointments').update({ status: 'arrived', arrived_at: new Date().toISOString() }).eq('id', a.id).eq('status', 'booked')
+        if (upd.error && /arrived_at/.test(upd.error.message ?? '')) upd = await admin.from('appointments').update({ status: 'arrived' }).eq('id', a.id).eq('status', 'booked')
+        if (upd.error) throw new Error(`checkin: ${upd.error.message}`)
+      }
+      results.push({ state: a.status === 'arrived' ? 'already' : 'ok', time, techs: withNames })
+    }
+    if (!results.length) {
+      await recordHit(admin, ipKey)
+      throw new PublicError(404, "We couldn't find a booking for you today with that phone number and first name. Please see the front desk.")
+    }
+    return { results, firstName: nameCase(first) }
   },
 
   async 'reschedule-availability'(admin, body) {
@@ -1721,6 +1812,7 @@ const actions = {
     const catalog = await loadCatalog(admin)
     const guests = guestsFromAppointment(appt, catalog)
     const assignment = await planAt(admin, catalog, settings, guests, date, body.start, appt.id, validMaxStay(body.maxStay, guests))
+    const oldDate = apptDate(appt)
 
     // Swap items safely: switch old ones off → insert new → delete old
     const oldIds = appt.items.map(i => i.id)
@@ -1746,6 +1838,7 @@ const actions = {
       kind: 'rescheduled', summary, appt, salon: salonFor(settings), baseUrl: siteBaseUrl(req),
       claim: appt.client_id && !(await hasAccount(admin, appt.client_id)) && await bookingEmailMatchesClient(admin, appt) ? claimFor(settings, summary) : null,
     }))
+    if (oldDate) await wl.kick(admin, [oldDate], req) // their old time is open: tell the waitlist
     // The caller already proved the booking ID (loadForChange), so it's fine to return it
     return { token: appt.manage_token, canChange: true, canCancel: true, ...summary }
   },

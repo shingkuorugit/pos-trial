@@ -147,6 +147,9 @@ export default function Layout({ children }) {
     }
   }
 
+  // Front desk devices let the daily automatic rebook emails happen (the server decides whether anything is due)
+  useEffect(() => { if (isFrontDesk(role)) db.rebookTick() }, [role])
+
   // ── Nav ────────────────────────────────────────────────────────────────────
   // ── New-booking badge ──────────────────────────────────────────────────────
   const [bookingAlerts, setBookingAlerts] = useState(0)

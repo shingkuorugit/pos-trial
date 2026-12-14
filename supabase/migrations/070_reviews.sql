@@ -1,6 +1,6 @@
 -- 070: review requests (Clients -> Reviews). One row per visit (slip) we asked for a Google review, so the owner sees
 -- "request sent", "link opened" and can tick "reviewed". Google does not tell us who reviewed, so "reviewed" is a manual tick.
--- Settings live in app_settings: review_google_url, review_message, review_min_days, review_auto ('true' = automatic). Safe to re-run.
+-- Settings live in app_settings: review_google_url, review_message. Safe to re-run.
 create table if not exists review_requests (
   id           uuid primary key default gen_random_uuid(),
   slip_id      uuid not null unique references slips(id) on delete cascade,

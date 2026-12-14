@@ -11,12 +11,17 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { sendEmailBatch, emailConfigured } from './email.mjs'
 import { siteBaseUrl, safeUrl } from './clientEmail.mjs'
-import { buildPromoEmail, buildInviteEmail, SUBJECT_MAX, BUTTON_LABEL_MAX } from './marketingEmail.mjs'
+import { buildPromoEmail, buildInviteEmail, firstNameOf, SUBJECT_MAX, BUTTON_LABEL_MAX } from './marketingEmail.mjs'
 import { newSessionToken, hashToken, normEmail } from './clientAuth.mjs'
-import { issueVerifyLink } from './booking.mjs'
+import { issueVerifyLink, onlineMenu } from './booking.mjs'
 import { verifyLinkEmail } from './accountEmail.mjs'
 import { sendClientEmail } from './email.mjs'
 import { parseNotifyEmails } from '../../client/src/utils/notifyEmails.mjs'
+import { utcToSalon, addDays } from '../../client/src/utils/schedule.mjs'
+import {
+  pickRebookClients, fillRebook, weeksBetween, cleanAfterDays, REBOOK_DEFAULT_SUBJECT, REBOOK_DEFAULT_MESSAGE, REBOOK_WINDOW_DAYS,
+} from '../../client/src/utils/rebookAuto.mjs'
+import { visitToItems, visitTech, rebookLink } from '../../client/src/utils/rebook.mjs'
 import { sanitizeRich, richIsEmpty } from '../../client/src/utils/richText.mjs'
 
 import { MAIL_BATCH as BATCH_SIZE } from '../../client/src/utils/clientMail.mjs'
@@ -122,6 +127,98 @@ export async function sendReviewRequest(admin, { slipId, source = 'manual', req,
   const r = await sendEmailBatch({ fromName: salon.name, emails: [{ to: normEmail(client.email), ...email, headers: unsub.headers, replyTo: salon.replyTo }] })
   if (!r.ok) { await admin.from('review_requests').delete().eq('id', row.id); return { ok: false, reason: 'send_failed' } }
   return { ok: true }
+}
+
+/**
+ * Automatic rebook emails (migration 072, Clients -> Rebook). Called by any signed-in staff device (api/notify `rebook-tick`)
+ * and no more than once a day: the day is claimed in app_settings.rebook_last_run first. It only runs between 9am and 8pm
+ * salon time, when the owner switch is on, email + address + online booking are set up. Marketing under CASL: opted-in clients,
+ * plus (owner switch) clients who visited recently (implied consent); never anyone who unsubscribed; every email has the
+ * salon address and an unsubscribe link. `preview: true` only lists who would get one (owner page), sends nothing.
+ */
+export async function runRebook(admin, req, { preview = false } = {}) {
+  const { data: setRows, error: setErr } = await admin.from('app_settings').select('key, value')
+  if (setErr) throw new Error(`settings: ${setErr.message}`)
+  const s = Object.fromEntries((setRows ?? []).map(r => [r.key, r.value]))
+  const z = utcToSalon(new Date())
+  const today = z.date
+  if (!preview) {
+    if (s.rebook_enabled !== 'true') return { ran: false, reason: 'off' }
+    if (z.minutes < 9 * 60 || z.minutes > 20 * 60) return { ran: false, reason: 'hours' }
+    if (s.rebook_last_run === today) return { ran: false, reason: 'done' }
+    if (!emailConfigured() || s.booking_enabled !== 'true' || !String(s.salon_address ?? '').trim()) return { ran: false, reason: 'not_ready' }
+    // Claim the day first, so two devices opening the app together don't both send
+    await admin.from('app_settings').upsert({ key: 'rebook_last_run', value: today }, { onConflict: 'key' })
+  }
+  const afterDays = cleanAfterDays(s.rebook_after_days)
+  const from = addDays(today, -(afterDays + REBOOK_WINDOW_DAYS))
+  const visits = []
+  for (let page = 0; page < 20; page++) {
+    const { data, error } = await admin.from('slips').select('id, client_id, date').eq('is_voided', false).not('client_id', 'is', null).gte('date', from).order('date').range(page * 1000, page * 1000 + 999)
+    if (error) throw new Error(`visits: ${error.message}`)
+    visits.push(...data.map(r => ({ clientId: r.client_id, date: r.date, slipId: r.id })))
+    if (data.length < 1000) break
+  }
+  const ids = [...new Set(visits.map(v => v.clientId))]
+  const clients = new Map()
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await admin.from('clients').select('id, name, email, marketing_opt_in, marketing_consent_source').in('id', ids.slice(i, i + 200))
+    if (error) throw new Error(`clients: ${error.message}`)
+    for (const c of data ?? []) clients.set(c.id, c)
+  }
+  // Clients with a booking still ahead (they already have a next visit)
+  const { data: items } = await admin.from('appointment_items').select('appointment_id').gt('start_at', new Date().toISOString()).eq('active', true).limit(5000)
+  const apptIds = [...new Set((items ?? []).map(i => i.appointment_id))]
+  const upcoming = new Set()
+  for (let i = 0; i < apptIds.length; i += 200) {
+    const { data } = await admin.from('appointments').select('client_id').in('id', apptIds.slice(i, i + 200)).in('status', ['pending', 'booked', 'arrived'])
+    for (const a of data ?? []) if (a.client_id) upcoming.add(a.client_id)
+  }
+  const sentQ = await admin.from('rebook_sends').select('client_id, visit_date, sent_at').gte('sent_at', `${from}T00:00:00Z`)
+  if (sentQ.error) {
+    if (preview) return { migrated: false, picked: [], afterDays }
+    await admin.from('app_settings').upsert({ key: 'rebook_last_run', value: '' }, { onConflict: 'key' })
+    return { ran: false, reason: 'not_ready' }
+  }
+  const sent = (sentQ.data ?? []).map(r => ({ clientId: r.client_id, visitDate: r.visit_date, sentDate: String(r.sent_at).slice(0, 10) }))
+  const picked = pickRebookClients({ visits, clients, upcoming, sent, today, afterDays, includeAll: s.rebook_include_all === 'true' })
+  if (preview) return { migrated: true, picked, afterDays, today }
+  if (!picked.length) return { ran: true, sent: 0 }
+
+  // What each of them had last time, so the button rebooks the same services (and tech) in a few taps
+  const menu = await onlineMenu(admin, req)
+  if (!menu.enabled) { await admin.from('app_settings').upsert({ key: 'rebook_last_run', value: '' }, { onConflict: 'key' }); return { ran: false, reason: 'not_ready' } }
+  const { data: lineRows } = await admin.from('slip_line_items').select('slip_id, service_id, tech_id, created_at').in('slip_id', picked.map(p => p.slipId).filter(Boolean)).order('created_at')
+  const linesBySlip = new Map()
+  for (const l of lineRows ?? []) linesBySlip.set(l.slip_id, [...(linesBySlip.get(l.slip_id) ?? []), { serviceId: l.service_id, techId: l.tech_id }])
+  const salon = await loadSalon(admin)
+  const base = siteBaseUrl(req)
+  const tokens = await tokensFor(admin, picked.map(p => p.clientId))
+  const subjectT = String(s.rebook_subject ?? '').trim() || REBOOK_DEFAULT_SUBJECT
+  const messageT = String(s.rebook_message ?? '').trim() || REBOOK_DEFAULT_MESSAGE
+  const emails = picked.map(p => {
+    const lines = linesBySlip.get(p.slipId) ?? []
+    const items = visitToItems(lines, menu.services)
+    const techId = visitTech(lines, items, menu.techs)
+    const service = items.map(it => menu.services.find(x => x.id === it.mainId)?.name).filter(Boolean).slice(0, 2).join(' and ') || 'visit'
+    const vals = { first: firstNameOf(p.name), salon: salon.name, weeks: weeksBetween(p.visitDate, today), service }
+    const text = fillRebook(messageT, vals)
+    const body = sanitizeRich(text.split(/\n{2,}/).map(par => `<p>${escHtml(par.trim()).replace(/\n/g, '<br>')}</p>`).join(''))
+    const unsub = unsubscribeLinks(base, tokens.get(p.clientId))
+    const msg = {
+      subject: fillRebook(subjectT, vals), body, buttonLabel: 'Book your next visit', buttonUrl: `${base}${rebookLink({ items, techId })}`,
+      reason: p.implied ? `You're getting this email because you visited ${salon.name} recently.` : undefined,
+    }
+    const email = buildPromoEmail({ msg, client: { name: p.name, email: p.email }, salon, unsubscribeUrl: unsub.url })
+    return { to: normEmail(p.email), ...email, headers: unsub.headers, replyTo: salon.replyTo }
+  })
+  const r = await sendEmailBatch({ fromName: salon.name, emails })
+  if (!r.ok) {
+    await admin.from('app_settings').upsert({ key: 'rebook_last_run', value: '' }, { onConflict: 'key' }) // try again at the next opportunity
+    return { ran: true, sent: 0, reason: 'send_failed' }
+  }
+  await admin.from('rebook_sends').upsert(picked.map(p => ({ client_id: p.clientId, visit_date: p.visitDate, implied: p.implied })), { onConflict: 'client_id,visit_date', ignoreDuplicates: true })
+  return { ran: true, sent: emails.length }
 }
 
 async function loadSalon(admin) {
@@ -251,6 +348,38 @@ const actions = {
     const r = await sendClientEmail({ to: acct.email, salonName: salon.name, ...verifyLinkEmail({ salonName: salon.name, url }) })
     if (r && r.ok === false) throw new HttpError(502, 'The email could not be sent. Please try again later.')
     return { sentTo: acct.email }
+  },
+
+  /** Owner: who would get a rebook email if it ran today (sends nothing). */
+  async 'rebook-preview'(admin, body, req) {
+    const r = await runRebook(admin, req, { preview: true })
+    const salon = await loadSalon(admin)
+    const { data: hist } = await admin.from('rebook_sends').select('visit_date, implied, sent_at, client:clients(name)').order('sent_at', { ascending: false }).limit(30)
+    return {
+      migrated: r.migrated !== false, afterDays: r.afterDays, today: r.today ?? null,
+      total: r.picked.length, implied: r.picked.filter(p => p.implied).length,
+      list: r.picked.slice(0, 30).map(p => ({ name: p.name, visitDate: p.visitDate, implied: p.implied })),
+      history: (hist ?? []).map(h => ({ name: h.client?.name ?? '', visitDate: h.visit_date, sentAt: h.sent_at, implied: h.implied })),
+      ready: { email: emailConfigured(), address: !!salon.address },
+    }
+  },
+
+  /** Owner: send the rebook email (with sample details) to the owner's own login email. */
+  async 'rebook-test'(admin, body, req, owner) {
+    const salon = await loadSalon(admin)
+    checkReady(salon)
+    if (!owner.email) throw new HttpError(400, 'Your login has no email address to send a test to.')
+    const subjectT = String(body.subject ?? '').trim().slice(0, SUBJECT_MAX) || REBOOK_DEFAULT_SUBJECT
+    const messageT = String(body.message ?? '').trim().slice(0, 2000) || REBOOK_DEFAULT_MESSAGE
+    const vals = { first: firstNameOf(owner.name), salon: salon.name, weeks: 4, service: 'Gel Manicure' }
+    const text = fillRebook(messageT, vals)
+    const base = siteBaseUrl(req)
+    const unsub = unsubscribeLinks(base, 'test')
+    const msg = { subject: fillRebook(subjectT, vals), body: sanitizeRich(text.split(/\n{2,}/).map(par => `<p>${escHtml(par.trim()).replace(/\n/g, '<br>')}</p>`).join('')), buttonLabel: 'Book your next visit', buttonUrl: `${base}/book` }
+    const email = buildPromoEmail({ msg, client: { name: owner.name, email: owner.email }, salon, unsubscribeUrl: unsub.url })
+    const r = await sendEmailBatch({ fromName: salon.name, emails: [{ to: owner.email, ...email, subject: `[Test] ${email.subject}`, replyTo: salon.replyTo }] })
+    if (!r.ok) throw new HttpError(502, 'The test email could not be sent. Please try again later.')
+    return { sentTo: owner.email }
   },
 
   /** Can this salon send, and what's missing? */

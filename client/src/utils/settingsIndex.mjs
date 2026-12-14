@@ -18,6 +18,7 @@ export const SETTINGS_PAGES = {
   '/admin/logins': { en: 'Logins & Security', vi: 'Tài khoản & Bảo mật' },
   '/activity': { en: 'Activity log', vi: 'Nhật ký hoạt động' },
   '/clients/reviews': { en: 'Reviews', vi: 'Đánh giá' },
+  '/clients/rebook': { en: 'Rebook emails', vi: 'Email mời quay lại' },
   '/staff-hours': { en: 'Staff hours', vi: 'Giờ làm' },
 }
 
@@ -84,6 +85,9 @@ export const SETTINGS_INDEX = [
   S('loyalty-goal', '/admin/loyalty', 'Reward goal', 'Mục tiêu thưởng', 'bar progress'),
   S('loyalty-reset', '/admin/loyalty', 'Reset all credits', 'Đặt lại toàn bộ điểm', 'zero clear'),
   // ── Online booking
+  S('book-checkin', '/admin/appointments', 'Self check-in QR code (I\'m here)', 'Khách tự check-in bằng mã QR', 'arrived kiosk tablet door'),
+  S('book-waitlist', '/admin/appointments', 'Waitlist: notify clients when a time opens', 'Danh sách chờ: báo khách khi có giờ trống', 'cancellation earlier appointment offer email'),
+  S('book-waitlist-limits', '/admin/appointments', 'Waitlist offer length and people offered at once', 'Thời hạn lời mời và số người được mời', 'waitlist minutes expire'),
   S('book-link', '/admin/appointments', 'Online booking on/off and link', 'Bật/tắt đặt lịch online và liên kết', 'website enable'),
   S('book-interval', '/admin/appointments', 'Time slot interval', 'Khoảng cách giờ hẹn', 'minutes grid'),
   S('book-notice', '/admin/appointments', 'Minimum notice before booking', 'Báo trước tối thiểu', 'lead time hours'),
@@ -118,6 +122,10 @@ export const SETTINGS_INDEX = [
   S('sec-track', '/admin/logins', 'Record staff sign-ins', 'Ghi lại đăng nhập của nhân viên', 'devices'),
   S('sec-review', '/admin/logins', 'Staff money review', 'Xem xét tiền của nhân viên', 'discounts audit'),
   // ── Reviews (Clients tab)
+  S('rebook-on', '/clients/rebook', 'Automatic rebook emails on/off', 'Bật/tắt email mời quay lại tự động', 'next visit reminder marketing'),
+  S('rebook-days', '/clients/rebook', 'Days after last visit for rebook emails', 'Số ngày sau lần làm cuối', 'weeks reminder'),
+  S('rebook-implied', '/clients/rebook', 'Rebook emails to clients who did not tick promotions', 'Gửi cả khách chưa tick khuyến mãi', 'implied consent casl'),
+  S('rebook-wording', '/clients/rebook', 'Rebook email wording', 'Nội dung email mời quay lại', 'subject message'),
   S('review-link', '/clients/reviews', 'Google review link', 'Liên kết đánh giá Google', 'reviews url'),
   S('review-message', '/clients/reviews', 'Review request email wording', 'Nội dung email xin đánh giá', 'message text'),
   // ── Activity

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Type, ChevronLeft, ChevronRight, Plus, Bell, CalendarPlus, Ban, Users, AlertCircle, AlertTriangle, Footprints, Utensils, FileUp } from 'lucide-react'
+import { Type, ChevronLeft, ChevronRight, Plus, Bell, BellRing, CalendarPlus, Ban, Users, AlertCircle, AlertTriangle, Footprints, Utensils, FileUp } from 'lucide-react'
 import { db, hasOpenChangeRequest } from '../lib/db.js'
 import { parseEmailPrefs, STAFF_ACTION_EMAIL } from '../utils/emailPrefs.mjs'
 import { useAuth } from '../context/AuthContext'
@@ -21,6 +21,7 @@ import AppointmentDetails from '../components/calendar/AppointmentDetails.jsx'
 import { BlockTimeModal, ConfirmDialog } from '../components/calendar/Dialogs.jsx'
 import WalkInModal from '../components/calendar/WalkInModal.jsx'
 import SplitServiceDialog from '../components/calendar/SplitServiceDialog.jsx'
+import WaitlistModal from '../components/calendar/WaitlistModal.jsx'
 import AppointmentImportModal from '../components/calendar/AppointmentImportModal.jsx'
 import { isFrontDesk } from '../utils/roles.js'
 import { toast } from '../components/Toast.jsx'
@@ -57,6 +58,8 @@ export default function Calendar({ pick = null }) {
   const [textSize, setTextSize] = useState(() => cleanText(readPref(TEXT_KEY, '')))
   const [rowSize, setRowSize] = useState(() => cleanRow(readPref(ROW_KEY, '')))
   const [displayOpen, setDisplayOpen] = useState(false)
+  const [waitlistOpen, setWaitlistOpen] = useState(false)
+  const [waitlistOn, setWaitlistOn] = useState(false)
   const [showAll, setShowAll] = useState(() => readPref('cal_show_all', '1') === '1')
 
   // Reference data
@@ -134,6 +137,8 @@ export default function Calendar({ pick = null }) {
         setLunchMin(Number(settings.lunch_duration_min) > 0 ? Number(settings.lunch_duration_min) : 30)
         setCleanup(settings.booking_cleanup_min != null && !isNaN(Number(settings.booking_cleanup_min)) ? Number(settings.booking_cleanup_min) : 5)
         setClientEmailsOn(settings.client_emails_disabled === 'false')
+        setWaitlistOn(settings.waitlist_enabled === 'true' || settings.waitlist_enabled === true)
+        if (isFrontDesk(role)) db.recheckWaitlist()
         setEmailPrefs(parseEmailPrefs(settings.email_prefs))
       })
       .catch(err => setError(err.message))
@@ -628,6 +633,13 @@ export default function Calendar({ pick = null }) {
           </button>
         )}
 
+        {isManager && !pick && waitlistOn && (
+          <button onClick={() => setWaitlistOpen(true)}
+            className="flex items-center gap-1.5 border border-pink-300 bg-white text-pink-700 rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-pink-50">
+            <BellRing size={16} /> <span className="hidden sm:inline">{t.wl_btn}</span>
+          </button>
+        )}
+
         {role === 'owner' && !pick && (
           <button onClick={() => setApptImport(true)} title="Import appointments from CRM"
             className="flex items-center gap-1.5 border border-gray-300 bg-white text-gray-600 rounded-lg px-3 py-1.5 text-sm hover:bg-gray-50">
@@ -806,6 +818,10 @@ export default function Calendar({ pick = null }) {
             setPanel({ mode: 'view', apptId: id })
           }}
         />
+      )}
+
+      {waitlistOpen && (
+        <WaitlistModal t={t} today={today} lastDate={addDays(today, 365)} techs={techs} services={services} techServices={techServices} onClose={() => setWaitlistOpen(false)} />
       )}
 
       {apptImport && (

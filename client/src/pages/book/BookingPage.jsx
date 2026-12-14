@@ -14,6 +14,7 @@ import BookShell from './BookShell.jsx'
 import { AccentText } from './BookTheme.jsx'
 import { pushBookingComplete } from './gtm.js'
 import DateTimePicker from './DateTimePicker.jsx'
+import WaitlistCard from './WaitlistCard.jsx'
 import ScrollRow from './ScrollRow.jsx'
 import { parseRebook } from '../../utils/rebook.mjs'
 import ConfirmationCard from './ConfirmationCard.jsx'
@@ -782,6 +783,9 @@ export default function BookingPage() {
               )}
             />
           </div>
+          {config.waitlist && guests.length === 1 && (
+            <WaitlistCard key={payloadGuests[0].lines.map(l => `${l.serviceId}:${l.techId ?? ''}`).join(',')} guests={payloadGuests} customer={customer} today={config.today} lastDate={config.lastDate} minutes={config.waitlistMinutes} />
+          )}
           {slot && (
             planData ? <ScheduleBreakdown plan={planData} staggered={staggered} selfIn={selfIn} />
               : planError ? <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{planError}</p>
