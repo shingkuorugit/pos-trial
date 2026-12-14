@@ -15,6 +15,7 @@ import { ReviewMark } from './SetupReview.jsx'
 import { useSetupReview } from '../hooks/useSetupReview.js'
 import { useCloseStatus } from '../hooks/useCloseStatus.js'
 import { Toaster } from './Toast.jsx'
+import SettingsSearch from './SettingsSearch.jsx'
 import LanguageToggle from './LanguageToggle.jsx'
 import WalkinVersion from './WalkinVersion.jsx'
 import { useWalkinOn } from '../hooks/useWalkin.js'
@@ -268,6 +269,7 @@ export default function Layout({ children }) {
           <div className="md:hidden border-t border-gray-200 bg-white px-4 py-3 flex flex-col gap-1 max-h-[calc(100vh-3.5rem)] overflow-y-auto">
             {sections.map(sec => (
               <div key={sec.key} className="mb-1">
+                {sec.key === 'set-salon' && isOwner && <div className="pt-2"><SettingsSearch walkinOn={walkinOn} onPicked={() => setMenuOpen(false)} /></div>}
                 <p className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{sec.title}</p>
                 {sec.items.map(item => (
                   <NavLink key={item.to} item={item} active={isActive(item)} onClick={() => setMenuOpen(false)} />
@@ -291,6 +293,7 @@ export default function Layout({ children }) {
           <nav className="flex-1 overflow-y-auto px-2 py-3 flex flex-col gap-3">
             {sections.map(sec => (
               <div key={sec.key}>
+                {sec.key === 'set-salon' && isOwner && !collapsed && <div className="pb-2"><SettingsSearch walkinOn={walkinOn} /></div>}
                 {collapsed
                   ? <div className="mx-2 mb-2 border-t border-gray-100" />
                   : <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{sec.title}</p>}
