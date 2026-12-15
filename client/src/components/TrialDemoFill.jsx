@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import { CalendarPlus, Loader2, Check } from 'lucide-react'
+import { CalendarPlus, Loader2, Check, Lock } from 'lucide-react'
 import { supabase } from '../lib/supabase.js'
 import { db } from '../lib/db.js'
 import { addDays, isoWeekday, salonToUtc, utcToSalon, shiftsForDate, toMinutes } from '../utils/schedule.mjs'
 import { isAddonCategory } from '../utils/serviceOrder.mjs'
 import { computeSale, buildSlip } from '../utils/checkoutPay.mjs'
 import { demoDays, planTech, makeRng, demoPayment, demoStatus, demoPhone, DEMO_NAMES, DEMO_NOTE, DEMO_CLIENT_NOTE } from '../utils/demoFill.mjs'
+import { buildDemoClose, daysToClose } from '../utils/demoClose.mjs'
+import { CLOSE_LOOKBACK_DAYS } from '../utils/closeStatus.mjs'
 
 /**
  * TRIAL REPO ONLY (shown by TrialReset, so only in a trial salon). One button fills the calendar with fake
@@ -16,6 +18,9 @@ import { demoDays, planTech, makeRng, demoPayment, demoStatus, demoPhone, DEMO_N
  * (they show in Checkout's In progress), later ones "booked". Clients are 80 made-up people with 555 numbers
  * and no email. Everything is written straight to the database: nothing is emailed.
  * Pressing it again only tops days up to their share. Reset trial wipes it all.
+ * It also closes the past days it made (a balanced Daily close for each: every count equals the POS, no
+ * differences), so the "days not closed" warnings are clear. The newest past day can be left open on purpose
+ * so a demo can close it live. A second button does only that, for a trial that already has demo bookings.
  */
 const PAST_DAYS = 30
 
@@ -43,6 +48,34 @@ export default function TrialDemoFill() {
   const [progress, setProgress] = useState('')
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
+  const [keepOpen, setKeepOpen] = useState(true)   // leave the newest past day open so a demo can close it live
+  const [closedNow, setClosedNow] = useState(null)
+
+  // Saves a balanced Daily close for every past day that has sales and no close yet (same maths as the Daily close page)
+  async function closePastDays() {
+    const today = utcToSalon(new Date()).date
+    const from = addDays(today, -CLOSE_LOOKBACK_DAYS)
+    const [{ data: { user } }, settings, status] = await Promise.all([
+      supabase.auth.getUser(), db.getSettings(), db.getCloseStatusData(from, addDays(today, -1)),
+    ])
+    const days = daysToClose({ slipDates: status.slipDates, closedDates: status.closes.map(c => c.date), today, from, keepLatest: keepOpen })
+    for (const [i, date] of days.entries()) {
+      setProgress(`Closing ${date} (${i + 1} of ${days.length})…`)
+      const slips = await db.getSlipsByDate(date)
+      await db.upsertClose(buildDemoClose({
+        date, slips, tillFloat: Number(settings.till_float ?? 150), mode: settings.close_cash_mode,
+        userId: user?.id ?? null, closedAt: salonToUtc(date, 21 * 60 + 15).toISOString(),
+      }))
+    }
+    window.dispatchEvent(new Event('daily-close-changed')) // refresh the red badge / calendar dots
+    return days.length
+  }
+
+  async function runClose() {
+    setBusy(true); setError(''); setClosedNow(null); setConfirming(false)
+    try { setClosedNow(await closePastDays()) } catch (err) { setError(err.message || String(err)) }
+    setBusy(false); setProgress('')
+  }
 
   async function run() {
     setBusy(true); setError(''); setResult(null); setConfirming(false)
@@ -187,6 +220,8 @@ export default function TrialDemoFill() {
         const dates = [...new Set([...set, ...(c.visit_dates ?? [])])].sort().reverse()
         await supabase.from('clients').update({ visit_count: (c.visit_count || 0) + set.size, last_visit_date: dates[0], visit_dates: dates.slice(0, 5) }).eq('id', id)
       }
+      setProgress('Closing the past days…')
+      counts.closed = await closePastDays()
       setResult(counts)
     } catch (err) {
       setError(err.message || String(err))
@@ -207,21 +242,39 @@ export default function TrialDemoFill() {
             Reset trial (below) removes it all.
           </p>
           <p className="mt-1 text-indigo-800">First load the salon&apos;s services and tick who does them (or turn on &quot;All techs do all services&quot;).</p>
+          <p className="mt-1">
+            It also closes the past days it adds (every count matches, no differences), so Daily close shows no &quot;days not closed&quot; warnings.
+          </p>
+          <label className="mt-2 flex items-center gap-2 font-medium">
+            <input type="checkbox" checked={keepOpen} onChange={e => setKeepOpen(e.target.checked)} className="h-4 w-4 accent-indigo-600" />
+            Leave the newest past day open (so a demo can close it live)
+          </label>
           {result && (
             <p className="mt-3 flex items-start gap-2 rounded-lg bg-white border border-indigo-200 px-3 py-2 text-indigo-900">
               <Check size={16} className="text-green-600 shrink-0 mt-0.5" />
               <span>
                 Added {result.bookings} bookings, {result.sales} of them paid (${result.revenue.toFixed(2)} in sales).
                 {result.failedDays.length > 0 && <> Skipped: {result.failedDays.join('; ')}.</>}
+                {' '}Closed {result.closed ?? 0} past day{result.closed === 1 ? '' : 's'}.
               </span>
+            </p>
+          )}
+          {closedNow !== null && (
+            <p className="mt-3 flex items-start gap-2 rounded-lg bg-white border border-indigo-200 px-3 py-2 text-indigo-900">
+              <Check size={16} className="text-green-600 shrink-0 mt-0.5" />
+              <span>{closedNow === 0 ? 'Nothing to close: every past day with sales is already closed.' : `Closed ${closedNow} past day${closedNow === 1 ? '' : 's'}, all balanced.`}</span>
             </p>
           )}
           {error && <p className="mt-3 text-red-700 font-medium">{error}</p>}
           {busy ? (
             <p className="mt-3 flex items-center gap-2 font-medium"><Loader2 size={16} className="animate-spin" /> {progress || 'Working…'}</p>
           ) : !confirming ? (
-            <button type="button" onClick={() => setConfirming(true)}
-              className="mt-3 rounded-lg bg-indigo-600 text-white px-4 py-2 font-semibold hover:bg-indigo-700">Fill calendar with demo bookings…</button>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => setConfirming(true)}
+                className="rounded-lg bg-indigo-600 text-white px-4 py-2 font-semibold hover:bg-indigo-700">Fill calendar with demo bookings…</button>
+              <button type="button" onClick={runClose}
+                className="flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-4 py-2 font-semibold text-indigo-800 hover:bg-indigo-100"><Lock size={15} /> Close all past days</button>
+            </div>
           ) : (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <span className="font-medium">This takes about a minute. Keep this page open.</span>
