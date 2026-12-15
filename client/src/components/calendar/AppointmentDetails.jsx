@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, AlertTriangle, MessageSquare, UserRound, Scissors, Users } from 'lucide-react'
+import { Gift, X, Phone, Mail, Globe, Heart, Pencil, Receipt, Check, Ban, FileText, AlertCircle, AlertTriangle, MessageSquare, UserRound, Scissors, Users } from 'lucide-react'
 import ClientProfile from '../ClientProfile.jsx'
+import ReferrerStep from '../checkout/ReferrerStep.jsx'
 import SplitGuestDialog from './SplitGuestDialog.jsx'
 import { useContactHidden } from '../../hooks/useSecurity.js'
 import { maskPhone, maskEmailAddress } from '../../utils/security.mjs'
@@ -13,6 +14,7 @@ import { runningTechs } from '../../utils/inProgress.mjs'
 import { torontoToday } from '../../utils/calculations.js'
 import { nameCase } from '../../utils/textCase.mjs'
 import { toast } from '../Toast.jsx'
+import { guestOfName } from '../../utils/guestOf.mjs'
 
 // Statuses staff can pick by hand (completed happens through Checkout)
 const MANUAL_STATUSES = ['booked', 'arrived', 'started', 'no_show']
@@ -36,6 +38,19 @@ export default function AppointmentDetails({
     db.getClientById(appt.client_id).then(c => { if (alive) setClientRec(c) }).catch(() => {})
     return () => { alive = false }
   }, [appt.client_id])
+  // Referral bonus: only while loyalty is on and a bonus is set; front desk can record who referred this client from here
+  const [referral, setReferral] = useState({ bonus: 0, name: '' })
+  const [referOpen, setReferOpen] = useState(false)
+  useEffect(() => {
+    let alive = true
+    if (!appt.client_id) return
+    Promise.all([db.getSettings(), db.getReferrerName(appt.client_id).catch(() => '')]).then(([s, name]) => {
+      const bonus = String(s?.loyalty_enabled).toLowerCase() === 'true' ? Math.max(0, parseInt(s?.referral_bonus_credits, 10) || 0) : 0
+      if (alive) setReferral({ bonus, name: name || '' })
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [appt.client_id])
+  const guestOf = guestOfName(appt.customer_name, clientRec?.name)
   const noteCount = [appt.internal_notes, appt.customer_notes, clientRec?.client_notes, clientRec?.notes].filter(n => n && String(n).trim()).length
   const hide = useContactHidden()
 
@@ -116,7 +131,10 @@ export default function AppointmentDetails({
                 <button type="button" onClick={() => setRenaming(null)} className="text-sm text-gray-600 hover:underline">{t.wk_cancel}</button>
               </div>
             ) : (
+            <>
             <h2 className="text-xl font-bold text-gray-900 truncate mt-0.5">{appt.customer_name}{canRename && <button type="button" onClick={() => setRenaming(/^(no name|walk[- ]?in)$/i.test((appt.customer_name || '').trim()) ? '' : appt.customer_name || '')} title={t.cal_rename} aria-label={t.cal_rename} className="ml-2 align-middle text-gray-500 hover:text-pink-700"><Pencil size={15} /></button>}{isNewClient && <span className="ml-2 align-middle text-[11px] font-bold px-1.5 py-0.5 rounded bg-pink-600 text-white">{t.cal_newClient}</span>}</h2>
+            {guestOf && <p className="text-sm font-semibold text-indigo-700">{t.cal_guestOf.replace('{name}', guestOf)}</p>}
+            </>
             )}
             {isNewClient && <p className="text-xs font-semibold text-pink-700 mt-0.5">{t.cal_newClientD}</p>}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-sm text-gray-700">
@@ -130,6 +148,14 @@ export default function AppointmentDetails({
                   <UserRound size={14} /> {t.cal_viewProfile}
                 </button>
               )}
+              {appt.client_id && isManager && referral.bonus > 0 && (isNewClient || referral.name) && (referral.name ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-green-50 border border-green-200 px-3 py-1.5 text-sm font-medium text-green-800"><Gift size={14} /> {t.cal_referredBy.replace('{name}', referral.name)}</span>
+              ) : (
+                <button type="button" onClick={() => setReferOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white/80 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-white">
+                  <Gift size={14} /> {t.cal_referBtn}
+                </button>
+              ))}
               <button type="button" onClick={() => setNotesOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white/80 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-white">
                 <FileText size={14} /> {t.cal_notes}
@@ -320,6 +346,11 @@ export default function AppointmentDetails({
           </div>
         ))}
 
+        {Number(appt.promo_discount) > 0 && (
+          <p className="rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-800">
+            Online promo: <strong>{appt.promo_name}</strong> −{fmt(appt.promo_discount)} (applied at checkout{appt.promo_loyalty_stack ? "" : "; loyalty credits can't be used with it"})
+          </p>
+        )}
         <div className="flex items-center justify-between border-t border-gray-100 pt-3">
           <span className="text-sm text-gray-600">{t.cal_total}</span>
           <span className="text-lg font-bold text-gray-900">{totalLabel(appt.items, fmt)}</span>
@@ -367,6 +398,13 @@ export default function AppointmentDetails({
           onSplit={async who => { await onSplit(splitGuest.index, who); setSplitGuest(null) }} />
       )}
 
+      {referOpen && appt.client_id && (
+        <div className="fixed inset-0 z-[70] bg-white p-4 overflow-y-auto">
+          <ReferrerStep clientId={appt.client_id} bonus={referral.bonus} view="medium"
+            onDone={name => { setReferral(r => ({ ...r, name })); setReferOpen(false); toast(t.cal_referSaved.replace('{name}', name), 'ok') }}
+            onCancel={() => setReferOpen(false)} />
+        </div>
+      )}
       {profileOpen && appt.client_id && <ClientProfile clientId={appt.client_id} onClose={() => setProfileOpen(false)} />}
 
       {/* Footer */}

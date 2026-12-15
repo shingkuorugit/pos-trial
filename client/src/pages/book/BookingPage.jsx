@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Plus, UserPlus, X, Loader2, CalendarCheck, ChevronDown, Sparkles, Users, ArrowDownUp, AlertTriangle, Image as ImageIcon, Trash2 } from 'lucide-react'
 import { fmt } from '../../utils/calculations.js'
+import ReferralField from './ReferralField.jsx'
 import PhoneField from '../../components/PhoneField.jsx'
 import { splitPhone, formatNational } from '../../utils/phone.mjs'
 import { formatDateLabel, formatMinutes, formatDuration } from '../../utils/schedule.mjs'
@@ -14,10 +15,12 @@ import BookShell from './BookShell.jsx'
 import { AccentText } from './BookTheme.jsx'
 import { pushBookingComplete } from './gtm.js'
 import DateTimePicker from './DateTimePicker.jsx'
+import WaitlistCard from './WaitlistCard.jsx'
 import ScrollRow from './ScrollRow.jsx'
 import { parseRebook } from '../../utils/rebook.mjs'
 import ConfirmationCard from './ConfirmationCard.jsx'
 import { creditsFor } from '../../utils/pointsBar.mjs'
+import { promoLabel } from '../../utils/promo.mjs'
 import { emailCase, nameCase } from '../../utils/textCase.mjs'
 
 // Professionals are chosen on the time step (solo and groups), so the slots update live.
@@ -95,6 +98,17 @@ export default function BookingPage() {
   const [restoredNote, setRestoredNote] = useState(false)
   useEffect(() => { try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* ignore */ } }, [])
   const [config, setConfig] = useState(null)
+  // Online promo from an emailed link (/book?promo=<token>): kept for this tab so Google sign-in and reloads don't lose it
+  const [promo, setPromo] = useState(null) // { token, info } | null
+  // The token is known straight away (link or this tab's memory), so a time picked or restored before the offer has loaded (e.g. back from Google sign-in) is still priced with it
+  const [promoRaw] = useState(() => { try { return new URLSearchParams(window.location.search).get('promo') || sessionStorage.getItem('book_promo_v1') || '' } catch { return '' } })
+  useEffect(() => {
+    const t = promoRaw
+    if (!t) return
+    sessionStorage.setItem('book_promo_v1', t)
+    bookingApi('promo-info', { token: t }).then(r => setPromo({ token: t, info: r })).catch(() => setPromo({ token: t, info: { valid: false } }))
+  }, [promoRaw])
+  const promoToken = promo?.info?.valid ? promo.token : undefined
   const [loadError, setLoadError] = useState('')
   const [step, setStep] = useState(() => (draft?.slot ? 'details' : draft ? 'time' : 'services'))
   const [guests, setGuests] = useState(() => draft?.guests ?? [newGuest()])
@@ -120,6 +134,8 @@ export default function BookingPage() {
   const planReq = useRef(0)
   const [customer, setCustomer] = useState(() => ({ firstName: '', lastName: '', phone: '', email: '', ...loadSavedContact(), notes: '', website: '' }))
   const [remembered, setRemembered] = useState(() => Boolean(loadSavedContact()))
+  const [referrerPhone, setReferrerPhone] = useState('') // "Referred by a friend?" (new clients; checked on the server)
+  const [referralNoted, setReferralNoted] = useState(false)
   const [marketingOptIn, setMarketingOptIn] = useState(false) // "Email me news and offers" (unticked by default, CASL)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
@@ -131,6 +147,7 @@ export default function BookingPage() {
   // Signed-in client (client account): their details fill the form and the last step becomes "Review & confirm".
   const [account, setAccount] = useState(null) // { profile, loyalty }
   const [editDetails, setEditDetails] = useState(false)
+  const [forOther, setForOther] = useState(false) // signed in but booking for someone else: their own name / phone / email go on the booking
   useEffect(() => {
     const s = getSession()
     if (!s) return
@@ -145,12 +162,22 @@ export default function BookingPage() {
       .catch(err => { if (err.code === 'SIGNED_OUT') clearSession() })
     return () => { alive = false }
   }, [])
+  // Signed in but the visit is for another person: their own details go on it and it is matched to THEIR client record
+  function bookForSomeoneElse() {
+    setForOther(true); setEditDetails(true)
+    setCustomer(c => ({ ...c, firstName: '', lastName: '', phone: '', email: '' }))
+  }
+  function bookForMyself() {
+    const p = account?.profile
+    setForOther(false); setEditDetails(false)
+    if (p) setCustomer(c => ({ ...c, firstName: p.firstName || '', lastName: p.lastName || '', phone: p.phone || '', email: p.email || '' }))
+  }
   function signOutHere() {
     const s = getSession()
     clearSession()
     if (s) bookingApi('account-logout', { session: s }).catch(() => {})
     forgetContact()
-    setAccount(null); setEditDetails(false); setRemembered(false)
+    setAccount(null); setEditDetails(false); setForOther(false); setRemembered(false)
     setCustomer(c => ({ ...c, firstName: '', lastName: '', phone: '', email: '' }))
   }
 
@@ -260,7 +287,7 @@ export default function BookingPage() {
     setPlanError('')
     const req = ++planReq.current
     try {
-      const res = await bookingApi('plan', { guests: payloadGuests, date: s.date, start: s.start, maxStay: stay })
+      const res = await bookingApi('plan', { guests: payloadGuests, date: s.date, start: s.start, maxStay: stay, promoToken: promoRaw || undefined })
       if (req === planReq.current) setPlan({ date: s.date, start: s.start, data: res.plan })
     } catch (err) {
       if (req !== planReq.current) return
@@ -415,12 +442,16 @@ export default function BookingPage() {
       const res = await bookingApi('book', {
         guests: payloadGuests, date: slot.date, start: slot.start, maxStay: stay,
         customer: { ...customer, phone: customer.phone }, website: customer.website,
-        marketingOptIn,
+        marketingOptIn, promoToken, ...(referrerPhone ? { referrerPhone } : {}),
+        // Signed in: the visit goes to their own client record, unless they book for someone else (button, or "Myself" removed)
+        ...(account && getSession() ? { session: getSession(), forSomeoneElse: forOther || !selfIn } : {}),
       })
+      sessionStorage.removeItem('book_promo_v1')
       saveContact(customer)
       setRemembered(true)
       setResult(res.summary)
       setEmailed(!!res.emailed)
+      setReferralNoted(!!res.referralNoted)
       setHasAcct(!!res.hasAccount)
       // Conversion tracking: only now that the server has saved the booking
       pushBookingComplete(res.summary, config.tracking?.currency)
@@ -446,7 +477,7 @@ export default function BookingPage() {
 
   function startOver() {
     setGuests([newGuest()]); setActiveGuest(0); setSlot(null); setResult(null); setMaxStay(0); setPreview(null); setSoloTechId(null); setRestoredNote(false)
-    setCustomer(c => ({ ...c, notes: '' }))
+    setCustomer(c => ({ ...c, notes: '' })); setReferrerPhone(''); setReferralNoted(false)
     setStep('services')
     loadConfig()
   }
@@ -512,6 +543,18 @@ export default function BookingPage() {
       {/* ── 1. Services ── */}
       {step === 'services' && (
         <div>
+          {promo && (
+            <div className={`mb-4 rounded-xl border px-4 py-3 text-sm ${promo.info?.valid ? 'border-green-200 bg-green-50 text-green-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+              {promo.info?.valid ? (
+                <>
+                  <p className="font-semibold">Your offer: {promo.info.promo.name}</p>
+                  <p>{promoLabel(promo.info.promo)}. Applied automatically when you book online, using the name and email we sent it to.</p>
+                </>
+              ) : (
+                <p>{promo.info?.reason === 'used' ? 'This offer has already been used.' : promo.info?.reason === 'expired' ? 'This offer has expired.' : 'This offer is no longer available.'} You can still book as usual.</p>
+              )}
+            </div>
+          )}
           {restoredNote && serviceCount > 0 && (
             <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-pink-200 bg-pink-50 px-4 py-3 text-sm text-pink-900">
               <span>We kept your choices from earlier.</span>
@@ -757,6 +800,9 @@ export default function BookingPage() {
               )}
             />
           </div>
+          {config.waitlist && guests.length === 1 && (
+            <WaitlistCard key={payloadGuests[0].lines.map(l => `${l.serviceId}:${l.techId ?? ''}`).join(',')} guests={payloadGuests} customer={customer} today={config.today} lastDate={config.lastDate} minutes={config.waitlistMinutes} />
+          )}
           {slot && (
             planData ? <ScheduleBreakdown plan={planData} staggered={staggered} selfIn={selfIn} />
               : planError ? <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{planError}</p>
@@ -811,19 +857,23 @@ export default function BookingPage() {
           {account && (
             <div className="bg-white rounded-3xl border border-gray-200 p-5 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em]">Booking as</p>
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-[0.12em]">{forOther ? 'Booking for someone else' : 'Booking as'}</p>
                 <button type="button" onClick={() => setEditDetails(v => !v)} className="min-h-10 px-1 text-sm font-semibold text-pink-700 hover:underline">
                   {editDetails ? 'Done' : 'Edit'}
                 </button>
               </div>
               {editDetails || !customer.firstName || !customer.phone || !customer.email ? (
                 <>
+                  {forOther && <p className="text-sm text-gray-600">Enter the details of the person this visit is for.</p>}
+                  {/* Booking for yourself: your name is fixed (the visit goes to your profile); phone and email are just the contact for this booking */}
+                  {(forOther || !selfIn || !customer.firstName) ? (
                   <div className="grid grid-cols-2 gap-3">
                     <input required autoComplete="given-name" placeholder="First name" value={customer.firstName}
                       onChange={e => setCustomer(c => ({ ...c, firstName: nameCase(e.target.value) }))} className={INPUT} />
                     <input required autoComplete="family-name" placeholder="Last name" value={customer.lastName}
                       onChange={e => setCustomer(c => ({ ...c, lastName: nameCase(e.target.value) }))} className={INPUT} />
                   </div>
+                  ) : <p className="text-lg font-semibold text-gray-900">{customer.firstName} {customer.lastName}</p>}
                   <PhoneField required placeholder="Mobile number" value={customer.phone}
                     onChange={v => setCustomer(c => ({ ...c, phone: v }))} className={INPUT} />
                   <input required type="email" autoComplete="email" placeholder="Email" value={customer.email}
@@ -841,7 +891,9 @@ export default function BookingPage() {
                 </div>
               )}
               <p className="text-sm text-gray-600">
-                Not you? <button type="button" onClick={signOutHere} className="font-semibold text-pink-700 underline">Sign out</button>
+                {forOther
+                  ? <button type="button" onClick={bookForMyself} className="font-semibold text-pink-700 underline">Book for myself instead</button>
+                  : <>{selfIn && <><button type="button" onClick={bookForSomeoneElse} className="font-semibold text-pink-700 underline">Booking for someone else?</button>{' · '}</>}Not you? <button type="button" onClick={signOutHere} className="font-semibold text-pink-700 underline">Sign out</button></>}
               </p>
               <label className="flex flex-col gap-1.5">
                 <span className="text-sm font-semibold text-gray-800">Notes for the salon <span className="font-normal text-gray-500">(optional)</span></span>
@@ -851,6 +903,7 @@ export default function BookingPage() {
               <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={customer.website}
                 onChange={e => setCustomer(c => ({ ...c, website: e.target.value }))}
                 className="absolute -left-[9999px] w-px h-px opacity-0" name="website" />
+              {config.referral && <ReferralField value={referrerPhone} onChange={setReferrerPhone} />}
               {!account.profile.marketingOptIn && <MarketingCheckbox checked={marketingOptIn} onChange={setMarketingOptIn} salonName={config.salonName} />}
             </div>
           )}
@@ -889,6 +942,7 @@ export default function BookingPage() {
             <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={customer.website}
               onChange={e => setCustomer(c => ({ ...c, website: e.target.value }))}
               className="absolute -left-[9999px] w-px h-px opacity-0" name="website" />
+            {config.referral && <ReferralField value={referrerPhone} onChange={setReferrerPhone} />}
             <MarketingCheckbox checked={marketingOptIn} onChange={setMarketingOptIn} salonName={config.salonName} />
           </div>}
 
@@ -913,6 +967,9 @@ export default function BookingPage() {
       )}
 
       {/* ── 5. Done ── */}
+      {step === 'done' && result && referralNoted && (
+        <p className="text-sm text-gray-700 bg-white border border-gray-200 rounded-2xl px-4 py-3 mb-3">Thanks, we've noted your referral. Your friend gets their thank-you credit once your first visit is paid and your email is verified, if you're a new client.</p>
+      )}
       {step === 'done' && result && !account && (
         <GuestDone selfIn={selfIn} result={result} config={config} offer={accountOffer} emailed={emailed} hasAccount={hasAcct} mismatch={mismatch} optedIn={marketingOptIn} onAnother={startOver} />
       )}
@@ -1299,9 +1356,12 @@ export function BookingSummary({ summary, children }) {
         const taxAmount = summary.taxAmount ?? 0
         if (taxRate <= 0) {
           return (
+            <>
+            {summary.promoDiscount > 0 && <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 text-sm text-green-700"><span>{summary.promoName}</span><span>−{fmt(summary.promoDiscount)}</span></div>}
             <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 font-semibold text-gray-900 text-sm">
               <span>Total</span><span>{totalText(summary.total, varies)}</span>
             </div>
+            </>
           )
         }
         const pct = (taxRate * 100).toFixed(2).replace(/\.?0+$/, '')
@@ -1310,6 +1370,9 @@ export function BookingSummary({ summary, children }) {
             <div className="flex justify-between pt-3 mt-2 border-t border-gray-100 text-sm text-gray-700">
               <span>Subtotal</span><span>{totalText(subtotal, varies)}</span>
             </div>
+            {summary.promoDiscount > 0 && (
+              <div className="flex justify-between text-sm text-green-700"><span>{summary.promoName}</span><span>−{fmt(summary.promoDiscount)}</span></div>
+            )}
             <div className="flex justify-between text-sm text-gray-700">
               <span>Tax ({pct}%)</span>
               <span>{varies ? (taxAmount > 0 ? `${fmt(taxAmount)} + TBD` : 'TBD') : fmt(taxAmount)}</span>

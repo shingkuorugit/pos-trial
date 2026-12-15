@@ -15,9 +15,11 @@ import { ReviewMark } from './SetupReview.jsx'
 import { useSetupReview } from '../hooks/useSetupReview.js'
 import { useCloseStatus } from '../hooks/useCloseStatus.js'
 import { Toaster } from './Toast.jsx'
+import SettingsSearch from './SettingsSearch.jsx'
 import LanguageToggle from './LanguageToggle.jsx'
 import WalkinVersion from './WalkinVersion.jsx'
 import { useWalkinOn } from '../hooks/useWalkin.js'
+import { useGiftCardsOn } from '../hooks/useGiftCards.js'
 import { useIdleSignOut } from '../hooks/useIdleSignOut.js'
 import { brandFromSettings } from '../utils/branding.mjs'
 import { applyBranding, BRAND_EVENT } from '../utils/applyBranding.js'
@@ -27,6 +29,7 @@ const INACTIVITY_MS = 60 * 60 * 1000 // 1 hour
 export default function Layout({ children }) {
   const { user, role, signOut, techId } = useAuth()
   const { t } = useLanguage()
+  const giftOn = useGiftCardsOn() === true   // gift cards switched on (Admin → Checkout & payments)
   const walkinOn = useWalkinOn() === true   // big-button checkout switched on (Admin → Settings)
   const location = useLocation()
   const navigate = useNavigate()
@@ -146,6 +149,9 @@ export default function Layout({ children }) {
     }
   }
 
+  // Front desk devices let the daily automatic rebook emails happen (the server decides whether anything is due)
+  useEffect(() => { if (isFrontDesk(role)) db.rebookTick() }, [role])
+
   // ── Nav ────────────────────────────────────────────────────────────────────
   // ── New-booking badge ──────────────────────────────────────────────────────
   const [bookingAlerts, setBookingAlerts] = useState(0)
@@ -171,7 +177,7 @@ export default function Layout({ children }) {
       ...(isFrontDesk(role) ? [{ to: '/today', label: t.nav_today, icon: Home }] : []),
       ...(walkinOn ? [
         { to: '/checkout', label: t.wk_checkout, icon: ShoppingBag, fresh: true },   // every click starts a clear booking
-        { to: '/checkout?inprogress=1', label: t.wk_inProgress, icon: Users, sub: true },   // straight to the In progress screen
+        { to: '/checkout?inprogress=1', label: t.wk_inProgress, icon: Users, inProg: true },   // its own menu item: straight to the In progress screen
       ] : []),
       { to: '/calendar', label: t.nav_calendar, icon: CalendarDays, badge: isFrontDesk(role) ? bookingAlerts : 0 },
       ...(techId && !isOwner ? [{ to: '/my-schedule', label: t.ms_nav, icon: CalendarClock }] : []),
@@ -182,25 +188,32 @@ export default function Layout({ children }) {
       // Owner: Loyalty is a tab on Clients. Others (no Clients page) keep their Loyalty item.
       ...(isOwner ? [{ to: '/clients', label: t.nav_clients, icon: Users, also: ['/referrals', '/clients/email'] }] : []),
       ...(loyaltyOn && !isOwner && isFrontDesk(role) ? [{ to: '/referrals', label: t.nav_loyalty, icon: Gift }] : []),
+      ...(giftOn && isManager ? [{ to: '/gift-cards', label: t.gc_nav, icon: Gift }] : []),
     ] },
     { key: 'business', title: t.nav_secBusiness, items: [
       // Reports, Close history and Slip report share one item (tabs on the page).
       ...(isManager ? [{ to: '/reports', label: t.nav_reports, icon: BarChart2, also: ['/close-history', '/raw-report'] }] : []),
       ...(isOwner ? [{ to: '/payroll', label: t.nav_payroll, icon: DollarSign }] : []),
     ] },
-    { key: 'settings', title: t.nav_secSettings, items: isOwner ? [
-      ...(walkinOn ? [{ to: '/admin/checkout', label: t.ks_nav, icon: ShoppingBag }] : []),
+    // Settings, in four small groups (owner only)
+    { key: 'set-salon', title: t.nav_secSalon, items: isOwner ? [
       { to: '/admin/settings', label: t.nav_setSalon, icon: Store },
-      { to: '/admin/services', label: t.nav_setServices, icon: Scissors, warn: !!setupReview.services?.length },
+      { to: '/admin/branding', label: t.nav_setBranding, icon: Palette },
       { to: '/admin/techs', label: t.nav_setTechs, icon: UserCog, warn: !!setupReview.techs?.length },
+      { to: '/admin/services', label: t.nav_setServices, icon: Scissors, warn: !!setupReview.services?.length },
       { to: '/admin/rotation', label: t.nav_setRotation, icon: ListOrdered },
+    ] : [] },
+    { key: 'set-selling', title: t.nav_secSelling, items: isOwner ? [
+      { to: '/admin/checkout', label: t.ks_nav, icon: ShoppingBag },
+      { to: '/admin/loyalty', label: t.nav_setLoyalty, icon: Gift },
+    ] : [] },
+    { key: 'set-online', title: t.nav_secOnline, items: isOwner ? [
       { to: '/admin/appointments', label: t.nav_setBooking, icon: Globe, warn: !!setupReview.booking?.length },
       { to: '/admin/emails', label: t.nav_setEmails, icon: Mail },
-      { to: '/admin/branding', label: t.nav_setBranding, icon: Palette },
-      { to: '/admin/loyalty', label: t.nav_setLoyalty, icon: Gift },
       { to: '/admin/legal', label: t.nav_setLegal, icon: Scale },
+    ] : [] },
+    { key: 'set-admin', title: t.nav_secAdmin, items: isOwner ? [
       { to: '/admin/logins', label: t.nav_setLogins, icon: ShieldCheck },
-      { to: '/admin/security', label: t.nav_setSecurity, icon: Lock },
       { to: '/activity', label: t.nav_setActivity, icon: History },
     ] : [] },
   ].filter(sec => sec.items.length)
@@ -218,9 +231,9 @@ export default function Layout({ children }) {
     location.pathname === p ||
     (location.pathname.startsWith(p + '/') && !(p === '/slips' && location.pathname.startsWith('/slips/new'))))
 
-  // Checkout and its "In progress" sub-item share a path; the address' ?inprogress=1 tells them apart.
+  // New booking and the In progress item share a path; the address' ?inprogress=1 tells them apart.
   const onInProgress = onCheckout && new URLSearchParams(location.search).get('inprogress') === '1'
-  const isActive = item => item.sub ? onInProgress
+  const isActive = item => item.inProg ? onInProgress
     : item.to === '/checkout' ? navActive(item.to, item.also) && !onInProgress
     : navActive(item.to, item.also)
 
@@ -262,6 +275,7 @@ export default function Layout({ children }) {
           <div className="md:hidden border-t border-gray-200 bg-white px-4 py-3 flex flex-col gap-1 max-h-[calc(100vh-3.5rem)] overflow-y-auto">
             {sections.map(sec => (
               <div key={sec.key} className="mb-1">
+                {sec.key === 'set-salon' && isOwner && <div className="pt-2"><SettingsSearch walkinOn={walkinOn} onPicked={() => setMenuOpen(false)} /></div>}
                 <p className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{sec.title}</p>
                 {sec.items.map(item => (
                   <NavLink key={item.to} item={item} active={isActive(item)} onClick={() => setMenuOpen(false)} />
@@ -285,6 +299,7 @@ export default function Layout({ children }) {
           <nav className="flex-1 overflow-y-auto px-2 py-3 flex flex-col gap-3">
             {sections.map(sec => (
               <div key={sec.key}>
+                {sec.key === 'set-salon' && isOwner && !collapsed && <div className="pb-2"><SettingsSearch walkinOn={walkinOn} /></div>}
                 {collapsed
                   ? <div className="mx-2 mb-2 border-t border-gray-100" />
                   : <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{sec.title}</p>}
@@ -393,7 +408,7 @@ export default function Layout({ children }) {
 
 /** One menu entry; compact = icon only (collapsed sidebar), with the name as a tooltip. */
 function NavLink({ item, active, compact, onClick }) {
-  const { to, label, icon: Icon, badge, badgeRed, warn, sub, fresh } = item
+  const { to, label, icon: Icon, badge, badgeRed, warn, fresh } = item
   const navigate = useNavigate()
   return (
     <Link
@@ -403,7 +418,7 @@ function NavLink({ item, active, compact, onClick }) {
       title={compact ? label : undefined}
       aria-current={active ? 'page' : undefined}
       className={`relative flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors ${
-        compact ? 'justify-center px-2 py-2.5' : sub ? 'ml-5 px-3 py-1.5' : 'px-3 py-2'
+        compact ? 'justify-center px-2 py-2.5' : 'px-3 py-2'
       } ${active ? 'bg-pink-50 text-pink-700' : 'text-gray-600 hover:bg-gray-100'}`}
     >
       <Icon size={17} className="shrink-0" />

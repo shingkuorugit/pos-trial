@@ -7,6 +7,7 @@ import { bookingApi, loadSavedContact, getSession } from './bookingApi.js'
 import { CreateAccountForm, GoogleButton } from './AccountForms.jsx'
 import BookShell from './BookShell.jsx'
 import DateTimePicker from './DateTimePicker.jsx'
+import WaitlistCard from './WaitlistCard.jsx'
 import { BookingSummary } from './BookingPage.jsx'
 import { countdownText } from './visitParts.js'
 import { nameCase } from '../../utils/textCase.mjs'
@@ -326,6 +327,9 @@ export function UpcomingCard({ booking, cutoffHours, salon, rescheduling, onStar
               {busy ? 'Saving…' : 'Confirm new time'}
             </button>
           </div>
+          {salon.waitlist && (
+            <div className="mt-4"><WaitlistCard replace={{ token: booking.token, code: booking.code }} today={salon.today} lastDate={salon.lastDate} minutes={salon.waitlistMinutes} /></div>
+          )}
         </div>
       )}
       {rescheduling && !salon?.today && (

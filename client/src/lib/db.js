@@ -10,6 +10,7 @@ import { buildFairDay } from '../utils/fairDay.js'
 import { planMoves } from '../utils/flexMove.mjs'
 import { planSplit, unitsOf } from '../utils/splitServices.mjs'
 import { buildAddonResolver } from '../utils/addons.mjs'
+import { reviewBlocked } from '../utils/reviews.mjs'
 
 // ── Normalization ─────────────────────────────────────────────────────────────
 // Supabase returns snake_case. Pages use camelCase for nested objects.
@@ -82,6 +83,47 @@ function sortApptItems(appt) {
     items: [...(appt.items ?? [])].sort((a, b) =>
       a.guest_index - b.guest_index || a.start_at.localeCompare(b.start_at) || a.sort_order - b.sort_order),
   }
+}
+
+// ── Waitlist (migration 071, api/_lib/waitlist.mjs) ──
+// When staff cancel or move a booking its old time is open again: ask the server to email "Take this time" to the waitlist.
+// Nothing is sent unless the owner turned the waitlist on; failures never get in the way of the calendar action.
+let waitlistOnCache = null
+async function waitlistIsOn() {
+  if (waitlistOnCache == null) {
+    const { data } = await supabase.from('app_settings').select('value').eq('key', 'waitlist_enabled').maybeSingle()
+    waitlistOnCache = data?.value === 'true'
+  }
+  return waitlistOnCache
+}
+async function waitlistPost(action, payload = {}) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/api/notify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+    body: JSON.stringify({ action, ...payload }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || 'Something went wrong.')
+  return data
+}
+async function apptSalonDate(appointmentId) {
+  const { data } = await supabase.from('appointment_items').select('start_at').eq('appointment_id', appointmentId).order('start_at').limit(1)
+  return data?.[0]?.start_at ? utcToSalon(data[0].start_at).date : null
+}
+function kickWaitlist(dates) {
+  const clean = [...new Set((dates ?? []).filter(Boolean))]
+  if (!clean.length) return
+  waitlistIsOn().then(on => (on ? waitlistPost('waitlist-kick', { dates: clean }) : null)).catch(() => {})
+}
+// Offers nobody answered in time are passed on to the next people; asked at most every 5 minutes per browser (staff calendar)
+function recheckWaitlist() {
+  try {
+    const last = Number(sessionStorage.getItem('waitlist_recheck') || 0)
+    if (Date.now() - last < 5 * 60000) return
+    sessionStorage.setItem('waitlist_recheck', String(Date.now()))
+  } catch { /* storage blocked: just go on */ }
+  waitlistIsOn().then(on => (on ? waitlistPost('waitlist-recheck') : null)).catch(() => {})
 }
 
 function overlapError() {
@@ -296,11 +338,14 @@ export const db = {
     const slip = await db.getSlip(slipId)
     if (!slip) throw new Error('Sale not found')
     if (slip.is_voided) return
+    const giftHandled = await db.reverseGiftCardsForSlip(slipId) // first: refuses when the card this sale sold was already used
     const { error } = await supabase.from('slips')
       .update({ is_voided: true, void_reason: reason ? `Undone at checkout: ${reason}` : 'Undone at checkout' }).eq('id', slipId)
     if (error) throw new Error(error.message)
+    await db.revokeReferralForSlip(slipId)
     const gc = Number(slip.payment_gift_card) || 0
-    if (gc > 0 && slip.gift_card_number) {
+    // (074 gives the balance back through reverseGiftCardsForSlip above; this is the old way for databases without it)
+    if (gc > 0 && slip.gift_card_number && !giftHandled) {
       const { data: card } = await supabase.from('gift_cards').select('remaining_balance').eq('code', slip.gift_card_number).maybeSingle()
       if (card) await supabase.from('gift_cards').update({ remaining_balance: Math.round((Number(card.remaining_balance) + gc) * 100) / 100 }).eq('code', slip.gift_card_number)
     }
@@ -532,6 +577,47 @@ export const db = {
     return all
   },
 
+  /** Map(clientId -> total paid on non-voided slips, tax included, tips not). Manager+ only in practice (RLS hides other slips from techs). */
+  async getClientSpend() {
+    const spend = new Map()
+    const PAGE = 1000
+    for (let start = 0; ; start += PAGE) {
+      const { data, error } = await supabase.from('slips').select('client_id, total, is_voided').not('client_id', 'is', null).order('id').range(start, start + PAGE - 1)
+      if (error) throw new Error(error.message)
+      for (const r of data ?? []) if (!r.is_voided) spend.set(r.client_id, (spend.get(r.client_id) || 0) + (Number(r.total) || 0))
+      if (!data || data.length < PAGE) break
+    }
+    return spend
+  },
+
+  /** Clients -> Reviews: recent visits with the client's email state and any review request already sent (migration 070). */
+  async getReviewVisits(days = 45) {
+    const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10)
+    const { data: slips, error } = await supabase.from('slips')
+      .select('id, date, client_id, client_name, is_voided, line_items:slip_line_items(service_name)')
+      .eq('is_voided', false).not('client_id', 'is', null).gte('date', since).order('date', { ascending: false }).limit(300)
+    if (error) throw new Error(error.message)
+    const ids = [...new Set((slips ?? []).map(s => s.client_id))]
+    const { data: clients } = ids.length ? await supabase.from('clients').select('id, name, email, marketing_consent_source').in('id', ids) : { data: [] }
+    const byClient = new Map((clients ?? []).map(c => [c.id, c]))
+    const { data: reqs, error: rErr } = (slips ?? []).length
+      ? await supabase.from('review_requests').select('*').in('slip_id', slips.map(s => s.id)) : { data: [] }
+    const bySlip = new Map((reqs ?? []).map(r => [r.slip_id, r]))
+    const list = (slips ?? []).map(s => {
+      const c = byClient.get(s.client_id)
+      return {
+        slipId: s.id, date: s.date, clientName: c?.name || s.client_name || 'Client',
+        services: [...new Set((s.line_items ?? []).map(l => l.service_name).filter(Boolean))].join(', '),
+        request: bySlip.get(s.id) ?? null, blocked: reviewBlocked(c),
+      }
+    })
+    return { migrated: !rErr, list }
+  },
+  async markReviewDone(id, done) {
+    const { error } = await supabase.rpc('mark_review_done', { p_id: id, p_done: !!done })
+    if (error) throw new Error(error.message)
+  },
+
   async getNextClientId() {
     // Auto-generated IDs stay below 100,000,000 to avoid overlap with imported client IDs
     const { data } = await supabase
@@ -717,6 +803,41 @@ export const db = {
       totalEarned,
       totalDiscounts,
     }
+  },
+
+  // ── Referral bonus (migration 073): who sent this new client; the reward is paid when their first visit is paid ──
+  async setReferrer(clientId, phone) {
+    const { data, error } = await supabase.rpc('set_client_referrer', { p_client_id: clientId, p_referrer_phone: String(phone ?? '') })
+    if (error) throw new Error(/set_client_referrer/.test(error.message) && /find the function|schema cache/i.test(error.message) ? 'Run migration 073 in the database first.' : error.message)
+    return data
+  },
+  /**
+   * An ONLINE booking made by client A was handed over to a different (new) client: A becomes their referrer (the database re-checks
+   * every safeguard; credits are paid later, after the new client's paid visit + verified email). Best effort, never throws.
+   */
+  async referByBooker(newClientId, bookerId) {
+    try {
+      if (!newClientId || !bookerId || newClientId === bookerId) return false
+      const { data, error } = await supabase.rpc('set_referrer_from_booking', { p_new_client: newClientId, p_booker: bookerId })
+      return error ? false : !!data
+    } catch { return false }
+  },
+  /** Checkout: email this client a sign-up link (the account they create verifies their email). { ok, reason? } */
+  async inviteClient(clientId) { return waitlistPost('client-invite', { clientId }) },
+  async getReferrerName(clientId) {
+    const { data: c } = await supabase.from('clients').select('referred_by_id').eq('id', clientId).maybeSingle()
+    if (!c?.referred_by_id) return ''
+    const { data: r } = await supabase.from('clients').select('name').eq('id', c.referred_by_id).maybeSingle()
+    return r?.name ?? ''
+  },
+  /** After a slip is saved: pays the referrer when it is the referred client's first paid visit (best effort, 0 = nothing due). */
+  async awardReferralForSlip(slipId) {
+    const { data, error } = await supabase.rpc('award_referral_for_slip', { p_slip_id: slipId })
+    return error ? 0 : (data ?? 0)
+  },
+  async revokeReferralForSlip(slipId) {
+    const { data, error } = await supabase.rpc('revoke_referral_for_slip', { p_slip_id: slipId })
+    return error ? 0 : (data ?? 0)
   },
 
   async awardLoyaltyCredits(clientId, count) {
@@ -1177,7 +1298,7 @@ export const db = {
   },
 
   /** Appointments that have started (in the chair) but are not checked out yet. */
-  async getStartedAppointments() {
+  async getStartedAppointments(pinId = null) {
     const { data, error } = await supabase.from('appointments').select(APPT_SELECT)
       .eq('status', 'started').order('updated_at', { ascending: true }).limit(100)
     if (error) throw new Error(error.message)
@@ -1196,7 +1317,13 @@ export const db = {
         .in('status', DUE_STATUSES).in('id', ids.slice(i, i + 150))
       candidates = candidates.concat((rows ?? []).map(sortApptItems))
     }
-    return inProgressList(started, candidates, now.getTime())
+    const list = inProgressList(started, candidates, now.getTime())
+    // Calendar → Checkout for a booking that is still hours away: list it anyway (as "starting soon") so it can be selected here
+    if (pinId && !list.some(a => a.id === pinId)) {
+      const { data: row } = await supabase.from('appointments').select(APPT_SELECT).eq('id', pinId).in('status', DUE_STATUSES).maybeSingle()
+      if (row) list.push({ ...sortApptItems(row), soon: true })
+    }
+    return list
   },
 
   /**
@@ -1207,6 +1334,18 @@ export const db = {
     const { data, error } = await supabase.rpc('tech_finished_early', { p_appointment: appointmentId, p_tech: techId })
     if (error) throw new Error(/tech_finished_early/.test(error.message) ? 'Run migration 059 in the database first.' : error.message)
     return data?.minutes_early ?? null
+  },
+
+  /** A walk-in visit that is already on the calendar gets a customer (picked or created at checkout): the appointment now points at that client. */
+  async attachClientToAppointment(id, client) {
+    const { data: before } = await supabase.from('appointments').select('client_id, source').eq('id', id).maybeSingle()
+    const patch = { client_id: client.id, customer_name: String(client.name ?? '').trim() || 'Walk-in' }
+    if (client.phone) patch.customer_phone = client.phone
+    if (client.email) patch.customer_email = client.email
+    const { error } = await supabase.from('appointments').update(patch).eq('id', id)
+    if (error) throw new Error(error.message)
+    await supabase.from('appointment_items').update({ guest_name: patch.customer_name }).eq('appointment_id', id).eq('guest_index', 0).not('guest_name', 'is', null)
+    if (before?.source === 'online' && before.client_id) await db.referByBooker(client.id, before.client_id)
   },
 
   /** Rename the person on ONE appointment (a walk-in / "no name" visit). Never touches the shared Walk-In client record. */
@@ -1361,16 +1500,22 @@ export const db = {
   },
 
   async updateAppointment(id, appt, items, { allowOverlap = false } = {}) {
+    const oldDate = items ? await apptSalonDate(id).catch(() => null) : null
     if (items) await replaceApptItems(id, items, allowOverlap)
+    if (items) kickWaitlist([oldDate])
     if (appt && Object.keys(appt).length) {
+      const { data: before } = appt.client_id ? await supabase.from('appointments').select('client_id, source').eq('id', id).maybeSingle() : { data: null }
       const { error } = await supabase.from('appointments').update(appt).eq('id', id)
       if (error) throw new Error(error.message)
+      if (before?.source === 'online' && before.client_id && before.client_id !== appt.client_id) await db.referByBooker(appt.client_id, before.client_id)
     }
   },
 
   /** Move/reschedule: items = full new item list (same shape as create). */
   async moveAppointment(id, items, { allowOverlap = false } = {}) {
+    const oldDate = await apptSalonDate(id).catch(() => null)
     await replaceApptItems(id, items, allowOverlap)
+    kickWaitlist([oldDate])
   },
 
   /**
@@ -1449,6 +1594,7 @@ export const db = {
   /** Split Booking (migration 065): move one guest (guest_index >= 1) of a group booking into a
    * booking of their own, so they check out on their own slip. Returns the new appointment id. */
   async splitBookingGuest(apptId, guestIndex, { clientId = null, name = '', phone = '', email = '' } = {}) {
+    const { data: orig } = await supabase.from('appointments').select('client_id, source').eq('id', apptId).maybeSingle()
     const { data, error } = await supabase.rpc('split_appointment_guest', {
       p_appt: apptId, p_guest: guestIndex, p_client: clientId, p_name: name || null, p_phone: phone || null, p_email: email || null,
     })
@@ -1456,6 +1602,8 @@ export const db = {
       if (/split_appointment_guest/.test(error.message) && /function|schema cache/i.test(error.message)) throw new Error('Run migration 065 first (Split Booking).')
       throw new Error(error.message)
     }
+    // A guest of an online booking split off to their own profile: the booker referred them
+    if (orig?.source === 'online' && orig.client_id && clientId && clientId !== orig.client_id) await db.referByBooker(clientId, orig.client_id)
     return data
   },
 
@@ -1485,7 +1633,29 @@ export const db = {
       if (error.code === '23P01') throw overlapError()
       throw new Error(error.message)
     }
+    // A cancelled / no-show booking frees its time: tell the waitlist
+    if (status === 'cancelled' || status === 'no_show') apptSalonDate(id).then(d => kickWaitlist([d])).catch(() => {})
   },
+
+  // ── Waitlist (staff) ──
+  /** Everyone waiting (and recently booked), newest first. Front desk only (RLS). */
+  async getWaitlist() {
+    const { data, error } = await supabase.from('waitlist_entries').select('*').in('status', ['waiting', 'booked']).order('created_at', { ascending: false }).limit(200)
+    if (error) return { migrated: !/waitlist_entries/.test(error.message ?? ''), list: [] }
+    return { migrated: true, list: data ?? [] }
+  },
+  recheckWaitlist,
+  /** Lets the daily automatic rebook emails happen (api/notify rebook-tick); the server decides if anything is due. At most every 30 minutes per browser. */
+  rebookTick() {
+    try {
+      const last = Number(localStorage.getItem('rebook_tick') || 0)
+      if (Date.now() - last < 30 * 60000) return
+      localStorage.setItem('rebook_tick', String(Date.now()))
+    } catch { /* storage blocked: just go on */ }
+    waitlistPost('rebook-tick').catch(() => {})
+  },
+  /** action 'waitlist-add' | 'waitlist-remove' | 'waitlist-kick' | 'waitlist-recheck' (api/notify, front desk). */
+  waitlistStaff: waitlistPost,
 
   async completeAppointment(id, slipId) {
     // Checkout is the finish time for anyone still "running" (migration 059): their time opens up now. Best effort: never blocks the sale.
@@ -1493,6 +1663,20 @@ export const db = {
     const { error } = await supabase.from('appointments')
       .update({ status: 'completed', slip_id: slipId }).eq('id', id)
     if (error) throw new Error(error.message)
+    // An online promo reserved by this booking is used up now (migration 068; best effort, never blocks the sale)
+    try { await supabase.rpc('redeem_promo', { p_slip_id: slipId, p_appointment_id: id }) } catch { /* 068 not run yet */ }
+  },
+
+  /** Online promos this client may use at the front desk (the owner ticked "allow the front desk to redeem it"). */
+  async getFrontDeskPromos(clientId) {
+    const { data, error } = await supabase.rpc('front_desk_promos', { p_client_id: clientId })
+    if (error) return []
+    return data ?? []
+  },
+  async redeemPromo({ slipId, codeId }) {
+    const { data, error } = await supabase.rpc('redeem_promo', { p_slip_id: slipId, p_code_id: codeId })
+    if (error) throw new Error(error.message)
+    return !!data
   },
 
   async getClientById(id) {
@@ -1704,6 +1888,12 @@ export const db = {
       .select()
       .single()
     // "Collected by" needs migration 056: if it hasn't been run, still save the sale without it
+    if (error && /commission_basis/.test(error.message ?? '')) {
+      // migration 067 not run yet: save without it (old rule)
+      const plain = { ...rest }
+      delete plain.commission_basis
+      ;({ data: slip, error } = await supabase.from('slips').insert({ ...plain, client_id: clientId ?? null, client_name: clientName ?? null }).select().single())
+    }
     if (error && /collected_by/.test(error.message ?? '')) {
       const plain = { ...rest }
       delete plain.collected_by_tech_id
@@ -1755,17 +1945,27 @@ export const db = {
     }
 
     if (gift_card_sales?.length > 0) {
-      await supabase.from('slip_gift_card_sales').insert(
-        gift_card_sales.map(g => ({ slip_id: slip.id, code: g.code, amount: g.amount }))
-      )
-      await supabase.from('gift_cards').insert(
-        gift_card_sales.map(g => ({
-          code:              g.code,
-          original_amount:   g.amount,
-          remaining_balance: g.amount,
-          issued_slip_id:    slip.id,
-        }))
-      )
+      // Gift card system on (migration 074): the DATABASE makes the number; the typed/random code from the old slip form is ignored.
+      // Off (or 074 not run): the old behaviour, so existing salons keep working.
+      let sold = null
+      try {
+        sold = []
+        for (const g of gift_card_sales) {
+          const r = await db._giftRpc('gift_card_issue', { p_amount: g.amount, p_buyer_name: g.buyer_name ?? null, p_buyer_phone: g.buyer_phone ?? null, p_slip: slip.id, p_sold_by: g.sold_by ?? null })
+          if (r.missing) { sold = null; break }
+          sold.push({ code: r.data, amount: g.amount })
+        }
+      } catch (e) {
+        if (/turned off/i.test(e.message)) sold = null
+        else return failed(e)
+      }
+      if (sold) {
+        const { error: gsErr } = await supabase.from('slip_gift_card_sales').insert(sold.map(g => ({ slip_id: slip.id, code: g.code, amount: g.amount })))
+        if (gsErr) return failed(gsErr)
+      } else {
+        await supabase.from('slip_gift_card_sales').insert(gift_card_sales.map(g => ({ slip_id: slip.id, code: g.code, amount: g.amount })))
+        await supabase.from('gift_cards').insert(gift_card_sales.map(g => ({ code: g.code, original_amount: g.amount, remaining_balance: g.amount, issued_slip_id: slip.id })))
+      }
     }
 
     return db.getSlip(slip.id)
@@ -1848,7 +2048,9 @@ export const db = {
   async voidSlip(id, reason) {
     const slip = await db.getSlip(id)
     if (!slip || slip.is_voided) return
+    await db.reverseGiftCardsForSlip(id) // refuses when the card this sale sold was already used
     await supabase.from('slips').update({ is_voided: true, void_reason: reason || null }).eq('id', id)
+    await db.revokeReferralForSlip(id)
 
     // Reverse loyalty credits earned — remove from client
     if ((slip.loyalty_credits_earned || 0) > 0 && slip.clientId) {
@@ -1909,13 +2111,16 @@ export const db = {
       .select('id')
       .eq('date', payload.date)
       .limit(1)
-    if (existing?.[0]) {
-      const { error } = await supabase.from('daily_closes').update(payload).eq('id', existing[0].id)
-      if (error) throw new Error(error.message)
-    } else {
-      const { error } = await supabase.from('daily_closes').insert(payload)
-      if (error) throw new Error(error.message)
+    const write = p => existing?.[0]
+      ? supabase.from('daily_closes').update(p).eq('id', existing[0].id)
+      : supabase.from('daily_closes').insert(p)
+    let { error } = await write(payload)
+    if (error && /cash_expense_lines|cash_counted|cash_mode|etransfer_checked/.test(error.message)) {
+      // migration 075 not run yet: save without the new columns
+      const { cash_expense_lines, cash_counted, cash_mode, etransfer_checked, ...rest } = payload // eslint-disable-line no-unused-vars
+      ;({ error } = await write(rest))
     }
+    if (error) throw new Error(error.message)
   },
 
   // ── Payroll ────────────────────────────────────────────────────────────────
@@ -1988,12 +2193,35 @@ export const db = {
   },
 
   // ── Gift Cards ─────────────────────────────────────────────────────────────
-  async lookupGiftCard(code) {
-    const { data } = await supabase.from('gift_cards').select('*').eq('code', code).maybeSingle()
-    return data
+  /** Call a gift card function (migration 074). { missing: true } when 074 has not been run; other errors throw. */
+  async _giftRpc(fn, args) {
+    const { data, error } = await supabase.rpc(fn, args)
+    if (error) {
+      if (/find the function|schema cache/i.test(error.message)) return { missing: true }
+      throw new Error(error.message)
+    }
+    return { data }
   },
 
-  async redeemGiftCard(code, amount) {
+  /** The number typed at the till: { found, invalid, code, status, remaining_balance, original_amount, buyer_name }. Wrong numbers count toward a one-minute lock. */
+  async checkGiftCard(code) {
+    const r = await db._giftRpc('gift_card_lookup', { p_code: String(code ?? '') })
+    if (r.missing) { // 074 not run: the old direct lookup
+      const { data } = await supabase.from('gift_cards').select('*').eq('code', String(code ?? '').trim()).maybeSingle()
+      return data ? { found: true, code: data.code, status: Number(data.remaining_balance) > 0 ? 'sold' : 'redeemed', remaining_balance: Number(data.remaining_balance), original_amount: Number(data.original_amount) } : { found: false }
+    }
+    const d = r.data ?? {}
+    return d.found ? { found: true, code: d.code, status: d.status, remaining_balance: Number(d.remaining), original_amount: Number(d.original), buyer_name: d.buyer_name ?? '' } : { found: false, invalid: !!d.invalid }
+  },
+
+  async lookupGiftCard(code) {
+    const c = await db.checkGiftCard(code)
+    return c.found ? c : null
+  },
+
+  async redeemGiftCard(code, amount, slipId = null) {
+    const r = await db._giftRpc('gift_card_redeem', { p_code: String(code), p_amount: amount, p_slip: slipId })
+    if (!r.missing) return
     const { data: card } = await supabase
       .from('gift_cards').select('remaining_balance').eq('code', code).maybeSingle()
     if (!card) throw new Error('Gift card not found')
@@ -2001,6 +2229,37 @@ export const db = {
     const { error } = await supabase
       .from('gift_cards').update({ remaining_balance: Math.max(0, newBal) }).eq('code', code)
     if (error) throw new Error(error.message)
+  },
+
+  /** A sale is being undone / voided: cancel the card it sold (refuses when already used) and give back what it took off other cards. */
+  async reverseGiftCardsForSlip(slipId) {
+    const v = await db._giftRpc('gift_card_void_for_slip', { p_slip: slipId })
+    if (v.missing) return false
+    await db._giftRpc('gift_card_restore_for_slip', { p_slip: slipId })
+    return true
+  },
+
+  /** The Gift cards tab (owner + manager): every card, newest first. */
+  async getGiftCards() {
+    const { data, error } = await supabase.from('gift_cards').select('*').order('created_at', { ascending: false }).limit(2000)
+    if (error) throw new Error(error.message)
+    return data ?? []
+  },
+  async getGiftCardEvents(cardId) {
+    const { data, error } = await supabase.from('gift_card_events').select('*').eq('card_id', cardId).order('created_at', { ascending: true })
+    if (error) throw new Error(error.message)
+    return data ?? []
+  },
+  /** Owner: refund what is left on a card (it can no longer be used). Returns the amount refunded. */
+  async refundGiftCard(cardId, note = '') {
+    const r = await db._giftRpc('gift_card_refund', { p_card: cardId, p_note: note })
+    if (r.missing) throw new Error('Run migration 074 in the database first.')
+    return Number(r.data)
+  },
+  /** Sum of unspent balances (what the salon still owes) + cards sold, for the tab and the daily close. */
+  async giftCardOutstanding() {
+    const { data } = await supabase.from('gift_cards').select('remaining_balance, status').in('status', ['sold', 'partial'])
+    return Math.round((data ?? []).reduce((s, c) => s + Number(c.remaining_balance || 0), 0) * 100) / 100
   },
 
   // ── Salon data reset (migration 034): IT arms in SQL, owner approves here ──

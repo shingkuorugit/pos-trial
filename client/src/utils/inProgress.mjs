@@ -81,3 +81,37 @@ export function runningTechs(appt, nowMs = Date.now()) {
   }
   return out
 }
+
+/** The stages of the In progress board, left to right. */
+export const VISIT_STAGES = ['expected', 'waiting', 'working', 'ready']
+
+/**
+ * Which stage a visit is in, so the board can group the cards:
+ *   ready    = Finish was pressed for everyone who was running (done, waiting to pay)
+ *   working  = being worked on (status started, or Start was pressed)
+ *   waiting  = Arrived was pressed (or status arrived), work not started
+ *   expected = booked / due, not here yet
+ */
+export function visitStage(appt, nowMs = Date.now()) {
+  if (!appt) return 'expected'
+  const started = appt.status === 'started' || !!appt.service_started_at
+  if (appt.service_end_marked && runningTechs(appt, nowMs).length === 0 && (started || appt.arrived_at)) return 'ready'
+  if (started) return 'working'
+  if (appt.arrived_at || appt.status === 'arrived') return 'waiting'
+  return 'expected'
+}
+
+/**
+ * How far through the booked time an in-service visit is: minutes since the service started (Start pressed, else the first booked
+ * start) against the total length of its services. null when it is not being worked on or has no length.
+ * -> { elapsedMin, totalMin, pct (0-100), over }
+ */
+export function serviceProgress(appt, nowMs = Date.now()) {
+  if (!appt || (appt.status !== 'started' && !appt.service_started_at)) return null
+  const items = (appt.items ?? []).filter(i => i.active !== false && i.start_at && i.end_at)
+  const totalMs = items.reduce((n, i) => n + Math.max(0, Date.parse(i.end_at) - Date.parse(i.start_at)), 0)
+  const startIso = appt.service_started_at || items.map(i => i.start_at).sort()[0]
+  if (!(totalMs > 0) || !startIso) return null
+  const elapsedMs = Math.max(0, nowMs - Date.parse(startIso))
+  return { elapsedMin: Math.floor(elapsedMs / 60000), totalMin: Math.round(totalMs / 60000), pct: Math.min(100, (elapsedMs / totalMs) * 100), over: elapsedMs > totalMs }
+}

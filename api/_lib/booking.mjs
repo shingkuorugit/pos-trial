@@ -28,11 +28,13 @@ import { parseEmailPrefs } from '../../client/src/utils/emailPrefs.mjs'
 import { brandFromSettings } from '../../client/src/utils/branding.mjs'
 import { normalizeGtmId } from '../../client/src/utils/tracking.mjs'
 import { normalizePhone } from '../../client/src/utils/phone.mjs'
+import { promoDiscount, codeUsable } from '../../client/src/utils/promo.mjs'
 import { legalInfoFromSettings, legalDocument } from '../../client/src/utils/legal.mjs'
 import { sendStaffNotification, sendClientEmail, emailConfigured } from './email.mjs'
 import { randomUUID } from 'node:crypto'
-import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, alertEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
+import { newCode, newLinkToken, codeHash, cleanCode, codeEmail, resetEmail, verifyLinkEmail, VERIFY_LINK_HOURS, alertEmail, CODE_MINUTES, RESET_MINUTES, MAX_CODE_ATTEMPTS } from './accountEmail.mjs'
 import { buildClientEmail, siteBaseUrl, salonLinks } from './clientEmail.mjs'
+import { makeWaitlist } from './waitlist.mjs'
 import {
   googleConfigured, newState, buildAuthUrl, redirectUri, stateCookie, clearStateCookie, readStateCookie, readIdToken, landingUrl, failUrl, GOOGLE_TOKEN_URL,
   cleanCtx, ctxCookie, clearCtxCookie, readCtxCookie,
@@ -48,6 +50,8 @@ const BOOK_LIMIT = { max: 5, windowMin: 60 }      // bookings per device per hou
 const LOOKUP_LIMIT = { max: 5, windowMin: 15 }    // wrong lookups per device per 15 min
 const CHANGE_LIMIT = { max: 5, windowMin: 60 }    // change requests per device per hour
 const CHANGE_MAX_CHARS = 500
+const CHECKIN_LIMIT = { max: 12, windowMin: 15 }  // wrong self check-in tries per device per 15 min
+const CHECKIN_EARLY_MIN = 60                     // self check-in opens this long before the booking
 const LOGIN_LIMIT = { max: 8, windowMin: 15 }     // wrong passwords per device (and per email) per 15 min
 const ACCOUNT_LIMIT = { max: 10, windowMin: 60 }  // account creations per device per hour
 const EMAIL_SEND_LIMIT = { max: 5, windowMin: 60 } // verification / email-change codes per account per hour
@@ -160,8 +164,15 @@ async function loadSettings(admin) {
     accountEmails: s.account_email_security === 'true',
     // "Continue with Google" for client accounts: owner switch (default OFF) AND the salon's Google keys
     googleSignin: s.google_signin === 'true',
+    // Self check-in page /checkin (Online booking -> rules, default OFF)
+    checkinOn: s.self_checkin_enabled === 'true',
+    // Waitlist (Online booking -> rules, default OFF): "Notify me if a time opens" (migration 071, api/_lib/waitlist.mjs)
+    waitlistOn: s.waitlist_enabled === 'true',
+    waitlistOfferMin: Math.min(1440, Math.max(5, num(s.waitlist_offer_minutes, 15))),
+    waitlistMaxOffers: Math.min(10, Math.max(1, num(s.waitlist_max_offers, 2))),
     // Loyalty balance on My Appointments (only while the salon's loyalty program is on)
     loyaltyOn: String(s.loyalty_enabled ?? '').toLowerCase() === 'true',
+    referralBonus: String(s.loyalty_enabled ?? '').toLowerCase() === 'true' ? Math.max(0, parseInt(s.referral_bonus_credits, 10) || 0) : 0,
     loyaltyValue: Math.max(0, Number.parseFloat(s.loyalty_credit_value) || 0),
     loyaltySpend: Math.max(0, Number.parseFloat(s.loyalty_spend_threshold) || 0),
     loyaltyGoal: Math.max(0, Math.floor(Number(s.loyalty_reward_goal) || 0)),
@@ -442,7 +453,7 @@ function normalizeGuests(raw, catalog, settings) {
         if (techId && !isAddon && !catalog.qualified.has(`${techId}:${svc.id}`)) {
           throw new PublicError(400, 'That team member is no longer available for this service. Please choose again.', 'STALE')
         }
-        return { serviceId: svc.id, techId, duration: svc.duration_min ?? 30, price: Number(svc.price) || 0, name: svc.name, isAddon }
+        return { serviceId: svc.id, techId, duration: svc.duration_min ?? 30, price: Number(svc.price) || 0, name: svc.name, category: svc.category || '', isAddon }
       }),
     }
   })
@@ -497,7 +508,32 @@ function sameName(a, b) {
  * in the other's "My Appointments". Staff see clients sharing a phone/email
  * under Clients → duplicates and can merge them if it's really one person.
  */
-async function findOrCreateClient(admin, { name, phone, email }) {
+/**
+ * The online promo behind a link token, with its discount for these guests' services.
+ * null = no token sent. A bad / used / expired token, or one that doesn't apply to the services, is a clear error.
+ */
+async function promoFor(admin, token, guests) {
+  const t = String(token ?? '').trim()
+  if (!t) return null
+  const gone = new PublicError(400, 'This offer is no longer available.', 'PROMO_GONE')
+  if (!/^[A-Za-z0-9_-]{20,200}$/.test(t)) throw gone
+  const { data: row } = await admin.from('promo_codes').select('*, promo:online_promos(*)').eq('token_hash', hashToken(t)).maybeSingle()
+  if (!row?.promo) throw gone
+  let heldBy = null
+  if (row.appointment_id) {
+    const { data: a } = await admin.from('appointments').select('status').eq('id', row.appointment_id).maybeSingle()
+    if (a && !['cancelled', 'no_show'].includes(a.status)) throw new PublicError(409, 'This offer has already been used for a booking.', 'PROMO_USED')
+    heldBy = row.appointment_id
+  }
+  if (!codeUsable({ ...row, appointment_id: heldBy ? null : row.appointment_id })) throw gone
+  const p = row.promo
+  const promo = { discountType: p.discount_type, discountValue: Number(p.discount_value), categories: p.categories ?? [] }
+  const discount = promoDiscount(promo, guests.flatMap(g => g.lines))
+  if (!(discount > 0)) throw new PublicError(400, 'This offer doesn\'t apply to the services you picked.', 'PROMO_NOT_APPLICABLE')
+  return { codeId: row.id, clientId: row.client_id, name: p.name, discount, allowLoyaltyStack: !!p.allow_loyalty_stack, heldBy, promo }
+}
+
+async function findClient(admin, { name, phone, email }) {
   const digits = phoneDigits(phone)
   const emailLike = String(email ?? '').replace(/[\\%_]/g, '\\$&')
   const [byPhone, byEmail] = await Promise.all([
@@ -507,6 +543,36 @@ async function findOrCreateClient(admin, { name, phone, email }) {
   const match =
     check(byPhone, 'clients').find(c => phoneDigits(c.phone) === digits && sameName(c.name, name)) ??
     check(byEmail, 'clients').find(c => sameName(c.name, name))
+  return match ?? null
+}
+
+/**
+ * "Referred by a friend" on /book (migration 073). Records referred_by_id ONLY for a genuinely new client (no paid visit, no completed or
+ * imported appointment, no referrer yet) and only for a referrer who is a real returning client (has a paid visit, a different phone and
+ * email). The reward itself is paid later, at checkout, on the new client's first PAID visit. Silent on purpose: it never says whether the
+ * number matched anyone, so it can't be used to look up who is a client. Never throws.
+ */
+async function applyReferral(admin, clientId, phone, email) {
+  try {
+    const digits = phoneDigits(phone)
+    if (digits.length < 10) return
+    const { data: me } = await admin.from('clients').select('id, phone, email, referred_by_id').eq('id', clientId).maybeSingle()
+    if (!me || me.referred_by_id || phoneDigits(me.phone) === digits) return
+    if (await hasVisits(admin, clientId)) return
+    const { count } = await admin.from('appointments').select('id', { count: 'exact', head: true }).eq('client_id', clientId).eq('status', 'completed')
+    if (count) return
+    const { data: cands } = await admin.from('clients').select('id, phone, email').ilike('phone', `%${digits.slice(-4)}`)
+    const ref = check({ data: cands }, 'clients').find(c => c.id !== clientId && phoneDigits(c.phone) === digits)
+    if (!ref) return
+    const mine = [normEmail(me.email ?? ''), normEmail(email ?? '')].filter(Boolean)
+    if (ref.email && mine.includes(normEmail(ref.email))) return
+    if (!(await hasVisits(admin, ref.id))) return
+    await admin.from('clients').update({ referred_by_id: ref.id }).eq('id', clientId)
+  } catch (e) { console.error('referral', e?.message) }
+}
+
+async function findOrCreateClient(admin, { name, phone, email }) {
+  const match = await findClient(admin, { name, phone, email })
   if (match) {
     // Fill a blank email only for a client with no visits yet: on a client with history, an email typed by
     // whoever knows their name + phone must not become "theirs" (it would unlock an online account).
@@ -619,10 +685,25 @@ async function issueEmailToken(admin, { accountId, purpose, email }) {
 }
 
 /** Emails a verify / change code. Awaited by callers: Vercel freezes the function once the response is sent. */
-async function sendAccountCode(admin, { accountId, purpose, email }) {
+async function sendAccountCode(admin, { accountId, purpose, email, baseUrl = null }) {
   const settings = await loadSettings(admin)
   const code = await issueEmailToken(admin, { accountId, purpose, email })
-  await sendClientEmail({ to: email, salonName: settings.salonName, ...codeEmail({ salonName: settings.salonName, code, purpose }) })
+  // A verify code can also carry a one-tap link (24 h, single use)
+  const url = baseUrl && purpose === 'verify' ? `${baseUrl}/book/verify?t=${encodeURIComponent(await issueVerifyLink(admin, accountId, email))}` : null
+  await sendClientEmail({ to: email, salonName: settings.salonName, ...codeEmail({ salonName: settings.salonName, code, purpose, url }) })
+}
+
+/** A one-tap verify-email link token for this account + address (older unused ones stop working). Migration 069. */
+export async function issueVerifyLink(admin, accountId, email) {
+  const token = newLinkToken()
+  await admin.from('client_email_tokens').update({ used_at: new Date().toISOString() })
+    .eq('account_id', accountId).eq('purpose', 'verifylink').is('used_at', null)
+  const { error } = await admin.from('client_email_tokens').insert({
+    account_id: accountId, purpose: 'verifylink', email, secret_hash: hashToken(token),
+    expires_at: new Date(Date.now() + VERIFY_LINK_HOURS * 3600000).toISOString(),
+  })
+  if (error) throw new Error(`verify link insert: ${error.message}`)
+  return token
 }
 
 /** Checks a typed code against the newest unused one; throws a friendly error, counts wrong tries. */
@@ -713,9 +794,12 @@ export function summarize(appt, techMap, allTechs, taxRate = 0) {
   // Custom-price ("TBD") services aren't in this subtotal; their tax is added
   // at checkout along with their price — same as the tax-TBD display rule below.
   const subtotal = items.reduce((s, it) => s + (Number(it.price) || 0), 0)
-  const taxAmount = round2(subtotal * taxRate)
+  const promoDiscount = Math.min(round2(Number(appt.promo_discount) || 0), subtotal)
+  const taxAmount = round2((subtotal - promoDiscount) * taxRate)
   return {
     code: appt.booking_code ?? null,
+    promoName: promoDiscount > 0 ? (appt.promo_name || 'Promo') : null,
+    promoDiscount,
     // Open change request (migration 030); handled ones aren't shown to the client
     changeRequest: appt.change_request && !appt.change_request_handled_at
       ? { message: appt.change_request, at: appt.change_requested_at }
@@ -727,7 +811,7 @@ export function summarize(appt, techMap, allTechs, taxRate = 0) {
     subtotal,
     taxRate,
     taxAmount,
-    total: round2(subtotal + taxAmount),
+    total: round2(subtotal - promoDiscount + taxAmount),
     guests,
   }
 }
@@ -899,10 +983,32 @@ function publicBrand(b) {
   }
 }
 
+// ── Waitlist (api/_lib/waitlist.mjs gets what it needs from here, so there is no circular import) ──
+const wl = makeWaitlist({
+  PublicError, loadSettings, loadCatalog, normalizeGuests, computeSlots, bookingWindow, planAt, itemRows, insertItems, applyMoves,
+  findOrCreateClient, findClient, validCustomer, summarize, notifyStaff, emailBodyFor, salonFor, loadForChange, canChange, allTechNames, guestsFromAppointment,
+  overLimit, recordHit, clientIp, isStaff, publicBrand,
+})
+/** The online menu exactly as /book sees it (services with add-ons, techs with their services), for emails that link to a rebook. */
+export function onlineMenu(admin, req) { return actions.config(admin, {}, req) }
+/** Email "Take this time" for the given dates (after a cancellation or move). Never throws. */
+export const kickWaitlist = wl.kick
+/** Staff waitlist actions for /api/notify (staff + role already verified there). */
+export const staffWaitlistAction = wl.staffAction
+
+// The salon day a booking starts on (for "a time opened up" after it is cancelled or moved)
+function apptDate(appt) {
+  const ms = Math.min(...(appt.items ?? []).map(i => Date.parse(i.start_at)))
+  return Number.isFinite(ms) ? utcToSalon(new Date(ms)).date : null
+}
+
 // ── Actions ─────────────────────────────────────────────────────────────────
 const actions = {
-  async config(admin) {
+  ...wl.actions,
+  async config(admin, _body, req) {
     const settings = await loadSettings(admin)
+    // Offers nobody answered in time: offer those times to the next people (no timer needed, the booking page is visited often)
+    if (settings.waitlistOn) await wl.recheck(admin, settings, req)
     // `brand` is sent even when booking is off, so the "unavailable" page is styled too.
     const brand = publicBrand(settings.brand)
     const tracking = { gtmId: settings.gtmId, currency: settings.currency }
@@ -924,9 +1030,12 @@ const actions = {
       cutoffHours: settings.cutoffHours,
       taxRate: settings.taxRate,
       // "+N credits with this visit" on the confirmation (only while the loyalty program is on)
+      referral: settings.referralBonus > 0, // "Referred by a friend?" box on the details step (new clients; the bonus is paid at checkout)
       loyalty: settings.loyaltyOn && settings.loyaltySpend > 0 ? { spend: settings.loyaltySpend, value: settings.loyaltyValue, goal: settings.loyaltyGoal } : null,
       today: w.today,
       lastDate: w.lastDate,
+      waitlist: settings.waitlistOn && emailConfigured(),
+      waitlistMinutes: settings.waitlistOfferMin,
       services: sortServices(catalog.services, settings.categoryOrder).map(s => ({
         id: s.id, name: s.name, category: s.category, price: Number(s.price) || 0, duration: s.duration_min ?? 30,
         description: typeof s.description === 'string' ? s.description.slice(0, 300) : '',
@@ -973,7 +1082,9 @@ const actions = {
     if (!date) throw new PublicError(400, 'Please pick a date.')
     const assignment = await planAt(admin, catalog, settings, guests, date, body.start, null, validMaxStay(body.maxStay, guests))
     const rows = itemRows(null, guests, assignment, date, settings.flexAny)
-    return { plan: summarize({ customer_name: 'Yourself', status: 'booked', items: rows }, catalog.techMap, new Map(), settings.taxRate) }
+    // A preview never fails because of the offer (expired, used, wrong person): it just shows the normal price; booking itself is strict
+    const promo = await promoFor(admin, body.promoToken, guests).catch(() => null)
+    return { plan: summarize({ customer_name: 'Yourself', status: 'booked', items: rows, promo_name: promo?.name, promo_discount: promo?.discount }, catalog.techMap, new Map(), settings.taxRate) }
   },
 
   async book(admin, body, req) {
@@ -993,10 +1104,28 @@ const actions = {
     const assignment = await planAt(admin, catalog, settings, guests, date, body.start, null, validMaxStay(body.maxStay, guests))
     const total = guests.reduce((s, g) => s + g.lines.reduce((x, l) => x + l.price, 0), 0)
     const status = settings.threshold > 0 && total > settings.threshold ? 'pending' : 'booked'
-    const name = `${customer.firstName} ${customer.lastName}`
-    const clientId = await findOrCreateClient(admin, { name, phone: customer.phone, email: customer.email })
+    const typedName = `${customer.firstName} ${customer.lastName}`
+    let name = typedName
+    // Signed in and not booking for someone else: the visit belongs to THEIR client record, whatever name / phone / email is on the form
+    // (the typed phone and email stay on the appointment as the contact for this booking). A bad or expired session just falls back to matching.
+    // Booking for someone else while signed in: the visit, credits and visit count still go to the BOOKER; the appointment carries the
+    // guest's own name / phone / email (the calendar shows "Guest of <booker>"). Staff split it off to the guest's own profile if they ask.
+    let ownClient = null
+    if (body.session) {
+      try { ownClient = (await loadSession(admin, body.session)).client } catch { ownClient = null }
+      if (ownClient?.name && body.forSomeoneElse !== true) name = String(ownClient.name).trim()
+    }
+    // Online promo: personal and single-use. It must be the client the offer was emailed to (checked BEFORE a new client could be created).
+    const promo = await promoFor(admin, body.promoToken, guests)
+    if (promo) {
+      const who = ownClient ?? await findClient(admin, { name, phone: customer.phone, email: customer.email })
+      if (!who || who.id !== promo.clientId) throw new PublicError(403, 'This offer was sent to a different client. Please book with the same name and email it was sent to, or book without the offer.', 'PROMO_CLIENT')
+    }
+    const clientId = ownClient ? ownClient.id : await findOrCreateClient(admin, { name, phone: customer.phone, email: customer.email })
     // Ticked "Send me news and offers" (never unticks an earlier yes)
     if (body.marketingOptIn === true) await setMarketing(admin, clientId, true, 'online')
+    // Referred by a friend (new clients only; see applyReferral)
+    if (body.referrerPhone && settings.referralBonus > 0) await applyReferral(admin, clientId, String(body.referrerPhone), customer.email)
 
     const { data: appt, error } = await admin.from('appointments').insert({
       client_id: clientId,
@@ -1008,14 +1137,24 @@ const actions = {
       total_price: total,
       customer_notes: customer.notes || null,
       seen_by_staff: false,
+      ...(promo ? { promo_code_id: promo.codeId, promo_name: promo.name, promo_discount: promo.discount, promo_loyalty_stack: promo.allowLoyaltyStack } : {}),
     }).select('*').single()
     if (error) throw new Error(`appointment insert: ${error.message}`)
+    if (promo) {
+      // Reserve the code for this booking (first booking wins; a cancelled booking frees it again)
+      const held = await admin.from('promo_codes').update({ appointment_id: appt.id }).eq('id', promo.codeId).is('redeemed_at', null)
+        .or(promo.heldBy ? `appointment_id.is.null,appointment_id.eq.${promo.heldBy}` : 'appointment_id.is.null').select('id')
+      if (held.error || !held.data?.length) {
+        await admin.from('appointments').delete().eq('id', appt.id)
+        throw new PublicError(409, 'This offer was just used. Please book without it.', 'PROMO_USED')
+      }
+    }
 
     const rows = itemRows(appt.id, guests, assignment, date, settings.flexAny)
     await applyMoves(admin, assignment.moves, catalog.techMap)
     const ins = await insertItems(admin, rows)
     if (ins.error) {
-      await admin.from('appointments').delete().eq('id', appt.id)
+      await admin.from('appointments').delete().eq('id', appt.id) // the FK frees a reserved promo code
       if (ins.error.code === '23P01') throw new PublicError(409, 'Sorry, that time was just taken. Please pick another time.', 'TAKEN')
       throw new Error(`items insert: ${ins.error.message}`)
     }
@@ -1043,7 +1182,26 @@ const actions = {
       email: customer.email,
       // Whether a confirmation email went out (the client confirmation switch + "confirmed" type on, Resend set up)
       emailed: !settings.clientEmailsBlocked && !!customer.email && settings.emailPrefs?.client_confirm === true && emailConfigured(),
+      // Always the same answer when a referral was typed (never reveals whether it was accepted)
+      referralNoted: !!(body.referrerPhone && settings.referralBonus > 0),
     }
+  },
+
+  /** What a promo link offers (shown on /book before anything is picked). Never says whose it is. */
+  async 'promo-info'(admin, body) {
+    const t = String(body.token ?? '').trim()
+    if (!/^[A-Za-z0-9_-]{20,200}$/.test(t)) return { valid: false }
+    const { data: row } = await admin.from('promo_codes').select('*, promo:online_promos(*)').eq('token_hash', hashToken(t)).maybeSingle()
+    if (!row?.promo) return { valid: false }
+    let heldBy = null
+    if (row.appointment_id) {
+      const { data: a } = await admin.from('appointments').select('status').eq('id', row.appointment_id).maybeSingle()
+      if (a && !['cancelled', 'no_show'].includes(a.status)) return { valid: false, reason: 'used' }
+      heldBy = row.appointment_id
+    }
+    if (!codeUsable({ ...row, appointment_id: heldBy ? null : row.appointment_id })) return { valid: false, reason: row.redeemed_at ? 'used' : 'expired' }
+    const p = row.promo
+    return { valid: true, promo: { name: p.name, discountType: p.discount_type, discountValue: Number(p.discount_value), categories: p.categories ?? [], allowLoyaltyStack: !!p.allow_loyalty_stack, expires: row.expires_at } }
   },
 
   async lookup(admin, body, req) {
@@ -1397,15 +1555,50 @@ const actions = {
   },
 
   // ── Email verification (self-made accounts), email change, forgotten password (migration 047) ──
-  async 'account-verify-send'(admin, body) {
+  async 'account-verify-send'(admin, body, req) {
     const acct = await loadSession(admin, body.session)
     if (acct.email_verified_at) return { ok: true, alreadyVerified: true }
     if (!accountEmailsOn(await loadSettings(admin))) throw new PublicError(503, 'This salon cannot send emails yet. Please call the salon.')
     const key = `verify-send:${acct.id}`
     if (await overLimit(admin, key, EMAIL_SEND_LIMIT)) throw new PublicError(429, 'Too many codes requested. Please try again in an hour.')
     await recordHit(admin, key)
-    await sendAccountCode(admin, { accountId: acct.id, purpose: 'verify', email: acct.email })
+    let baseUrl = null
+    try { baseUrl = siteBaseUrl(req) } catch { /* no link, code only */ }
+    await sendAccountCode(admin, { accountId: acct.id, purpose: 'verify', email: acct.email, baseUrl })
     return { ok: true }
+  },
+
+  /** Client asks for a verify LINK only (works even when the salon hasn\'t switched on account security emails; needs email sending set up). */
+  async 'account-verify-link-send'(admin, body, req) {
+    const acct = await loadSession(admin, body.session)
+    if (acct.email_verified_at) return { ok: true, alreadyVerified: true }
+    if (!emailConfigured()) throw new PublicError(503, 'This salon cannot send emails yet. Please call the salon.')
+    const key = `verify-send:${acct.id}`
+    if (await overLimit(admin, key, EMAIL_SEND_LIMIT)) throw new PublicError(429, 'Too many requests. Please try again in an hour.')
+    await recordHit(admin, key)
+    const settings = await loadSettings(admin)
+    const token = await issueVerifyLink(admin, acct.id, acct.email)
+    await sendClientEmail({ to: acct.email, salonName: settings.salonName, ...verifyLinkEmail({ salonName: settings.salonName, url: `${siteBaseUrl(req)}/book/verify?t=${encodeURIComponent(token)}` }) })
+    return { ok: true }
+  },
+
+  /** /book/verify?t=<token>: the one-tap link from the verify email. No login needed; the token is the proof. */
+  async 'account-verify-link'(admin, body) {
+    const settings = await loadSettings(admin)
+    const base = { salonName: settings.salonName, brand: publicBrand(settings.brand) }
+    const t = String(body.token ?? '')
+    const gone = new PublicError(400, 'This link has expired or was already used. Sign in and ask for a new one, or ask the salon.', 'LINK_GONE')
+    if (!validSessionToken(t)) throw gone
+    const { data: row } = await admin.from('client_email_tokens').select('*, account:client_accounts(id, email, email_verified_at)')
+      .eq('purpose', 'verifylink').eq('secret_hash', hashToken(t)).maybeSingle()
+    if (!row?.account) throw gone
+    if (row.account.email_verified_at && row.account.email === row.email) return { ...base, ok: true, already: true }
+    if (row.used_at || Date.parse(row.expires_at) < Date.now() || row.account.email !== row.email) throw gone
+    const { data: claimed } = await admin.from('client_email_tokens').update({ used_at: new Date().toISOString() }).eq('id', row.id).is('used_at', null).select('id')
+    if (!claimed?.length) throw gone
+    const { error } = await admin.from('client_accounts').update({ email_verified_at: new Date().toISOString() }).eq('id', row.account.id)
+    if (error) throw new Error(`verify: ${error.message}`)
+    return { ...base, ok: true }
   },
 
   async 'account-verify'(admin, body) {
@@ -1550,7 +1743,7 @@ const actions = {
     return { changeRequest: { message, at } }
   },
 
-  async cancel(admin, body) {
+  async cancel(admin, body, req) {
     const settings = await loadSettings(admin)
     const appt = await loadForChange(admin, body)
     if (appt.status === 'cancelled') return { ok: true }
@@ -1563,6 +1756,7 @@ const actions = {
       cancel_reason: 'Cancelled by client online', seen_by_staff: false,
     }).eq('id', appt.id)
     if (error) throw new Error(error.message)
+    await admin.from('promo_codes').update({ appointment_id: null }).eq('appointment_id', appt.id).is('redeemed_at', null) // frees the offer
     await notifyStaff(settings, 'staff_cancel', {
       subject: `Cancelled — ${appt.customer_name || 'booking'}${appt.booking_code ? ` (${appt.booking_code})` : ''}`,
       text: [
@@ -1578,7 +1772,65 @@ const actions = {
     await notifyClient(settings, 'client_cancel', appt.customer_email, buildClientEmail({
       kind: 'cancelled', summary: summarize(appt, new Map(), new Map(), settings.taxRate), appt, salon: salonFor(settings),
     }))
+    await wl.kick(admin, [apptDate(appt)], req) // the time is open again: tell the waitlist
     return { ok: true }
+  },
+
+  /** Self check-in page (/checkin): is it on, and the salon's look. */
+  async 'checkin-config'(admin) {
+    const settings = await loadSettings(admin)
+    return { enabled: settings.checkinOn, salonName: settings.salonName, brand: publicBrand(settings.brand), phone: settings.phone || null, earlyMin: CHECKIN_EARLY_MIN }
+  },
+
+  /**
+   * "I'm here": phone + first name find today's booking and mark it arrived (calendar + Checkout "In progress" show it).
+   * Only today's bookings, from CHECKIN_EARLY_MIN before the start until the visit would be over. Reveals only the
+   * time and who it is with. Wrong tries count toward a per-device limit.
+   */
+  async checkin(admin, body, req) {
+    const settings = await loadSettings(admin)
+    if (!settings.checkinOn) throw new PublicError(403, 'Self check-in is not available right now. Please see the front desk.')
+    const ipKey = `checkin:${clientIp(req)}`
+    if (!(await isStaff(admin, req)) && await overLimit(admin, ipKey, CHECKIN_LIMIT)) throw new PublicError(429, 'Too many tries. Please see the front desk.')
+    const digits = phoneDigits(body.phone)
+    const first = normName(body.firstName).split(' ')[0]
+    if (digits.length < 6 || !first) throw new PublicError(400, 'Enter your phone number and first name.')
+    const today = utcToSalon(new Date()).date
+    const { data: dayItems } = await admin.from('appointment_items').select('appointment_id')
+      .gte('start_at', salonToUtc(today, 0).toISOString()).lt('start_at', salonToUtc(today, 1440).toISOString()).eq('active', true).limit(3000)
+    const ids = [...new Set((dayItems ?? []).map(i => i.appointment_id))]
+    const mine = []
+    for (let i = 0; i < ids.length; i += 200) {
+      const rows = check(await admin.from('appointments').select('*, items:appointment_items(*)').in('id', ids.slice(i, i + 200)).in('status', ['pending', 'booked', 'arrived']), 'checkin')
+      for (const a of rows) {
+        if (phoneDigits(a.customer_phone) === digits && normName(a.customer_name).split(' ')[0] === first) mine.push(a)
+      }
+    }
+    const techs = await allTechNames(admin)
+    const now = Date.now()
+    const results = []
+    for (const a of mine) {
+      const items = (a.items ?? []).filter(it => it.active !== false)
+      if (!items.length) continue
+      const startMs = Math.min(...items.map(it => Date.parse(it.start_at)))
+      const endMs = Math.max(...items.map(it => Date.parse(it.end_at)))
+      if (now > endMs) continue
+      const time = utcToSalon(new Date(startMs)).minutes
+      if (a.status === 'pending') { results.push({ state: 'pending', time }); continue }
+      if (now < startMs - CHECKIN_EARLY_MIN * 60000) { results.push({ state: 'early', time, from: utcToSalon(new Date(startMs - CHECKIN_EARLY_MIN * 60000)).minutes }); continue }
+      const withNames = [...new Set(items.filter(it => !it.flexible).map(it => techs.get(it.tech_id)?.name).filter(Boolean))]
+      if (a.status === 'booked') {
+        let upd = await admin.from('appointments').update({ status: 'arrived', arrived_at: new Date().toISOString() }).eq('id', a.id).eq('status', 'booked')
+        if (upd.error && /arrived_at/.test(upd.error.message ?? '')) upd = await admin.from('appointments').update({ status: 'arrived' }).eq('id', a.id).eq('status', 'booked')
+        if (upd.error) throw new Error(`checkin: ${upd.error.message}`)
+      }
+      results.push({ state: a.status === 'arrived' ? 'already' : 'ok', time, techs: withNames })
+    }
+    if (!results.length) {
+      await recordHit(admin, ipKey)
+      throw new PublicError(404, "We couldn't find a booking for you today with that phone number and first name. Please see the front desk.")
+    }
+    return { results, firstName: nameCase(first) }
   },
 
   async 'reschedule-availability'(admin, body) {
@@ -1601,6 +1853,7 @@ const actions = {
     const catalog = await loadCatalog(admin)
     const guests = guestsFromAppointment(appt, catalog)
     const assignment = await planAt(admin, catalog, settings, guests, date, body.start, appt.id, validMaxStay(body.maxStay, guests))
+    const oldDate = apptDate(appt)
 
     // Swap items safely: switch old ones off → insert new → delete old
     const oldIds = appt.items.map(i => i.id)
@@ -1626,6 +1879,7 @@ const actions = {
       kind: 'rescheduled', summary, appt, salon: salonFor(settings), baseUrl: siteBaseUrl(req),
       claim: appt.client_id && !(await hasAccount(admin, appt.client_id)) && await bookingEmailMatchesClient(admin, appt) ? claimFor(settings, summary) : null,
     }))
+    if (oldDate) await wl.kick(admin, [oldDate], req) // their old time is open: tell the waitlist
     // The caller already proved the booking ID (loadForChange), so it's fine to return it
     return { token: appt.manage_token, canChange: true, canCancel: true, ...summary }
   },
@@ -1794,12 +2048,33 @@ async function icsFile(admin, token, res) {
   }
 }
 
+/** /api/booking?review=<token>: record the first open and send the client to the salon's review page (set in Clients -> Reviews). */
+async function reviewRedirect(admin, token, res) {
+  try {
+    if (!UUID_RE.test(String(token))) return res.status(404).send('Link not found.')
+    const { data: row } = await admin.from('review_requests').select('id, opened_at').eq('token', token).maybeSingle()
+    const { data: set } = await admin.from('app_settings').select('value').eq('key', 'review_google_url').maybeSingle()
+    const url = String(set?.value ?? '').trim()
+    if (!row || !/^https:\/\/\S+$/i.test(url)) return res.status(404).send('Link not found.')
+    if (!row.opened_at) await admin.from('review_requests').update({ opened_at: new Date().toISOString() }).eq('id', row.id)
+    res.statusCode = 302
+    res.setHeader('Location', url)
+    return res.end()
+  } catch (err) {
+    console.error('[booking] review redirect', err)
+    return res.status(500).send('Something went wrong.')
+  }
+}
+
 export function createBookingHandler(getAdmin) {
   return async function bookingHandler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
     if (req.method === 'GET') {
       const ics = req.query?.ics ?? new URL(req.url ?? '/', 'http://x').searchParams.get('ics')
       if (ics) return icsFile(getAdmin(), ics, res)
+      // Review-request email button: note that it was opened, then go to the salon's own Google review page
+      const review = req.query?.review ?? new URL(req.url ?? '/', 'http://x').searchParams.get('review')
+      if (review) return reviewRedirect(getAdmin(), review, res)
       return googleRedirect(getAdmin(), req, res)
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })

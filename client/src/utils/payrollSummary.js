@@ -27,7 +27,7 @@ export function summarizePayroll(techs, slips) {
     for (const slip of live) {
       let touched = false
       for (const li of slip.line_items ?? []) {
-        if (li.techId === tech.id) { revenue += Number(li.price) || 0; touched = true }
+        if (li.techId === tech.id) { revenue += Number(slip.commission_basis === 'after' ? li.commission_base : li.price) || 0; touched = true }
       }
       for (const tp of slip.tips ?? []) {
         if (tp.techId === tech.id) { cashTips += Number(tp.cash_tip) || 0; cardTips += Number(tp.card_tip) || 0; touched = true }

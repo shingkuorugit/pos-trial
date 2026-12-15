@@ -22,6 +22,28 @@ function CodeEntry({ onSubmit, busy, label }) {
   )
 }
 
+/** Always shown next to the account email: Verified, or Unverified with a button that emails a verify link + code. */
+export function EmailStatus({ verified, emailEnabled }) {
+  const [sending, setSending] = useState(false)
+  const [sent, setSent] = useState(false)
+  const [error, setError] = useState('')
+  async function send() {
+    setSending(true); setError('')
+    try { await bookingApi(emailEnabled ? 'account-verify-send' : 'account-verify-link-send', { session: getSession() }); setSent(true) } catch (err) { setError(err.message) }
+    setSending(false)
+  }
+  if (verified) return <span className="inline-flex items-center gap-1 text-xs font-semibold text-green-700 bg-green-50 rounded-full px-2 py-0.5"><Check size={12} /> Verified</span>
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="text-xs font-semibold text-amber-800 bg-amber-50 rounded-full px-2 py-0.5">Unverified</span>
+      {sent
+        ? <span className="text-xs text-green-700">Check your email and tap the link{emailEnabled ? ' (or enter the code)' : ''}.</span>
+        : <button type="button" onClick={send} disabled={sending} className="text-xs font-semibold text-pink-700 hover:underline disabled:opacity-60">{sending ? 'Sending…' : 'Verify email'}</button>}
+      {error && <span className="text-xs text-red-600">{error}</span>}
+    </span>
+  )
+}
+
 /** Shown on My Appointments until the account's email is verified (migration 047). */
 export function VerifyEmailCard({ email, onVerified }) {
   const [sent, setSent] = useState(false)

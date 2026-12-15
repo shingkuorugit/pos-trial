@@ -4,9 +4,10 @@ import { db } from '../lib/db.js'
 import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { fmt, calcTax, calcTotal, calcCommission, torontoToday } from '../utils/calculations.js'
-import { Plus, Eye, AlertCircle, ChevronLeft, ChevronRight, Upload, Download, X, CheckCircle } from 'lucide-react'
+import { Search, Plus, Eye, AlertCircle, ChevronLeft, ChevronRight, Upload, Download, X, CheckCircle } from 'lucide-react'
 import { isFrontDesk } from '../utils/roles.js'
 import * as XLSX from 'xlsx'
+import { PAY_KINDS, kindsOf, tipsOf, filterSlips, sortSlips } from '../utils/slipFilter.mjs'
 
 function addDays(dateStr, n) {
   const d = new Date(dateStr + 'T12:00:00')
@@ -20,7 +21,8 @@ function addDays(dateStr, n) {
 
 export default function SlipList() {
   const { user, role } = useAuth()
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
+  const vi = lang === 'vi'
   const isOwner   = role === 'owner'
   const isManager = role === 'manager' || isOwner
   const seesAll   = isFrontDesk(role)
@@ -30,6 +32,11 @@ export default function SlipList() {
   const [selectedDate, setSelectedDate] = useState(TODAY)
   const [allSlips,     setAllSlips]     = useState([])
   const [loading,      setLoading]      = useState(true)
+  const [q, setQ] = useState('')
+  const [kind, setKind] = useState('')
+  const [sortBy, setSortBy] = useState('newest')
+  const [onlyTips, setOnlyTips] = useState(false)
+  const [onlyDiscount, setOnlyDiscount] = useState(false)
 
   const [showBatch,    setShowBatch]    = useState(false)
   const [batchDate,    setBatchDate]    = useState(TODAY)
@@ -58,8 +65,10 @@ export default function SlipList() {
   const slips = useMemo(() => {
     let list = allSlips
     if (!seesAll) list = list.filter(s => s.created_by === user.id)
-    return list.sort((a, b) => b.created_at.localeCompare(a.created_at))
+    return list
   }, [allSlips, seesAll, user.id])
+  const shown = useMemo(() => sortSlips(filterSlips(slips, { q, kind, onlyTips, onlyDiscount }), sortBy), [slips, q, kind, onlyTips, onlyDiscount, sortBy])
+  const filtering = !!(q || kind || onlyTips || onlyDiscount)
 
   const activeSlips    = slips.filter(s => !s.is_voided)
   const totalRevenue   = activeSlips.reduce((sum, s) => sum + (s.subtotal || 0), 0)
@@ -558,6 +567,41 @@ export default function SlipList() {
         </div>
       </div>
 
+      {!loading && slips.length > 0 && (
+        <div className="mb-4 flex flex-col gap-3">
+          <div className="flex gap-3">
+            <div className="relative flex-1">
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input value={q} onChange={e => setQ(e.target.value)} placeholder={vi ? 'Lọc theo khách, thợ, dịch vụ, loại thanh toán hoặc số tiền…' : 'Filter by client, tech, service, payment type or amount…'}
+                className="w-full border border-gray-200 rounded-xl pl-9 pr-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500" />
+            </div>
+            <select value={sortBy} onChange={e => setSortBy(e.target.value)} className="border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white">
+              <option value="newest">{vi ? 'Mới nhất' : 'Newest first'}</option>
+              <option value="oldest">{vi ? 'Cũ nhất' : 'Oldest first'}</option>
+              <option value="high">{vi ? 'Cao nhất' : 'Highest total'}</option>
+              <option value="low">{vi ? 'Thấp nhất' : 'Lowest total'}</option>
+            </select>
+          </div>
+          <div className="flex flex-wrap gap-2 items-center">
+            <button type="button" onClick={() => setKind('')} className={`px-3 py-1.5 rounded-full text-xs font-medium border ${kind === '' ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-600 border-gray-200'}`}>{vi ? 'Tất cả' : 'All'} ({activeSlips.length})</button>
+            {PAY_KINDS.map(k => {
+              const list = activeSlips.filter(sl => (sl[k.field] || 0) > 0)
+              if (!list.length) return null
+              const total = list.reduce((a, sl) => a + (sl[k.field] || 0), 0)
+              return (
+                <button key={k.key} type="button" onClick={() => setKind(kind === k.key ? '' : k.key)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium border ${kind === k.key ? 'ring-2 ring-offset-1 ring-gray-800' : ''} ${k.badge} border-transparent`}>
+                  {vi ? k.vi : k.en} ({list.length}) · {fmt(total)}
+                </button>
+              )
+            })}
+            <label className="flex items-center gap-1.5 text-xs text-gray-600 ml-2"><input type="checkbox" checked={onlyTips} onChange={e => setOnlyTips(e.target.checked)} className="accent-pink-600" />{vi ? 'Có tip' : 'With tips'}</label>
+            <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={onlyDiscount} onChange={e => setOnlyDiscount(e.target.checked)} className="accent-pink-600" />{vi ? 'Có giảm giá' : 'Discounted'}</label>
+            {filtering && <span className="text-xs text-gray-500 ml-auto">{shown.length} / {slips.length}{shown.length ? ' · ' + fmt(shown.filter(x => !x.is_voided).reduce((a, x) => a + (x.total || 0), 0)) : ''}</span>}
+          </div>
+        </div>
+      )}
+
       {loading ? (
         <div className="bg-white rounded-xl border border-gray-200 p-12 text-center text-gray-400 text-sm">
           Loading…
@@ -574,7 +618,8 @@ export default function SlipList() {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          {slips.map(slip => {
+          {shown.length === 0 && <p className="text-center text-sm text-gray-400 py-8">{vi ? 'Không có giao dịch nào khớp.' : 'No transactions match.'}</p>}
+          {shown.map(slip => {
             const techMap = {}
             slip.line_items?.forEach(li => {
               if (!techMap[li.techId]) techMap[li.techId] = { name: li.techName, services: [], revenue: 0, tip: 0 }
@@ -586,17 +631,22 @@ export default function SlipList() {
             })
             const techLines = Object.values(techMap)
             const multiTech = techLines.length > 1
+            const kinds = kindsOf(slip)
+            const tipTotal = tipsOf(slip)
+            const tint = !slip.is_voided && kinds.length === 1 ? kinds[0].card : 'bg-white border-gray-200'
             return (
               <Link
                 key={slip.id}
                 to={`/slips/${slip.id}`}
-                className={`bg-white rounded-xl border p-4 flex items-center gap-4 hover:border-pink-200 hover:shadow-sm transition-all ${
-                  slip.is_voided ? 'opacity-50 border-gray-200' : 'border-gray-200'
+                className={`rounded-xl border p-4 flex items-center gap-4 hover:border-pink-300 hover:shadow-sm transition-all ${tint} ${
+                  slip.is_voided ? 'opacity-50' : ''
                 }`}
               >
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-0.5">
                     <span className="font-medium text-gray-900 truncate">{slip.clientName || 'Walk-in'}</span>
+                    {kinds.map(k => <span key={k.key} className={`text-xs px-2 py-0.5 rounded-full shrink-0 font-medium ${k.badge}`}>{vi ? k.vi : k.en}{kinds.length > 1 ? ` ${fmt(slip[k.field])}` : ''}</span>)}
+                    {(slip.gift_card_sales || []).length > 0 && <span className="text-xs px-2 py-0.5 rounded-full shrink-0 font-medium bg-purple-100 text-purple-700">{vi ? 'Bán thẻ quà tặng' : 'Gift card sold'}</span>}
                     {slip.is_voided && (
                       <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full shrink-0">Voided</span>
                     )}
@@ -613,7 +663,8 @@ export default function SlipList() {
                   )}
                 </div>
                 <div className="text-right shrink-0">
-                  <p className="font-semibold text-gray-900">{fmt(slip.total)}</p>
+                  <p className="font-semibold text-gray-900">{fmt((slip.total || 0) + tipTotal + (slip.gift_card_sales_total || 0))}</p>
+                  {tipTotal > 0 && <p className="text-xs text-gray-500">{vi ? 'Tip' : 'Tips'} {fmt(tipTotal)}</p>}
                   <p className="text-xs text-gray-400">
                     {slip.line_items?.length ?? 0} {slip.line_items?.length !== 1 ? t.slips_services : t.slips_service}
                   </p>

@@ -107,9 +107,11 @@ function hashIndex(id) {
 
 /**
  * Map appointmentId → colour. Stable per appointment (hash of its id), but if
- * that colour is already used by another appointment overlapping in time, the
- * next free colour is taken so neighbours never look like one booking.
+ * that colour is already used by another appointment overlapping in time OR
+ * touching it (back to back, e.g. two walk-ins on the same tech), the next free
+ * colour is taken so neighbours never look like one booking.
  */
+export const COLOR_NEIGHBOUR_GAP_MS = 15 * 60000
 export function assignApptColors(appointments) {
   const spans = appointments
     .filter(a => a.items?.length)
@@ -122,7 +124,7 @@ export function assignApptColors(appointments) {
   const out = new Map()
   const placed = []
   for (const s of spans) {
-    const taken = new Set(placed.filter(p => p.start < s.end && s.start < p.end).map(p => p.color))
+    const taken = new Set(placed.filter(p => p.start < s.end + COLOR_NEIGHBOUR_GAP_MS && s.start < p.end + COLOR_NEIGHBOUR_GAP_MS).map(p => p.color))
     const base = hashIndex(s.id)
     let color = APPT_COLORS[base]
     for (let k = 0; k < APPT_COLORS.length; k++) {

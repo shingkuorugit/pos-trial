@@ -27,6 +27,8 @@ export function ClientTabs() {
   return <PageTabs tabs={[
     { to: '/clients', label: t.nav_clients },
     { to: '/clients/email', label: t.ce_tab },
+    { to: '/clients/reviews', label: t.rv_tab },
+    { to: '/clients/rebook', label: t.rb_tab },
     ...(loyaltyOn ? [{ to: '/referrals', label: t.nav_loyalty }] : []),
   ]} />
 }

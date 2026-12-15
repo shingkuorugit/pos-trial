@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom'
 import Calendar from './Calendar.jsx'
 import BigWindow from '../components/BigWindow.jsx'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Undo2, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote } from 'lucide-react'
-import { runningTechs } from '../utils/inProgress.mjs'
+import { ArrowLeft, Undo2, Search, X, Users, UserRound, Pencil, CheckCircle2, Clock, Play, Banknote, MoreHorizontal, Gift } from 'lucide-react'
+import { runningTechs, visitStage, serviceProgress, VISIT_STAGES } from '../utils/inProgress.mjs'
 import { db } from '../lib/db.js'
 import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
@@ -12,12 +12,16 @@ import { atLeast } from '../utils/roles.js'
 import ViewSwitch from '../components/checkout/ViewSwitch.jsx'
 import { cleanView, gridClass, cartColsClass, stepSizes, bigSizes, VIEW_KEY } from '../utils/viewSize.mjs'
 import CartPanel from '../components/checkout/CartPanel.jsx'
+import PromoPicker from '../components/checkout/PromoPicker.jsx'
 import PinStep from '../components/checkout/PinStep.jsx'
 import PriceStep from '../components/checkout/PriceStep.jsx'
 import PayScreen from '../components/checkout/PayScreen.jsx'
 import CodeStep from '../components/checkout/CodeStep.jsx'
 import DiscountStep from '../components/checkout/DiscountStep.jsx'
 import PhoneStep from '../components/checkout/PhoneStep.jsx'
+import ReferrerStep from '../components/checkout/ReferrerStep.jsx'
+import EmailStep from '../components/checkout/EmailStep.jsx'
+import GiftSaleStep from '../components/checkout/GiftSaleStep.jsx'
 import NameStep from '../components/checkout/NameStep.jsx'
 import ClientInfo from '../components/checkout/ClientInfo.jsx'
 import ClientProfile from '../components/ClientProfile.jsx'
@@ -26,9 +30,10 @@ import VoidFlow from '../components/checkout/VoidFlow.jsx'
 import { undoNeedsCode } from '../utils/voidReasons.mjs'
 import { TechTile, ServiceTile } from '../components/checkout/Tiles.jsx'
 import { buildAddonResolver } from '../utils/addons.mjs'
+import { searchServices } from '../utils/serviceSearch.mjs'
 import {
   addGroup, removeGroup, emptyCart, groupsOf, sanitizeCart, subtotalOf,
-  setLinePrice, setDiscount, setClient, setCustomerName, nameOf,
+  setLinePrice, setDiscount, setClient, setCustomerName, nameOf, setPromo,
 } from '../utils/checkoutCart.mjs'
 import { fmt, torontoToday } from '../utils/calculations.js'
 import { salonNowMinutes, formatMinutes, utcToSalon, salonToUtc } from '../utils/schedule.mjs'
@@ -67,7 +72,7 @@ const writeJson = (key, v) => { try { if (v == null) sessionStorage.removeItem(k
  */
 // slot = { date, startMin, techId }: opened from a Calendar slot as an overlay. Same big-button menu, but the last button books
 // the services into that slot (clicked tech first) instead of taking payment. onClose / onBooked(appointment) belong to the Calendar.
-export default function Checkout({ slot = null, onClose = null, onBooked = null }) {
+export default function Checkout({ slot = null, onClose = null, onBooked = null, onDetailed = null }) {
   const { t, svcName, lang } = useLanguage()
   const { role } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -77,16 +82,21 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
   const freshKey = location.state?.fresh ?? null
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
-  const [seenFresh, setSeenFresh] = useState(() => {
-    if (freshKey != null) { try { sessionStorage.setItem(FRESH_KEY, String(freshKey)) } catch { /* ignore */ } }
-    return freshKey
+  // Is this arrival a "New booking" click we have not handled yet? Decided ONCE, before anything is remembered: opening Checkout
+  // from another tab (Reports, Calendar...) must start empty, while a plain reload (same click, already handled) keeps the cart.
+  const [freshNew] = useState(() => {
+    let handled = null
+    try { handled = sessionStorage.getItem(FRESH_KEY) } catch { /* ignore */ }
+    return freshKey != null && String(freshKey) !== handled
   })
+  const [seenFresh, setSeenFresh] = useState(freshKey)
+  useEffect(() => {
+    if (freshKey != null) { try { sessionStorage.setItem(FRESH_KEY, String(freshKey)) } catch { /* ignore */ } }
+  }, [freshKey])
   const [cart, setCart] = useState(() => {
     // A reload keeps location.state: only start empty for a click we have not handled yet
     if (slot) return emptyCart()
-    let handled = null
-    try { handled = sessionStorage.getItem(FRESH_KEY) } catch { /* ignore */ }
-    return freshKey != null && String(freshKey) !== handled ? emptyCart() : sanitizeCart(readJson(CART_KEY))
+    return freshNew ? emptyCart() : sanitizeCart(readJson(CART_KEY))
   })
   // home = the service groups (first screen) | pickTech | pin | addons | price | pay | code | pickLine | linePrice | discount | name | phone | inProgress | slots | undo | void
   const [step, setStep] = useState(() => (!slot && searchParams.get('inprogress') === '1' ? 'inProgress' : 'home'))
@@ -94,10 +104,15 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
   const [view, setViewState] = useState(() => { try { return cleanView(localStorage.getItem(VIEW_KEY)) } catch { return cleanView() } })
   const setView = v => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } }
   const [profileClient, setProfileClient] = useState(null) // { id, name } — "View client profile" on an In progress card
+  const [deskPromos, setDeskPromos] = useState([]) // online promos this client may use at the front desk
+  const [promoOpen, setPromoOpen] = useState(false)
+  const [menuFor, setMenuFor] = useState(null) // In progress card whose "..." menu is open
+  const [pinId, setPinId] = useState(null) // an appointment sent here from the Calendar: kept on the In progress list even if it starts later
   const [infoOpen, setInfoOpen] = useState(false)   // read-only details of the client already on the sale
   const [returnStep, setReturnStep] = useState(null) // after Add name / Add phone, go back here instead of the first screen
   const [bookPrompt, setBookPrompt] = useState(null) // { date, min } waiting for Yes
   const [slotsKey, setSlotsKey] = useState(0)        // bump to reload the free times
+  const [query, setQuery] = useState('')      // search box on the services step: finds services by name, group or price
   const [cat, setCat] = useState(null)      // category open on the services step (null = category buttons)
   const [collector, setCollector] = useState(null) // { id, name }: the tech who entered their PIN to take this payment (staff PINs on)
   const [draft, setDraft] = useState(null)   // { main, addons: [service], prices: { [id]: number } }
@@ -113,6 +128,9 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
   const [turnLoad, setTurnLoad] = useState(null)
   const [askReq, setAskReq] = useState(null)       // tech tapped who isn't next
   const [bookAny, setBookAny] = useState(false)    // Book a time: "Any professional" (flexible_any switch) — the system picks the techs
+  const [referrer, setReferrer] = useState({ id: null, name: '' })   // who referred the cart's client ("Referred by")
+  const [emailQueued, setEmailQueued] = useState(null) // client id whose email was typed on this sale: the verification link goes out when it is paid
+  const [emailFor, setEmailFor] = useState(false)   // the "Add email" card is open for the cart's client
   const [nameAsk, setNameAsk] = useState(false)   // Start service pressed with no name: "add a name?" (or skip = walk-in)
   const [resumePay, setResumePay] = useState(false)
   const [paySale, setPaySale] = useState(null) // bill as it stands with the payment method chosen on the Pay screen // an edit (price / discount / name / phone) was opened from the Pay screen: come back to it afterwards
@@ -152,6 +170,15 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
     }).catch(e => setError(e.message || String(e)))
   }, [])
 
+  // Online promos the client has that the front desk may redeem (owner's checkbox); none for an unknown client
+  const promoClientId = cart.client?.id ?? null
+  useEffect(() => {
+    let live = true
+    if (!promoClientId) { Promise.resolve().then(() => live && setDeskPromos([])); return () => { live = false } }
+    db.getFrontDeskPromos(promoClientId).then(r => { if (live) setDeskPromos(r) }).catch(() => {})
+    return () => { live = false }
+  }, [promoClientId])
+
   // Put an appointment (Calendar → Checkout, or the In progress list) into the cart, ready to pay.
   // stay = keep the current screen (the In progress list) so staff can click through customers.
   function loadAppointment(appt, { inProgress = false, stay = false } = {}) {
@@ -163,6 +190,11 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
   }
 
   // In progress list: is another customer's sale (or a half-built walk-in) on screen that would be lost?
+  const usePins = String(data?.settings.kiosk_use_pins) === 'true'
+  const payPins = usePins && !!data?.techs.some(x => x.has_pin)
+  const giftOn = String(data?.settings.gift_cards_enabled) === 'true'          // owner switch: gift cards (migration 074)
+  const giftPin = !!data?.techs.some(x => x.has_pin)                            // selling a card asks for a staff PIN whenever any tech has one, even with PINs off for payments
+  const dropGift = () => setCart(c => (c.giftSale ? emptyCart() : c))            // leaving a gift card sale half-way: forget it
   function blocksSwitch(apptId) {
     if (cart.appointmentId === apptId || cart.lines.length === 0) return false
     if (!cart.appointmentId) return true
@@ -199,16 +231,17 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
   useEffect(() => {
     if (!data || !apptParam) return
     let alive = true
-    // Calendar → Checkout lands on the In progress list with that client selected (their card highlighted, their sale on the right).
+    // Calendar → Checkout behaves as if Pay was tapped on that visit's In progress card (payment screen, or the PIN step first).
     // A booking that is not on that list yet (later today) opens straight on its services instead.
-    Promise.all([db.getAppointment(apptParam), db.getStartedAppointments().catch(() => [])]).then(([appt, list]) => {
+    Promise.all([db.getAppointment(apptParam), db.getStartedAppointments(apptParam).catch(() => [])]).then(([appt, list]) => {
       if (!alive) return
+      setPinId(apptParam)
       setSearchParams({}, { replace: true })
       const card = list.find(x => x.id === apptParam)
       if (card && !slot) {
         setStarted(list); setNow(Date.now()); setProgTab(card.previous ? 'previous' : 'today')
-        loadAppointment(appt, { inProgress: true, stay: true })
-        setStep('inProgress')
+        // Same as tapping Pay on that card: straight to the payment screen (or the PIN step first when PINs are on)
+        payStarted(card)
       } else loadAppointment(appt)
     }).catch(e => { if (alive) setNotice(e.message || String(e)) })
     return () => { alive = false }
@@ -218,11 +251,11 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
   useEffect(() => {
     if (!data || slot || (step !== 'home' && step !== 'inProgress')) return
     let alive = true
-    const load = () => db.getStartedAppointments().then(a => { if (alive) { setStarted(a); setNow(Date.now()) } }).catch(() => {})
+    const load = () => db.getStartedAppointments(pinId).then(a => { if (alive) { setStarted(a); setNow(Date.now()) } }).catch(() => {})
     load()
     const id = setInterval(load, 60000)   // booked customers join the list as their time passes
     return () => { alive = false; clearInterval(id) }
-  }, [data, step]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, step, pinId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The sidebar's "In progress" link is /checkout?inprogress=1; the address follows the screen
   // so the sidebar can highlight it, and the plain Checkout link brings the first screen back.
@@ -248,10 +281,18 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
     return () => clearInterval(id)
   }, [lastSale])
 
-  const usePins = String(data?.settings.kiosk_use_pins) === 'true'
+  // Referral bonus (migration 073): needs the loyalty program on and a bonus above 0 (Loyalty settings)
+  const referralBonus = Math.max(0, parseInt(data?.settings.referral_bonus_credits, 10) || 0)
+  const referralOn = String(data?.settings.loyalty_enabled).toLowerCase() === 'true' && referralBonus > 0
+  const referralClientId = referralOn ? cart.client?.id ?? null : null
+  useEffect(() => {
+    if (!referralClientId) return undefined
+    let alive = true
+    db.getReferrerName(referralClientId).then(name => { if (alive) setReferrer({ id: referralClientId, name }) }).catch(() => {})
+    return () => { alive = false }
+  }, [referralClientId])
   const allowSkip = String(data?.settings.checkout_allow_skip) !== 'false' // Admin → Checkout: no Skip button on the name / phone questions when off
   // Staff PINs on (and at least one tech has a PIN): the tech taking payment enters their PIN before the total shows
-  const payPins = usePins && !!data?.techs.some(x => x.has_pin)
   const codeSet = String(data?.settings.kiosk_access_code_set) === 'true'
   const voidCodeSet = String(data?.settings.kiosk_void_code_set) === 'true'
   const taxRate = Number(data?.settings.tax_rate) || 0
@@ -528,7 +569,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
       if (kind === 'arrive') await db.setServiceArrived(appt.id, atIso)
       else await db.setServiceStart(appt.id, atIso)
       setArriveFor(null)
-      db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
+      db.getStartedAppointments(pinId).then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
       toast(kind === 'arrive' ? t.wk_arrivedDone : t.wk_startedDone)
       if (kind === 'arrive') db.findSplitOffer(appt.id).then(o => { if (o) setSplitOffer(o) })
     } catch (e) { setNotice(e.message || String(e)) }
@@ -543,7 +584,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
   async function doFinish(appt, techId, name) {
     try {
       const mins = await db.techFinishedEarly(appt.id, techId)
-      db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
+      db.getStartedAppointments(pinId).then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {})
       toast(mins ? fill(t.wk_finishedDone, { name, min: mins }) : mins === 0 ? t.wk_finishedRecorded : t.wk_finishedNothing)
     } catch (e) { setNotice(e.message || String(e)) }
   }
@@ -638,7 +679,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
       )}
       <div className="flex items-center gap-5 flex-wrap">
         {(step !== 'home' || cat) && (
-          <button type="button" onClick={step === 'pay' || step === 'collector' ? () => { if (step === 'pay' && payBack.current?.()) return; setPayCart(null); setCollector(null); backToTech() } : step === 'home' ? () => setCat(null) : step === 'pickTech' ? () => { setDraft(null); setStep('home') } : backToTech} className={`${bigBtn} flex items-center gap-2`}>
+          <button type="button" onClick={step === 'pay' || step === 'collector' ? () => { if (step === 'pay' && payBack.current?.()) return; setPayCart(null); setCollector(null); dropGift(); backToTech() } : step === 'home' ? () => setCat(null) : step === 'pickTech' ? () => { setDraft(null); setStep('home') } : backToTech} className={`${bigBtn} flex items-center gap-2`}>
             <ArrowLeft size={28} /> {t.wk_back}
           </button>
         )}
@@ -648,6 +689,10 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
             <span className="rounded-xl bg-pink-50 border-2 border-pink-200 px-4 py-2 text-lg font-bold text-pink-900">
               {whenText(slot.date, slot.startMin)} · {data.techs.find(x => x.id === slot.techId)?.name}
             </span>
+            {onDetailed && (
+              <button type="button" onClick={onDetailed} title={t.cal_fullFormT}
+                className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-semibold text-gray-600 hover:bg-gray-50">{t.cal_fullForm}</button>
+            )}
             <button type="button" onClick={onClose} aria-label={t.wk_cancel} className="min-h-12 rounded-xl border-2 border-gray-300 bg-white px-4 text-lg font-semibold text-gray-700 flex items-center gap-2 hover:bg-gray-100 active:bg-gray-100"><X size={22} /> {t.wk_cancel}</button>
           </>
         )}
@@ -657,6 +702,12 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
             <Users size={20} /> {t.wk_inProgress}
             {todays.length > 0 && <span className="min-w-6 h-6 px-1.5 rounded-full bg-pink-600 text-white text-sm flex items-center justify-center">{todays.length}</span>}
             {previousList.length > 0 && <span className="min-w-6 h-6 px-1.5 rounded-full bg-yellow-400 text-yellow-950 text-sm flex items-center justify-center" title={t.wk_tabPrevious}>{previousList.length}</span>}
+          </button>
+        )}
+        {giftOn && !slot && step === 'home' && cart.lines.length === 0 && !cart.appointmentId && (
+          <button type="button" onClick={() => setStep('giftSale')}
+            className="min-h-11 rounded-xl border-2 border-purple-300 bg-purple-50 px-3 text-base font-bold text-purple-900 flex items-center gap-1.5 hover:bg-purple-100 active:bg-purple-100">
+            <Gift size={20} /> {t.gs_sell}
           </button>
         )}
         {canUndo && (
@@ -694,13 +745,41 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
                 ))}</div>
           )}
 
+          {step === 'giftSale' && (
+            <GiftSaleStep view={view} onCancel={backToTech}
+              onDone={g => { const c = { ...emptyCart(), giftSale: g }; setCart(c); setPayCart(c); setCollector(null); setStep(giftPin ? 'collector' : 'pay') }} />
+          )}
+
           {step === 'collector' && (
-            <PinStep view={view} onCancel={() => { setPayCart(null); setCollector(null); backToTech() }} onOk={x => { setCollector({ id: x.id, name: x.name }); setStep('pay') }} />
+            <PinStep view={view} onCancel={() => { setPayCart(null); setCollector(null); dropGift(); backToTech() }} onOk={x => { setCollector({ id: x.id, name: x.name }); setStep('pay') }} />
           )}
 
 
+          {step === 'home' && mains.length > 0 && (
+            <div className="relative mb-4">
+              <Search size={26} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+              <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t.wk_searchPh} aria-label={t.wk_searchPh}
+                autoComplete="off" enterKeyHint="search"
+                className="w-full min-h-14 rounded-2xl border-2 border-gray-300 bg-white pl-14 pr-14 text-xl focus:outline-none focus:border-pink-500" />
+              {query && <button type="button" onClick={() => setQuery('')} aria-label={t.wk_searchClear} className="absolute right-2 top-1/2 -translate-y-1/2 p-2.5 rounded-xl text-gray-500 hover:bg-gray-100"><X size={24} /></button>}
+            </div>
+          )}
           {step === 'home' && (mains.length === 0
             ? <p className="text-xl text-gray-500">{t.wk_noServices}</p>
+            : query.trim()
+              ? (() => {
+                const found = searchServices(mains, query, svcName)
+                if (!found.length) return <p className="text-xl text-gray-500">{fill(t.wk_searchNone, { q: query.trim() })}</p>
+                return (
+                  <div className={gridClass(view)}>
+                    {found.map(s => {
+                      const clash = data.resolver.clashWith(s, cartMains)
+                      return <ServiceTile key={s.id} view={view} service={s} name={svcName(s)} onClick={() => { setQuery(''); pickService(s) }}
+                        state={clash ? 'blocked' : 'normal'} hint={clash ? fill(t.wk_cantCombine, { name: svcName(clash) }) : undefined} />
+                    })}
+                  </div>
+                )
+              })()
             : !cat
               ? (
                 <div className="flex flex-col gap-4">
@@ -779,7 +858,9 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
               onApply={d => { setCart(c => setDiscount(c, d)); backToTech() }} />
           )}
 
-          {infoOpen && cart.client && <ClientInfo client={cart.client} onClose={() => setInfoOpen(false)} />}
+          {promoOpen && <PromoPicker promos={deskPromos} cart={cart} services={data.services} onClose={() => setPromoOpen(false)} onPick={p => { setCart(c => setPromo(c, p)); setPromoOpen(false) }} />}
+          {infoOpen && cart.client && <ClientInfo client={cart.client} onClose={() => setInfoOpen(false)}
+            onAddPhone={() => { setCart(c => setClient(c, { ...c.client, phone: '', created: true })); setInfoOpen(false); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} />}
           {profileClient && <ClientProfile clientId={profileClient.id} onClose={() => setProfileClient(null)} />}
 
           {step === 'name' && (
@@ -788,13 +869,14 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
                 ? ((cart.client.name || '').replace(/\D/g, '') === (cart.client.phone || '').replace(/\D/g, '') ? '' : cart.client.name)
                 : cart.customerName}
               onCancel={() => { setStartAfterName(false); setPendingBook(null); finishInfo() }}
-              onPick={c => { const nc = setClient(cart, c); setCart(nc); if (bookInfoDone(nc, false)) return; finishInfo(); if (startAfterName) { setStartAfterName(false); pressStart(nc) } }}
+              onPick={c => { const nc = setClient(cart, c); setCart(nc); if (cart.appointmentId) db.attachClientToAppointment(cart.appointmentId, c).catch(() => {}); if (bookInfoDone(nc, false)) return; finishInfo(); if (startAfterName) { setStartAfterName(false); pressStart(nc) } }}
               onSave={n => {
                 // a client created on this sale: renaming changes that client, not a loose name
                 let nc
                 if (cart.client?.created) { db.updateClient(cart.client.id, { name: n }).catch(() => {}); nc = { ...cart, client: { ...cart.client, name: n } } }
                 else nc = setCustomerName(cart, n)
                 setCart(nc)
+                if (cart.appointmentId && !cart.client) db.renameAppointmentCustomer(cart.appointmentId, n).catch(() => {})
                 if (bookInfoDone(nc, false)) return
                 finishInfo()
                 if (startAfterName) { setStartAfterName(false); pressStart(nc) }
@@ -819,95 +901,95 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
               : (
                 <div className="flex flex-col gap-5">
                   <p className={`${b.hint} text-gray-600`}>{progTab === 'previous' ? t.wk_previousHint : `${t.wk_inProgressHint}${shown.some(a => a.dueOnly) ? ` ${t.wk_dueHint}` : ''}${shown.some(a => a.soon) ? ` ${t.wk_soonHint}` : ''}`}</p>
-                  <div className={b.progGrid}>
-                    {shown.map(a => {
+                  {/* eslint-disable-next-line react-hooks/refs */}
+                  {(() => {
+                    const card = a => {
                       const items = (a.items ?? []).filter(i => i.active !== false)
                       const techNames = [...new Set(items.map(i => data.techs.find(x => x.id === i.tech_id)?.name).filter(Boolean))]
                       const first = items.map(i => i.start_at).sort()[0]
                       const sd = first ? utcToSalon(first) : null
                       return (
-                        <div key={a.id} className={`${b.progCard} rounded-3xl border-2 bg-white flex flex-col overflow-hidden ${cart.appointmentId === a.id ? 'border-pink-500 ring-4 ring-pink-200' : 'border-gray-200'}`}>
+                        <div key={a.id} className={`${b.progCard} shrink-0 h-auto rounded-3xl border-2 bg-white block overflow-hidden ${cart.appointmentId === a.id ? 'border-pink-500 ring-4 ring-pink-200' : 'border-gray-200'}`}>
                           <button type="button" aria-pressed={cart.appointmentId === a.id}
                             onClick={() => selectStarted(a)}
-                            className={`${b.progMain} flex-1 text-left flex flex-col hover:bg-pink-50 active:bg-pink-50 select-none ${cart.appointmentId === a.id ? 'bg-pink-50' : ''}`}>
+                            className={`${b.progMain} w-full h-auto text-left flex flex-col hover:bg-pink-50 active:bg-pink-50 select-none ${cart.appointmentId === a.id ? 'bg-pink-50' : ''}`}>
                             <span className={`${b.progName} font-bold text-gray-900`}>{a.customer_name || t.wk_walkIn}</span>
                             {techNames.length > 0 && <span className={`${b.progSub} font-semibold text-pink-700`}>{techNames.join(', ')}</span>}
                             <span className={`${b.progSub} text-gray-700`}>{items.map(i => i.service_name).join(' · ')}</span>
                             {(() => {
-                              // Finish was pressed for everyone who was running: the customer is done and waits to pay
-                              const finished = !!a.service_end_marked && runningTechs(a, now).length === 0
-                              if (!finished && !a.arrived_at && !a.service_started_at) return null
-                              const [txt, col] = finished ? [t.wk_stageFinished, 'text-green-700'] : a.service_started_at ? [t.wk_stageWorking, 'text-sky-700'] : [t.wk_stageWaiting, 'text-amber-700']
-                              return <span className={`${b.progSub} font-semibold ${col}`}>{txt}</span>
+                              // In service: how far through the booked time (service start -> now)
+                              const p = serviceProgress(a, now)
+                              if (!p) return null
+                              return (
+                                <span className="mt-1 flex flex-col gap-1">
+                                  <span className={`${b.progSub} font-semibold ${p.over ? 'text-amber-700' : 'text-sky-700'}`}>{fill(t.wk_progressOf, { done: p.elapsedMin, total: p.totalMin })}</span>
+                                  <span className="block h-2.5 w-full rounded-full bg-sky-100 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p.pct)}>
+                                    <span className={`block h-full rounded-full ${p.over ? 'bg-amber-500' : 'bg-sky-600'}`} style={{ width: `${p.pct}%` }} />
+                                  </span>
+                                </span>
+                              )
                             })()}
                             {sd && <span className={`mt-auto ${b.progSub} text-gray-500`}>{fill(a.soon ? t.wk_startsAtSoon : a.dueOnly ? t.wk_bookedAt : t.wk_startedAt, { time: `${sd.date === torontoToday() ? '' : sd.date + ' '}${formatMinutes(sd.minutes)}` })}</span>}
                           </button>
                           {(() => {
-                            if (a.previous) return null // an earlier day: just clear it (Pay, No-show or Cancel)
-                            const working = a.status === 'started' || !!a.service_started_at
-                            const stageBtn = 'px-2 border-t-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold'
-                            const at = iso => formatMinutes(utcToSalon(new Date(iso)).minutes)
-                            return (
-                              <div className={`grid auto-rows-fr ${working ? 'grid-cols-1' : 'grid-cols-[repeat(2,minmax(min-content,1fr))]'} border-gray-100`}>
-                                {!working && (
-                                  <button type="button" onClick={() => setArriveFor({ appt: a, kind: 'arrive', time: formatMinutes24(salonNowMinutes()) })}
-                                    className={`${b.progCancel} ${stageBtn} border-r-2 border-gray-100 text-amber-800 bg-amber-50 hover:bg-amber-100 active:bg-amber-100`}>
-                                    <Clock size={20} className="shrink-0" /> {a.arrived_at ? fill(t.wk_arrivedAt, { time: at(a.arrived_at) }) : t.wk_arrived}
-                                  </button>
-                                )}
-                                <button type="button" onClick={() => setArriveFor({ appt: a, kind: 'start', time: formatMinutes24(salonNowMinutes()) })}
-                                  className={`${b.progCancel} ${stageBtn} text-sky-800 bg-sky-50 hover:bg-sky-100 active:bg-sky-100`}>
-                                  <Play size={20} className="shrink-0" /> {a.service_started_at ? fill(t.wk_startedAtBtn, { time: at(a.service_started_at) }) : t.wk_startBtn}
-                                </button>
-                              </div>
-                            )
-                          })()}
-                          <div className={`grid auto-rows-fr ${a.client_id ? 'grid-cols-[repeat(2,minmax(min-content,1fr))]' : 'grid-cols-1'} border-t-2 border-gray-100`}>
-                            <button type="button" onClick={() => editStarted(a)}
-                              className={`${b.progCancel} px-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-gray-800 hover:bg-gray-100 active:bg-gray-100 ${a.client_id ? 'border-r-2 border-gray-100' : ''}`}>
-                              <Pencil size={20} className="shrink-0" /> {t.wk_editService}
-                            </button>
-                            {a.client_id && (
-                              <button type="button" onClick={() => setProfileClient({ id: a.client_id, name: a.customer_name })}
-                                className={`${b.progCancel} px-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-pink-700 hover:bg-pink-50 active:bg-pink-50`}>
-                                <UserRound size={20} className="shrink-0" /> {t.wk_viewProfile}
-                              </button>
-                            )}
-                          </div>
-                          {(() => {
-                            // Left cell: No-show while the customer has not come in; once Arrived/Start was pressed it becomes Finish (per tech)
-                            const showNoShow = a.previous || (a.dueOnly && !a.arrived_at && !a.service_started_at)
+                            // One big button for the next step; everything else lives under "..." (Edit, View client, No-show, Cancel service)
+                            const stage = a.previous ? 'previous' : visitStage(a, now)
                             const fin = a.previous ? [] : runningTechs(a, now)
-                            const left = showNoShow || fin.length > 0
+                            const noShow = a.previous || (a.dueOnly && !a.arrived_at && !a.service_started_at)
+                            const open = menuFor === a.id
+                            const big = `${b.progCancel} w-full px-3 flex items-center justify-center gap-2 text-center leading-tight font-bold rounded-2xl`
+                            const mains = []
+                            if (stage === 'expected') mains.push([t.wk_arrived, Clock, 'bg-amber-100 text-amber-900 hover:bg-amber-200', () => setArriveFor({ appt: a, kind: 'arrive', time: formatMinutes24(salonNowMinutes()) })])
+                            else if (stage === 'waiting') mains.push([t.wk_startBtn, Play, 'bg-sky-600 text-white hover:bg-sky-700', () => setArriveFor({ appt: a, kind: 'start', time: formatMinutes24(salonNowMinutes()) })])
+                            else if (stage === 'working' && fin.length > 0) for (const r of fin) mains.push([fill(t.wk_techFinished, { name: data.techs.find(x => x.id === r.techId)?.name ?? '' }), CheckCircle2, 'bg-green-600 text-white hover:bg-green-700', () => techFinished(a, r.techId)])
+                            else mains.push([t.wk_pay, Banknote, 'bg-green-600 text-white hover:bg-green-700', () => payStarted(a)]) // ready to pay (or nothing left to finish)
+                            const item = 'min-h-12 px-4 flex items-center gap-3 text-left text-lg font-semibold hover:bg-gray-100 active:bg-gray-100'
                             return (
-                              <div className={`grid auto-rows-fr ${left ? 'grid-cols-[repeat(2,minmax(min-content,1fr))]' : 'grid-cols-1'} border-t-2 border-gray-100`}>
-                                {showNoShow && (
-                                  <button type="button" onClick={() => markNoShow(a)}
-                                    className={`${b.progCancel} px-2 flex items-center justify-center text-center leading-tight border-r-2 border-gray-100 font-semibold text-gray-700 hover:bg-gray-100 active:bg-gray-100`}>{t.wk_noShow}</button>
-                                )}
-                                {!showNoShow && fin.length > 0 && (
-                                  <div className="flex flex-col border-r-2 border-gray-100">
-                                    {fin.map(r => (
-                                      <button key={r.techId} type="button" onClick={() => techFinished(a, r.techId)}
-                                        className={`${b.progCancel} flex-1 px-2 flex items-center justify-center gap-2 text-center leading-tight font-semibold text-green-800 bg-green-50 hover:bg-green-100 active:bg-green-100`}>
-                                        <CheckCircle2 size={20} className="shrink-0" /> {fill(t.wk_techFinished, { name: data.techs.find(x => x.id === r.techId)?.name ?? '' })}
-                                      </button>
+                              <div className="p-2 flex flex-col gap-2 border-t-2 border-gray-100">
+                                <div className="flex items-stretch gap-2">
+                                  <div className="flex-1 min-w-0 flex flex-col gap-2">
+                                    {mains.map(([label, Icon, cls, go]) => (
+                                      <button key={label} type="button" onClick={() => go()} className={`${big} ${cls}`}><Icon size={22} className="shrink-0" /> {label}</button>
                                     ))}
                                   </div>
+                                  <button type="button" aria-label={t.wk_more} aria-expanded={open} onClick={() => setMenuFor(open ? null : a.id)}
+                                    className={`${b.progCancel} shrink-0 w-14 rounded-2xl border-2 border-gray-200 flex items-center justify-center text-gray-700 hover:bg-gray-100 ${open ? 'bg-gray-100' : 'bg-white'}`}><MoreHorizontal size={24} /></button>
+                                </div>
+                                {open && (
+                                  <div className="rounded-2xl border-2 border-gray-200 bg-white flex flex-col divide-y divide-gray-100 overflow-hidden">
+                                    {!a.previous && stage === 'expected' && <button type="button" className={item} onClick={() => { setMenuFor(null); setArriveFor({ appt: a, kind: 'start', time: formatMinutes24(salonNowMinutes()) }) }}><Play size={20} className="shrink-0" /> {t.wk_startBtn}</button>}
+                                    <button type="button" className={item} onClick={() => { setMenuFor(null); editStarted(a) }}><Pencil size={20} className="shrink-0" /> {t.wk_editService}</button>
+                                    {a.client_id && <button type="button" className={`${item} text-pink-700`} onClick={() => { setMenuFor(null); setProfileClient({ id: a.client_id, name: a.customer_name }) }}><UserRound size={20} className="shrink-0" /> {t.wk_viewProfile}</button>}
+                                    {noShow && <button type="button" className={item} onClick={() => { setMenuFor(null); markNoShow(a) }}><X size={20} className="shrink-0" /> {t.wk_noShow}</button>}
+                                    <button type="button" className={`${item} text-red-700`} onClick={() => { setMenuFor(null); setVoidCtx({ kind: 'cancel', appt: a }); setStep('void') }}><X size={20} className="shrink-0" /> {t.wk_cancelService}</button>
+                                  </div>
                                 )}
-                                <button type="button" onClick={() => { setVoidCtx({ kind: 'cancel', appt: a }); setStep('void') }}
-                              className={`${b.progCancel} px-2 flex items-center justify-center text-center leading-tight font-semibold text-red-700 hover:bg-red-50 active:bg-red-50`}>{t.wk_cancelService}</button>
                               </div>
                             )
                           })()}
-                          <button type="button" onClick={() => payStarted(a)}
-                            className={`${b.progCancel} px-2 border-t-2 border-gray-100 flex items-center justify-center gap-2 text-center leading-tight font-bold text-white bg-green-600 hover:bg-green-700 active:bg-green-700`}>
-                            <Banknote size={20} className="shrink-0" /> {t.wk_pay}
-                          </button>
                         </div>
                       )
-                    })}
-                  </div>
+                    }
+                    // Today: grouped by stage so the whole board reads at a glance; earlier days stay one list
+                    const dots = { expected: 'bg-gray-400', waiting: 'bg-amber-500', working: 'bg-sky-600', ready: 'bg-green-600' }
+                    const sections = VISIT_STAGES.map(s => [s, shown.filter(a => visitStage(a, now) === s)])
+                    if (progTab === 'previous') return <div className={b.progGrid}>{shown.map(card)}</div>
+                    // A board: one vertical column per stage, side by side (as many as fit; they wrap on a narrow screen)
+                    return (
+                      <div className="grid gap-4 items-start grid-cols-[repeat(auto-fit,minmax(17rem,1fr))]">
+                        {sections.map(([stage, list]) => (
+                          <div key={stage} className="flex flex-col gap-3 rounded-3xl bg-gray-100 p-3 min-h-40 shrink-0">
+                            <div className="flex items-center gap-2.5 px-1">
+                              <span className={`w-3.5 h-3.5 rounded-full shrink-0 ${dots[stage]}`} />
+                              <h3 className={`${b.progName} font-bold text-gray-900 min-w-0`}>{t[`wk_stage_${stage}`]}</h3>
+                              <span className="ml-auto min-w-7 h-7 px-2 rounded-full bg-white text-gray-800 text-base font-bold flex items-center justify-center">{list.length}</span>
+                            </div>
+                            {list.length === 0 ? <p className="text-center text-gray-400 py-6">{t.wk_stage_none}</p> : list.map(card)}
+                          </div>
+                        ))}
+                      </div>
+                    )
+                  })()}
                 </div>
               )}
             </div>
@@ -916,10 +998,15 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
           {step === 'slots' && <SlotsStep view={view} cart={cart} data={data} refreshKey={slotsKey} onPick={askBook}
             any={bookAny || anyPicked} onAny={String(data.settings.flexible_any) === 'true' ? setBookAny : null} />}
 
+          {step === 'referrer' && cart.client && (
+            <ReferrerStep view={view} clientId={cart.client.id} bonus={referralBonus}
+              onCancel={() => setStep('home')} onDone={name => { setReferrer({ id: cart.client.id, name }); toast(t.wk_referSaved.replace('{name}', name)); setStep('home') }} />
+          )}
+
           {step === 'phone' && (
             <PhoneStep view={view} defaultName={cart.customerName} editing={cart.client?.created ? cart.client : null} onCancel={() => { setStartAfterName(false); setPendingBook(null); finishInfo() }}
               onSkip={allowSkip && (pendingBook || startAfterName) ? () => { if (!bookInfoDone(cart, true)) { setStartAfterName(false); finishInfo(); startService(cart) } } : null}
-              onPick={c => { const nc = setClient(cart, c); setCart(nc); if (bookInfoDone(cart, true)) return; finishInfo(); if (startAfterName) { setStartAfterName(false); startService(nc) } }} />
+              onPick={c => { const nc = setClient(cart, c); setCart(nc); if (cart.appointmentId) db.attachClientToAppointment(cart.appointmentId, c).catch(() => {}); if (bookInfoDone(cart, true)) return; finishInfo(); if (startAfterName) { setStartAfterName(false); startService(nc) } }} />
           )}
 
           {step === 'undo' && lastSale && (
@@ -954,7 +1041,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
           )}
 
           {step === 'pay' && (
-            <PayScreen registerBack={fn => { payBack.current = fn }} view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} settings={data.settings} taxRate={taxRate} collector={collector}
+            <PayScreen registerBack={fn => { payBack.current = fn }} view={view} cart={payCart ?? cart} techs={data.techs} services={data.services} settings={data.settings} taxRate={taxRate} collector={collector} inviteClientId={emailQueued}
               onSaved={(slip, total) => {
                 setLastSale({ slipId: slip?.id, at: Date.now(), total, cart: payCart ?? cart })
                 setNow(Date.now())
@@ -968,6 +1055,9 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
           onRemove={id => setCart(c => removeGroup(c, id))} onPay={() => { setPayCart(cart); setCollector(null); setStep(payPins ? 'collector' : 'pay') }} onStartOver={newCustomer}
           onPrice={() => { setResumePay(inPay); needsCode('pickLine') }} onDiscount={() => { setResumePay(inPay); needsCode('discount') }} onPhone={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('phone') }} onName={() => { if (cart.client && !cart.client.created) return setInfoOpen(true); setResumePay(inPay); setReturnStep(step === 'slots' ? 'slots' : null); setStep('name') }} onRemoveName={() => setCart(c => setCustomerName(c, ''))}
           onRemoveClient={() => setCart(c => setClient(c, null))}
+          onEmail={() => setEmailFor(true)}
+          referralOn={referralOn} referrer={referrer.id === cart.client?.id ? referrer.name : ''} onReferrer={() => setStep('referrer')}
+          promoCount={deskPromos.length} onPromo={() => setPromoOpen(true)} onRemovePromo={() => setCart(c => setPromo(c, null))}
           onStart={(slot || String(data.settings.use_appointments) !== 'false') && !startBusy ? () => pressStart() : null}
           onBookTime={String(data.settings.use_appointments) !== 'false' ? () => setStep('slots') : null} />
 
@@ -1019,7 +1109,7 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
         {splitOffer && (
           <SplitServiceDialog offer apptId={splitOffer.apptId} guestIndex={splitOffer.guestIndex}
             onClose={() => setSplitOffer(null)}
-            onDone={() => { setSplitOffer(null); db.getStartedAppointments().then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {}) }} />
+            onDone={() => { setSplitOffer(null); db.getStartedAppointments(pinId).then(a => { setStarted(a); setNow(Date.now()) }).catch(() => {}) }} />
         )}
 
         {arriveFor && (
@@ -1039,6 +1129,8 @@ export default function Checkout({ slot = null, onClose = null, onBooked = null 
             </div>
           </div>
         )}
+
+        {emailFor && cart.client && <EmailStep clientId={cart.client.id} name={cart.client.name} onSaved={() => setEmailQueued(cart.client.id)} onClose={() => setEmailFor(false)} />}
 
         {nameAsk && (
           <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6">

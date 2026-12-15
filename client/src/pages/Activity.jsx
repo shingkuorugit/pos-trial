@@ -21,6 +21,7 @@ export default function Activity() {
   const [to, setTo] = useState(() => (DATE_RE.test(params.get('to') ?? '') ? params.get('to') : today))
   const [flaggedOnly, setFlaggedOnly] = useState(() => params.get('flagged') === '1')
   const [staff, setStaff] = useState('')
+  const [loyaltyOnly, setLoyaltyOnly] = useState(() => params.get('type') === 'loyalty')
   const [data, setData] = useState(null) // { rows, missing, key }
   const [error, setError] = useState('')
   const secSettings = useSecuritySettings()
@@ -38,7 +39,7 @@ export default function Activity() {
   const loading = !data || data.key !== key
   const all = useMemo(() => (loading ? [] : data.rows), [data, loading])
   const staffNames = useMemo(() => [...new Set(all.map(r => r.actor_name || '—'))].sort(), [all])
-  const rows = all.filter(r => (!flaggedOnly || r.flagged) && (!staff || (r.actor_name || '—') === staff))
+  const rows = all.filter(r => (!flaggedOnly || r.flagged) && (!staff || (r.actor_name || '—') === staff) && (!loyaltyOnly || String(r.action).startsWith('credits')))
 
   const byStaff = useMemo(() => {
     const m = new Map()
@@ -91,6 +92,7 @@ export default function Activity() {
       case 'login_removed': return { what: t.act_loginRemoved }
       case 'exported': return { what: t.act_exported, note: r.detail }
       case 'login': return { what: t.act_login, note: r.detail }
+      case 'credits_referral': return { what: t.act_creditsReferral, change: `${r.from_value} → ${r.to_value}`, note: r.detail }
       case 'credits_adjusted': return { what: t.act_creditsAdjusted, change: `${r.from_value} → ${r.to_value}`, note: r.detail }
       case 'email_changed': return { what: t.act_emailChanged, change: `${r.from_value || '—'} → ${r.to_value || '—'}` }
       case 'shift_changed': return { what: t.act_shift, change: `${r.detail}: ${r.from_value} → ${r.to_value}` }
@@ -124,7 +126,7 @@ export default function Activity() {
     <div className="max-w-4xl mx-auto">
       <div className="flex items-start justify-between gap-3">
         <h1 className="text-2xl font-bold text-gray-900">{t.act_title}</h1>
-        <Link to="/admin/security" className="text-sm font-semibold text-pink-600 hover:underline shrink-0 mt-1">{t.act_options}</Link>
+        <Link to="/admin/logins" className="text-sm font-semibold text-pink-600 hover:underline shrink-0 mt-1">{t.act_options}</Link>
       </div>
       <p className="text-sm text-gray-500 mt-1 mb-5">{t.act_sub}</p>
 
@@ -145,6 +147,10 @@ export default function Activity() {
           <option value="">{t.act_allStaff}</option>
           {staffNames.map(n => <option key={n} value={n}>{n}</option>)}
         </select>
+        <label className="flex items-center gap-1.5 text-sm text-gray-700 cursor-pointer">
+          <input type="checkbox" checked={loyaltyOnly} onChange={e => setLoyaltyOnly(e.target.checked)} className="rounded" />
+          {t.act_loyaltyOnly}
+        </label>
         <label className="flex items-center gap-1.5 text-sm text-gray-700 ml-auto cursor-pointer">
           <input type="checkbox" checked={flaggedOnly} onChange={e => setFlaggedOnly(e.target.checked)} className="rounded" />
           {t.act_flaggedOnly}

@@ -7,7 +7,7 @@
 // set WALKIN_VERSION to the same number.
 //   0.6.0 → 0.7.0  new feature        0.6.0 → 0.6.1  fix / small tweak
 // ─────────────────────────────────────────────────────────────────────────────
-export const WALKIN_VERSION = '0.29.0'
+export const WALKIN_VERSION = '0.38.0'
 
 // Filled in at build time by vite.config.js (commit + build time).
 export const BUILD_SHA = import.meta.env.VITE_BUILD_SHA || ''
@@ -15,6 +15,75 @@ export const BUILD_TIME = import.meta.env.VITE_BUILD_TIME || ''
 
 // Newest first. en + vi for each note (owners read this).
 export const WALKIN_CHANGELOG = [
+  { version: '0.38.0', notes: [
+    { en: 'Gift cards: Sell gift card on the first screen (amount, buyer name and phone, staff PIN, payment). The system makes the number and shows it to write on the card. At payment, type the number and press Find to use a card. Turn on under Checkout & payments.', vi: 'Thẻ quà tặng: nút Bán thẻ quà tặng ở màn hình đầu (số tiền, tên và số điện thoại người mua, PIN nhân viên, thanh toán). Hệ thống tạo số thẻ để ghi lên thẻ. Khi thanh toán, gõ số thẻ rồi bấm Tìm để dùng. Bật trong Thanh toán.' },
+  ] },
+  { version: '0.37.4', notes: [
+    { en: 'In progress cards no longer repeat the status (Waiting / Being worked on): the column already says it.', vi: 'Thẻ Đang phục vụ không còn lặp lại trạng thái (Đang chờ / Đang làm): cột đã cho biết rồi.' },
+  ] },
+  { version: '0.37.3', notes: [
+    { en: 'Calendar → Checkout now goes straight to payment (or the PIN step first), as if Pay was tapped on the In progress card.', vi: 'Từ Lịch bấm Thanh toán nay đi thẳng đến màn hình thanh toán (hoặc nhập mã PIN trước), như khi bấm Thanh toán trên thẻ Đang phục vụ.' },
+  ] },
+  { version: '0.37.2', notes: [
+    { en: 'In progress is now its own menu item instead of being indented under New booking.', vi: 'Đang phục vụ nay là mục menu riêng, không còn thụt vào dưới Đặt lịch mới.' },
+  ] },
+  { version: '0.37.1', notes: [
+    { en: 'In service cards show a progress bar and "12 of ~35 min", counted from when the service started.', vi: 'Thẻ Đang làm có thanh tiến độ và "12 trên ~35 phút", tính từ lúc bắt đầu dịch vụ.' },
+  ] },
+  { version: '0.37.0', notes: [
+    { en: 'In progress cards now show ONE big button for the next step (Arrived, then Start, then Finish, then Pay). Edit, View client, No-show and Cancel service moved under the ... menu, and Pay only appears once the earlier steps are done.', vi: 'Thẻ Đang phục vụ nay chỉ có MỘT nút lớn cho bước tiếp theo (Đã đến, rồi Bắt đầu, rồi Xong, rồi Thanh toán). Sửa, Xem khách, Không đến và Hủy dịch vụ nằm trong menu ..., và nút Thanh toán chỉ hiện khi các bước trước đã xong.' },
+  ] },
+  { version: '0.36.7', notes: [
+    { en: 'Calendar → Checkout now always opens In progress with that customer highlighted, even when the booking starts more than 20 minutes from now.', vi: 'Từ Lịch bấm Thanh toán nay luôn mở Đang phục vụ và chọn đúng khách, kể cả khi lịch hẹn còn hơn 20 phút nữa mới bắt đầu.' },
+  ] },
+  { version: '0.36.6', notes: [
+    { en: 'In progress cards no longer get cut off: the card is now a plain block that grows to fit its name, services and buttons.', vi: 'Thẻ Đang phục vụ không còn bị cắt: thẻ nay tự giãn cao vừa đủ tên, dịch vụ và các nút.' },
+  ] },
+  { version: '0.36.5', notes: [
+    { en: 'A client already on file with no phone number can now get one at checkout: the client card has an Add phone number button.', vi: 'Khách đã có trong danh sách nhưng chưa có số điện thoại nay có thể thêm số ngay khi thanh toán: thẻ khách có nút Thêm số điện thoại.' },
+  ] },
+  { version: '0.36.4', notes: [
+    { en: 'Fixed In progress cards still being cut off: the card body now always keeps its full height, so the name, services and every button show.', vi: 'Đã sửa thẻ Đang phục vụ vẫn bị cắt: phần thân thẻ nay luôn giữ đủ chiều cao nên hiện đầy đủ tên, dịch vụ và mọi nút.' },
+  ] },
+  { version: '0.36.3', notes: [
+    { en: 'The Referred by and Email buttons now also show on the calendar booking screen (next to Add name and Add phone number) once the customer is added.', vi: 'Nút Người giới thiệu và Email nay cũng hiện trên màn hình đặt lịch từ lịch (cạnh Thêm tên và Thêm số điện thoại) sau khi đã thêm khách.' },
+  ] },
+  { version: '0.36.2', notes: [
+    { en: 'Fixed In progress cards being cut off inside the stage columns: they now keep their full height, so every button shows.', vi: 'Đã sửa thẻ Đang làm bị cắt trong các cột giai đoạn: thẻ giữ đủ chiều cao nên mọi nút đều hiện.' },
+  ] },
+  { version: '0.36.1', notes: [
+    { en: 'In progress is now a board: one vertical column per stage (Expected, Arrived waiting, In service, Ready to pay) side by side, with the customers stacked under each. Columns wrap on a narrow screen.', vi: 'Màn hình Đang làm nay là một bảng: mỗi giai đoạn (Sắp đến, Đã đến đang chờ, Đang làm, Sẵn sàng thanh toán) là một cột dọc đặt cạnh nhau, khách xếp dọc bên dưới. Các cột tự xuống hàng trên màn hình hẹp.' },
+  ] },
+  { version: '0.36.0', notes: [
+    { en: 'In progress is now grouped by stage: Expected (not here yet), Arrived waiting, In service and Ready to pay, each with a colour dot and a count, so you can see everyone\'s status without reading each card.', vi: 'Màn hình Đang làm nay được nhóm theo giai đoạn: Sắp đến (chưa có mặt), Đã đến đang chờ, Đang làm và Sẵn sàng thanh toán, mỗi nhóm có chấm màu và số lượng, để bạn thấy trạng thái của mọi người mà không cần đọc từng thẻ.' },
+  ] },
+  { version: '0.35.0', notes: [
+    { en: 'New Email button at checkout. When an email is typed in, a verification email (sign-up link) goes out automatically once the sale is paid. Referral credits are now paid only when the new client has paid a first visit AND verified their email (first and last name, phone and verified email).', vi: 'Nút Email mới ở màn hình thanh toán. Khi nhập email, một email xác minh (liên kết đăng ký) sẽ tự động được gửi sau khi thanh toán. Điểm giới thiệu chỉ được trả khi khách mới đã thanh toán lần đến đầu tiên VÀ đã xác minh email (đủ họ tên, số điện thoại và email đã xác minh).' },
+  ] },
+  { version: '0.34.0', notes: [
+    { en: 'Referral bonus: after the client\'s phone number, press "Referred by" and type the phone number of the client who sent them. When the new client\'s first visit is paid, the referring client gets the loyalty credits set in Loyalty settings (0 = off). Undoing or voiding that visit takes the credits back.', vi: 'Thưởng giới thiệu: sau số điện thoại của khách, bấm "Người giới thiệu" và nhập số điện thoại của khách đã giới thiệu. Khi lần đến đầu tiên của khách mới được thanh toán, khách giới thiệu nhận số điểm đặt trong cài đặt Tích điểm (0 = tắt). Hoàn tác hoặc hủy lần đến đó sẽ thu hồi điểm.' },
+  ] },
+  { version: '0.33.1', notes: [
+    { en: 'The name question has a Walk-In button instead of Skip. A walk-in can get a name and phone number at any time (even after Start service); the appointment then follows the new customer profile.', vi: 'Câu hỏi tên có nút Khách vãng lai thay cho Bỏ qua. Khách vãng lai có thể được thêm tên và số điện thoại bất cứ lúc nào (kể cả sau khi bấm Bắt đầu); lịch hẹn sẽ theo hồ sơ khách mới.' },
+  ] },
+  { version: '0.33.0', notes: [
+    { en: 'Search box on the services screen: type part of a name, group or a price ("bio" finds Biogel, Bionail, Tribio; "40" finds everything that costs $40 or has 40 in its name). Tapping a result works like tapping it in the menu, so the add-ons still appear.', vi: 'Ô tìm kiếm trên màn hình dịch vụ: gõ một phần tên, nhóm hoặc giá ("bio" ra Biogel, Bionail, Tribio; "40" ra mọi dịch vụ giá $40 hoặc có 40 trong tên). Chạm vào kết quả giống như chọn trong menu nên vẫn hiện phần dịch vụ thêm.' },
+  ] },
+  { version: '0.32.0', notes: [
+    { en: 'Online promos: a booking made with an emailed promo link arrives at checkout with its discount already applied (and loyalty credits blocked unless the owner allowed stacking). If the owner allowed it, an "Online promo" button on the sale applies a client\'s unused promo at the front desk.', vi: 'Khuyến mãi online: lịch đặt bằng liên kết khuyến mãi trong email sẽ có sẵn giảm giá khi thanh toán (điểm thưởng bị chặn trừ khi chủ tiệm cho phép cộng dồn). Nếu chủ tiệm cho phép, nút "Khuyến mãi online" trên hóa đơn áp dụng khuyến mãi chưa dùng của khách tại quầy.' },
+  ] },
+  { version: '0.31.0', notes: [
+    { en: 'Settings menu regrouped (Salon, Selling, Online, Admin). "Checkout & payments" is always available and has tabs: Payments (tax, till float, close flag, currency, card surcharge, cash discount, saved with the Save bar), Discounts, and Checkout screen (codes, PINs, skip button, undo; only while the walk-in checkout is on). Loyalty and Privacy & terms are their own menu items again; Email has tabs (Your notifications, Client emails, Online accounts).', vi: 'Menu cài đặt xếp lại thành các nhóm (Tiệm, Bán hàng, Trực tuyến, Quản trị). "Tính tiền & thanh toán" luôn có và có các thẻ: Thanh toán (thuế, tiền đầu quầy, mức cảnh báo chốt ngày, tiền tệ, phụ phí thẻ, giảm giá tiền mặt, lưu bằng thanh Lưu), Giảm giá, và Màn hình tính tiền (mã, PIN, nút bỏ qua, hoàn tác; chỉ khi bật tính tiền nút lớn). Tích điểm và Quyền riêng tư & điều khoản lại là mục riêng; Email có các thẻ (Thông báo cho bạn, Email gửi khách, Tài khoản trực tuyến).' },
+  ] },
+  { version: '0.30.1', notes: [
+    { en: 'Loyalty settings now sit at the bottom of the "Checkout/Payments/Loyalty" page (the separate Loyalty menu item is hidden while the walk-in checkout is on).', vi: 'Cài đặt tích điểm giờ nằm cuối trang "Tính tiền/Thanh toán/Tích điểm" (mục Tích điểm riêng được ẩn khi bật tính tiền nút lớn).' },
+  ] },
+  { version: '0.30.0', notes: [
+    { en: 'Admin → "Checkout and Payments" now holds the money settings: till float, tax rate, daily close flag, currency, credit card surcharge, cash discount and discount buttons (each saves as soon as you leave the box). "Salon & payments" is now "Salon information", and the settings menu lists it first, then Checkout and Payments, Nail techs, Services.', vi: 'Quản trị → "Tính tiền và thanh toán" giờ chứa các cài đặt tiền: tiền đầu quầy, thuế, mức cảnh báo chốt ngày, tiền tệ, phụ phí thẻ, giảm giá tiền mặt và nút giảm giá (mỗi ô tự lưu khi bạn rời khỏi). "Tiệm & thanh toán" nay là "Thông tin tiệm"; menu cài đặt xếp: Thông tin tiệm, Tính tiền và thanh toán, Thợ, Dịch vụ.' },
+  ] },
+  { version: '0.29.1', notes: [
+    { en: 'New booking now always starts empty, even when you come to it from another page (Reports, Calendar…) while a customer was still on the sale. Before, the old customer could still show on the right.', vi: 'Nút Lịch hẹn mới giờ luôn bắt đầu trống, kể cả khi bạn vào từ trang khác (Báo cáo, Lịch…) lúc đang có khách trong giỏ. Trước đây khách cũ vẫn có thể hiện bên phải.' },
+  ] },
   { version: '0.29.0', notes: [
     { en: 'Calendar → open a booking: the same Arrived / Start / Finish / No-show buttons as the In progress list (with Now or a typed time), for today’s visits. A walk-in or "no name" booking can now be renamed with the pencil by its name.', vi: 'Lịch → mở một lịch hẹn: có các nút Đã đến / Bắt đầu / Xong / Không đến giống danh sách Đang làm (chọn Ngay bây giờ hoặc nhập giờ), cho các lượt hôm nay. Lịch của khách vãng lai hoặc "không tên" giờ có thể đổi tên bằng biểu tượng bút chì cạnh tên.' },
   ] },

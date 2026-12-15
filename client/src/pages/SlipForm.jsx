@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
+import { commissionBasis, commissionBases, commissionOf } from "../utils/commission.mjs"
 import { useContactHidden } from '../hooks/useSecurity.js'
 import { maskPhone } from '../utils/security.mjs'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -7,7 +8,7 @@ import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import {
   calcSubtotal, calcDiscount, calcTax, calcTotal,
-  calcTipsTotal, calcPaymentTotal, calcCommission,
+  calcTipsTotal, calcPaymentTotal,
   calcCreditSurcharge, calcCashDiscount, fmt, torontoToday,
   formatPhone, phoneDigits
 } from '../utils/calculations.js'
@@ -68,6 +69,7 @@ export default function SlipForm() {
   const [giftCardNumber,  setGiftCardNumber]  = useState('')
   const [showGCModal,     setShowGCModal]     = useState(false)
   const [gcModalInput,    setGcModalInput]    = useState('')
+  const [gcSearch,        setGcSearch]        = useState('')   // the number the user pressed Find on (numbers are 6-8 digits, so no lookup while typing)
   const [gcLookupResult,  setGcLookupResult]  = useState(null)
   const [gcLookupLoading, setGcLookupLoading] = useState(false)
   const [notes,          setNotes]          = useState('')
@@ -75,6 +77,9 @@ export default function SlipForm() {
   const [error,            setError]            = useState('')
   const [referralCreditsToUse, setReferralCreditsToUse] = useState(0)
   const [fromAppointment, setFromAppointment] = useState(null)
+  // Online promo that came with the booking (already worked out; may not stack with loyalty credits)
+  const apptPromo = fromAppointment && Number(fromAppointment.promo_discount) > 0
+    ? { name: fromAppointment.promo_name || 'Promo', amount: Number(fromAppointment.promo_discount), stack: fromAppointment.promo_loyalty_stack === true } : null
 
   useEffect(() => {
     async function load() {
@@ -157,16 +162,16 @@ export default function SlipForm() {
 
   useEffect(() => { setReferralCreditsToUse(0) }, [selectedClient?.id])
 
-  // Lookup gift card balance whenever the modal input reaches 6 digits or the modal opens
+  // Look up the gift card when Find is pressed (wrong numbers count toward a short lock, so not on every digit)
   useEffect(() => {
     if (!showGCModal) { setGcLookupResult(null); return }
-    if (!/^\d{6}$/.test(gcModalInput)) { setGcLookupResult(null); return }
+    if (!/^\d{6,8}$/.test(gcSearch)) { setGcLookupResult(null); return }
     setGcLookupLoading(true)
-    db.lookupGiftCard(gcModalInput).then(result => {
+    db.lookupGiftCard(gcSearch).catch(() => null).then(result => {
       setGcLookupResult(result)
       setGcLookupLoading(false)
     })
-  }, [gcModalInput, showGCModal])
+  }, [gcSearch, showGCModal])
 
   const clientResults = useMemo(() => {
     if (!clientSearch.trim()) return []
@@ -307,7 +312,8 @@ export default function SlipForm() {
   const referralDiscountAmt = referralCreditsToUse > 0
     ? parseFloat((referralCreditsToUse * loyaltyCreditValue).toFixed(2))
     : 0
-  const totalDiscountAmt   = parseFloat((discountAmt + referralDiscountAmt).toFixed(2))
+  const promoAmt = apptPromo ? Math.min(apptPromo.amount, Math.max(subtotal - discountAmt, 0)) : 0
+  const totalDiscountAmt   = parseFloat((discountAmt + promoAmt + referralDiscountAmt).toFixed(2))
   const taxAmt         = calcTax(subtotal, totalDiscountAmt, taxRate)
   const serviceTotal   = calcTotal(subtotal, totalDiscountAmt, taxAmt)
   const tipsTotal      = calcTipsTotal(tips)
@@ -382,8 +388,6 @@ export default function SlipForm() {
       .map(l => {
         const tech        = techs.find(t => t.id === l.techId)
         const svc         = services.find(s => s.id === l.serviceId)
-        const actualPrice = parseFloat(l.price) || 0
-        const origPrice   = (svc?.price > 0) ? svc.price : actualPrice
         const commPct     = l._lockedCommPct !== undefined ? l._lockedCommPct : (tech?.commission_pct ?? 0)
         return {
           id:               l._id,
@@ -394,10 +398,16 @@ export default function SlipForm() {
           serviceName:      svc?.name ?? '',
           serviceCategory:  svc?.category ?? '',
           price:            parseFloat(l.price) || 0,
-          commission_base:  origPrice,
-          commission_amount: calcCommission(origPrice, commPct),
+          commission_base:  0,
+          commission_amount: 0,
+          _catalog:         svc?.price,
         }
       })
+    {
+      const basis = commissionBasis(settings)
+      const bases = commissionBases(builtLines.map(l => ({ price: l.price, catalogPrice: l._catalog })), totalDiscountAmt, basis)
+      builtLines.forEach((l, i) => { l.commission_base = bases[i]; l.commission_amount = commissionOf(bases[i], l.techCommissionPct); delete l._catalog })
+    }
 
     const builtTips = uniqueTechIds.map(techId => {
       const tech = techs.find(t => t.id === techId)
@@ -421,8 +431,9 @@ export default function SlipForm() {
       created_by:        user.id,
       status:            'open',
       is_voided:         false,
-      discount_amount:   discountAmt,
-      discount_reason:   discount.reason || null,
+      discount_amount:   parseFloat((discountAmt + promoAmt).toFixed(2)),
+      commission_basis:  commissionBasis(settings),
+      discount_reason:   [apptPromo ? `Online promo: ${apptPromo.name}` : null, discount.reason || null].filter(Boolean).join(' · ') || null,
       payment_cash:      parseFloat(payment.cash)       || 0,
       payment_credit:    parseFloat(payment.credit)     || 0,
       payment_debit:     parseFloat(payment.debit)      || 0,
@@ -460,10 +471,11 @@ export default function SlipForm() {
         const saved = await db.addSlip(slipData)
         savedId = saved.id
         if (parseFloat(payment.gift_card) > 0 && giftCardNumber) {
-          await db.redeemGiftCard(giftCardNumber, parseFloat(payment.gift_card))
+          await db.redeemGiftCard(giftCardNumber, parseFloat(payment.gift_card), savedId)
         }
         if (clientId) await db.incrementVisit(clientId)
         if (creditsEarned > 0) await db.awardLoyaltyCredits(clientId, creditsEarned)
+        if (clientId) await db.awardReferralForSlip(savedId)
         if (referralCreditsToUse > 0 && clientId) await db.redeemReferralCredits(clientId, referralCreditsToUse)
         if (fromAppointment) {
           await db.completeAppointment(fromAppointment.id, savedId)
@@ -538,7 +550,7 @@ export default function SlipForm() {
                 </div>
                 <button type="button" onClick={() => { setSelectedClient(null); setReferralCreditsToUse(0) }} className="text-xs text-pink-600 hover:underline">{t.form_change}</button>
               </div>
-              {loyaltyOn && !isEdit && (selectedClient.credits || 0) > 0 && (
+              {loyaltyOn && !isEdit && (selectedClient.credits || 0) > 0 && !(apptPromo && !apptPromo.stack) && (
                 <div className="flex items-center gap-3 p-3 bg-green-50 rounded-lg border border-green-200">
                   <span className="text-sm text-green-800 font-medium">{t.form_redeemCredits}</span>
                   <div className="flex items-center gap-2 ml-auto">
@@ -749,7 +761,9 @@ export default function SlipForm() {
             <div className="flex flex-col gap-2">
               {giftCardSales.map(gc => (
                 <div key={gc._id} className="flex items-center gap-2">
-                  <span className="text-sm font-mono font-bold text-purple-700 w-20 shrink-0">#{gc.code}</span>
+                  {settings.gift_cards_enabled === 'true' && !isEdit
+                    ? <span className="text-xs font-semibold text-purple-700 w-28 shrink-0">{t.form_gcAutoNumber}</span>
+                    : <span className="text-sm font-mono font-bold text-purple-700 w-20 shrink-0">#{gc.code}</span>}
                   {isEdit ? (
                     <span className="flex-1 text-sm text-gray-700">{fmt(parseFloat(gc.amount) || 0)}</span>
                   ) : (
@@ -777,6 +791,7 @@ export default function SlipForm() {
           <div className="flex flex-col gap-1.5 text-sm">
             {[
               [t.form_subtotal, fmt(subtotal), ''],
+              promoAmt > 0 ? [`Online promo: ${apptPromo.name}`, `-${fmt(promoAmt)}`, 'text-green-700'] : null,
               discountAmt > 0 ? [t.form_discountLabel, `-${fmt(discountAmt)}`, 'text-green-700'] : null,
               referralDiscountAmt > 0 ? [`${t.form_loyalty} (${referralCreditsToUse} ${referralCreditsToUse !== 1 ? t.form_credits : t.form_credit})`, `-${fmt(referralDiscountAmt)}`, 'text-green-700'] : null,
               [`${t.form_tax} (${(taxRate * 100).toFixed(0)}%)`, fmt(taxAmt), ''],
@@ -984,22 +999,23 @@ export default function SlipForm() {
             <input
               type="text"
               autoFocus
-              maxLength={6}
+              maxLength={8}
               placeholder={t.form_gcPlaceholder}
               value={gcModalInput}
-              onChange={e => setGcModalInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              onChange={e => { setGcModalInput(e.target.value.replace(/\D/g, '').slice(0, 8)); setGcSearch('') }}
               onKeyDown={e => {
-                if (e.key === 'Enter' && gcLookupResult) {
-                  setGiftCardNumber(gcModalInput)
-                  setShowGCModal(false)
-                }
+                if (e.key !== 'Enter') return
+                if (gcLookupResult && gcSearch === gcModalInput) { setGiftCardNumber(gcModalInput); setShowGCModal(false) }
+                else if (gcModalInput.length >= 6) setGcSearch(gcModalInput)
               }}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-pink-500"
             />
+            <button type="button" disabled={gcModalInput.length < 6} onClick={() => setGcSearch(gcModalInput)}
+              className="w-full mb-2 border border-pink-300 text-pink-700 rounded-lg py-2 text-sm font-medium hover:bg-pink-50 disabled:opacity-40">{t.form_gcFind}</button>
             {gcLookupLoading && (
               <p className="text-xs text-gray-400 mb-3">{t.loading}</p>
             )}
-            {!gcLookupLoading && gcModalInput.length === 6 && gcLookupResult && (
+            {!gcLookupLoading && gcSearch === gcModalInput && gcSearch.length >= 6 && gcLookupResult && (
               <div className="mb-3">
                 <p className="text-xs text-green-700 font-medium">
                   {t.form_gcBalanceLabel}: {fmt(gcLookupResult.remaining_balance)}
@@ -1009,7 +1025,7 @@ export default function SlipForm() {
                 )}
               </div>
             )}
-            {!gcLookupLoading && gcModalInput.length === 6 && !gcLookupResult && (
+            {!gcLookupLoading && gcSearch === gcModalInput && gcSearch.length >= 6 && !gcLookupResult && (
               <p className="text-xs text-red-600 mb-3">{t.form_gcNotFound}</p>
             )}
             <div className="flex gap-2">

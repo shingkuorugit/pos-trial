@@ -10,6 +10,7 @@ import { safeUrl } from './clientEmail.mjs'
 
 export const CODE_MINUTES = 30
 export const RESET_MINUTES = 60
+export const VERIFY_LINK_HOURS = 24
 export const MAX_CODE_ATTEMPTS = 5
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -49,8 +50,23 @@ ${url ? `<tr><td style="padding-bottom:16px"><a href="${esc(url)}" style="displa
   return { html, text }
 }
 
+/** One-click "verify my email" link (sent when the salon asks, or together with the code). */
+export function verifyLinkEmail({ salonName, url }) {
+  return {
+    subject: `Verify your email for ${salonName || 'your salon'} account`,
+    ...layout({
+      salonName,
+      heading: 'Verify your email',
+      intro: `Tap the button to confirm this is your email address for your ${salonName || 'salon'} account.`,
+      buttonLabel: 'Verify my email',
+      buttonUrl: url,
+      note: `The link works once and expires in ${VERIFY_LINK_HOURS} hours. If you did not expect this email, you can ignore it.`,
+    }),
+  }
+}
+
 /** purpose: 'verify' | 'change' */
-export function codeEmail({ salonName, code, purpose }) {
+export function codeEmail({ salonName, code, purpose, url }) {
   const change = purpose === 'change'
   const subject = `${code} is your ${change ? 'new email' : 'verification'} code`
   return {
@@ -62,6 +78,7 @@ export function codeEmail({ salonName, code, purpose }) {
         ? `Enter this code on My Appointments to start using this address for your ${salonName || 'salon'} account.`
         : `Enter this code on My Appointments to confirm this is your email address for your ${salonName || 'salon'} account.`,
       big: code,
+      ...(url && !change ? { buttonLabel: 'Or verify with one tap', buttonUrl: url } : {}),
       note: `The code works for ${CODE_MINUTES} minutes. If you did not ask for it, you can ignore this email.`,
     }),
   }

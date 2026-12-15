@@ -10,7 +10,7 @@ import { useLanguage } from '../../context/LanguageContext'
  * (name, phone, email, notes) instead of the edit screens — details are changed in Clients,
  * not at the checkout. A card pinned to the top, like the name box.
  */
-export default function ClientInfo({ client, onClose }) {
+export default function ClientInfo({ client, onClose, onAddPhone = null }) {
   const { t } = useLanguage()
   const hide = useContactHidden()
   const [full, setFull] = useState(null)   // null = loading
@@ -47,6 +47,10 @@ export default function ClientInfo({ client, onClose }) {
             {row(Phone, t.wk_phone, phone)}
             {full.email ? row(Mail, t.wk_emailLabel, hide ? maskEmailAddress(full.email) : full.email) : null}
             {row(StickyNote, t.wk_notesLabel, full.notes)}
+            {onAddPhone && !full.phone && !failed && (
+              <button type="button" onClick={onAddPhone}
+                className="min-h-14 rounded-2xl bg-pink-600 text-xl font-bold text-white hover:bg-pink-700 active:bg-pink-700">{t.wk_addPhone}</button>
+            )}
             {failed && <p className="text-base text-red-600">{t.wk_clientInfoFailed}</p>}
             <p className="text-base text-gray-500">{t.wk_clientInfoHint}</p>
           </>

@@ -23,6 +23,7 @@ import AdminSettings from './pages/admin/Settings'
 import StaffSettings from './pages/StaffSettings'
 import DailyCloseHistory from './pages/DailyCloseHistory'
 import Referrals from './pages/Referrals'
+import GiftCards from './pages/GiftCards'
 import AdminGuard from './components/AdminGuard'
 import AppointmentSettings from './pages/admin/AppointmentSettings'
 import TechProfile from './pages/admin/TechProfile'
@@ -36,8 +37,12 @@ import LegalPage from './pages/book/LegalPage'
 import Unsubscribe from './pages/book/Unsubscribe'
 import JoinAccount from './pages/book/JoinAccount'
 import ClaimCredits from './pages/book/ClaimCredits'
-import SecuritySettings from './pages/admin/SecuritySettings'
 import { ForgotPassword, ResetPassword } from './pages/book/PasswordReset'
+import VerifyLink from './pages/book/VerifyLink'
+import WaitlistOffer from './pages/book/WaitlistOffer'
+import SelfCheckin from './pages/book/SelfCheckin'
+import ClientReviews from './pages/ClientReviews'
+import ClientRebook from './pages/ClientRebook'
 import Today from './pages/Today.jsx'
 import Branding from './pages/admin/Branding.jsx'
 import RotationSettings from './pages/admin/RotationSettings.jsx'
@@ -71,6 +76,9 @@ function AppRoutes() {
       <Route path="/book/claim" element={<ClaimCredits />} />
       <Route path="/book/forgot" element={<ForgotPassword />} />
       <Route path="/book/reset" element={<ResetPassword />} />
+      <Route path="/book/verify" element={<VerifyLink />} />
+      <Route path="/book/waitlist" element={<WaitlistOffer />} />
+      <Route path="/checkin" element={<SelfCheckin />} />
       <Route
         path="/*"
         element={
@@ -96,6 +104,7 @@ function AppRoutes() {
                   path="/close-history"
                   element={<ProtectedRoute requiredRole="manager"><DailyCloseHistory /></ProtectedRoute>}
                 />
+                <Route path="/gift-cards" element={<ProtectedRoute requiredRole="manager"><GiftCards /></ProtectedRoute>} />
                 <Route
                   path="/referrals"
                   element={<ProtectedRoute requiredRole="receptionist"><Referrals /></ProtectedRoute>}
@@ -120,6 +129,14 @@ function AppRoutes() {
                 <Route
                   path="/clients"
                   element={<ProtectedRoute requiredRole="owner"><Clients /></ProtectedRoute>}
+                />
+                <Route
+                  path="/clients/rebook"
+                  element={<ProtectedRoute requiredRole="owner"><ClientRebook /></ProtectedRoute>}
+                />
+                <Route
+                  path="/clients/reviews"
+                  element={<ProtectedRoute requiredRole="owner"><ClientReviews /></ProtectedRoute>}
                 />
                 <Route
                   path="/clients/email"
@@ -157,11 +174,11 @@ function AppRoutes() {
                 />
                 <Route
                   path="/admin/checkout"
-                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><WalkinGate><CheckoutSettings /></WalkinGate></AdminGuard></ProtectedRoute>}
+                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><CheckoutSettings /></AdminGuard></ProtectedRoute>}
                 />
                 <Route
                   path="/admin/security"
-                  element={<ProtectedRoute requiredRole="owner"><AdminGuard><SecuritySettings /></AdminGuard></ProtectedRoute>}
+                  element={<Navigate to="/admin/logins" replace />}
                 />
                 <Route
                   path="/admin/legal"

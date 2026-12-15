@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { db } from '../../lib/db.js'
 import { useLanguage } from '../../context/LanguageContext'
-import { Settings2, CreditCard, Banknote, Tag, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin, Phone, Image as ImageIcon, Globe, Loader2 } from 'lucide-react'
+import { Settings2, Plus, Trash2, Gift, RotateCcw, Lock, Mail, MapPin, Phone, Image as ImageIcon, Globe, Loader2 } from 'lucide-react'
 import PhoneField from '../../components/PhoneField.jsx'
 import { supabase } from '../../lib/supabase.js'
 import { useAuth } from '../../context/AuthContext'
@@ -16,9 +16,9 @@ import Switch from '../../components/Switch.jsx'
 import { EMAIL_TYPES, parseEmailPrefs } from '../../utils/emailPrefs.mjs'
 import SaveBar, { useSaveStatus } from '../../components/SaveBar.jsx'
 import { toast } from '../../components/Toast.jsx'
-import { useDragSort, moveItem, DragHandle, OrderArrows } from '../../components/DragSort.jsx'
 import SetupChecklist from '../../components/SetupChecklist.jsx'
 import WalkinSwitch from '../../components/WalkinSwitch.jsx'
+import PageTabs from '../../components/PageTabs.jsx'
 import { CORE_VERSION, BUILD_SHA, BUILD_TIME } from '../../version.js'
 import UpdateCheck from '../../components/UpdateCheck.jsx'
 import { emailCase } from '../../utils/textCase.mjs'
@@ -33,7 +33,6 @@ function SettingRow({ label, hint, children }) {
   )
 }
 
-const EMPTY_PRESET = { name: '', mode: 'percent', value: '' }
 
 /** The "Set up email details" fields, from saved settings. */
 function emailSetupFrom(s) {
@@ -55,10 +54,12 @@ function emailSetupFrom(s) {
  * They share loading and the floating Save bar; each page only shows its own cards.
  */
 // Settings typed into number boxes: held as text while typing, so clearing the box doesn't snap back to 0
-const NUMBER_KEYS = ['till_float', 'close_variance_flag', 'credit_surcharge_value', 'cash_discount_pct']
+const NUMBER_KEYS = ['till_float', 'close_variance_flag', 'credit_surcharge_value', 'cash_discount_pct', 'referral_bonus_credits']
 
 export default function AdminSettings({ section = 'salon' }) {
   const { t } = useLanguage()
+  const [tabParams] = useSearchParams()
+  const emailTab = tabParams.get('tab') === 'client' ? 'client' : tabParams.get('tab') === 'accounts' ? 'accounts' : 'notify'
   const [settings, setSettings] = useState(null)
   const [loading, setLoading] = useState(true)
   // Last-saved values: the Save bar compares against these. Things that save
@@ -67,53 +68,14 @@ export default function AdminSettings({ section = 'salon' }) {
   const [saveState, runSave] = useSaveStatus()
   const [emailSetup, setEmailSetup] = useState(() => emailSetupFrom({})) // "Set up email details" fields
 
-  const [presets, setPresets]       = useState([])
-  const [newPreset, setNewPreset]   = useState(EMPTY_PRESET)
-  const [presetError, setPresetError] = useState('')
-
   useEffect(() => {
-    Promise.all([db.getSettings(), db.getDiscountPresets()]).then(([data, ps]) => {
+    db.getSettings().then(data => {
       setSettings(data)
       setBaseline(data)
       setEmailSetup(emailSetupFrom(data))
-      setPresets(ps)
       setLoading(false)
     })
   }, [])
-
-  async function handleAddPreset(e) {
-    e.preventDefault()
-    if (!newPreset.name.trim()) { setPresetError(t.ad_nameReq); return }
-    if (!newPreset.value || parseFloat(newPreset.value) <= 0) { setPresetError(t.ad_valueReq); return }
-    setPresetError('')
-    const saved = await db.addDiscountPreset({
-      name:  newPreset.name.trim(),
-      mode:  newPreset.mode,
-      value: parseFloat(newPreset.value),
-      sort_order: presets.length,
-    })
-    if (!saved) { setPresetError(t.ad_saveFailed); return }
-    setPresets(prev => [...prev, saved])
-    setNewPreset(EMPTY_PRESET)
-    toast(t.sb_saved)
-  }
-
-  // Order of the discount buttons on the slip form — drag or arrows, saved straight away.
-  const presetSort = useDragSort(presets.length, async (from, to) => {
-    const next = moveItem(presets, from, to).map((p, i) => ({ ...p, sort_order: i }))
-    const changed = next.filter(p => p.sort_order !== presets.find(x => x.id === p.id)?.sort_order)
-    setPresets(next)
-    try {
-      for (const p of changed) await db.updateDiscountPreset(p.id, { sort_order: p.sort_order })
-      toast(t.toast_orderSaved)
-    } catch (err) { toast(err.message || t.ad_saveFailed, 'error') }
-  })
-
-  async function handleDeletePreset(id) {
-    await db.deleteDiscountPreset(id)
-    setPresets(prev => prev.filter(p => p.id !== id))
-    toast(t.toast_deleted)
-  }
 
   function set(key, value) { setSettings(s => ({ ...s, [key]: value })) }
   /** Value already saved to the DB: update the form and the saved baseline. */
@@ -321,7 +283,7 @@ export default function AdminSettings({ section = 'salon' }) {
         {section === 'salon' && <>
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <h2 className="font-semibold text-gray-800 mb-4 flex items-center gap-2">
-            <Settings2 size={16} /> {t.ad_global}
+            <Settings2 size={16} /> {t.ad_salonCard}
           </h2>
           <div className="flex flex-col gap-4">
             <div>
@@ -354,133 +316,7 @@ export default function AdminSettings({ section = 'salon' }) {
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500" />
               <p className="text-xs text-gray-400 mt-1">{t.ad_salonPhoneHint}</p>
             </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_taxRate}</label>
-              <input
-                type="number" step="0.01" min="0" max="100"
-                value={settings.tax_rate != null ? parseFloat((settings.tax_rate * 100).toFixed(4)) : ''}
-                onChange={e => set('tax_rate', parseFloat(e.target.value) / 100)}
-                placeholder={fill(t.ad_eg, { x: 13 })}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-              />
-              <p className="text-xs text-gray-400 mt-1">{t.ad_taxHint}</p>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_tillFloat}</label>
-              <input
-                type="number" step="1" min="0"
-                value={settings.till_float ?? 150}
-                onChange={e => set('till_float', e.target.value)} onBlur={e => set('till_float', parseFloat(e.target.value) || 0)} onFocus={e => e.target.select()}
-                placeholder={fill(t.ad_eg, { x: 150 })}
-                className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-              />
-              <p className="text-xs text-gray-400 mt-1">{t.ad_tillHint}</p>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_varianceFlag}</label>
-              <input
-                type="number" step="1" min="0"
-                value={settings.close_variance_flag ?? 10}
-                onChange={e => set('close_variance_flag', e.target.value)} onBlur={e => set('close_variance_flag', parseFloat(e.target.value) || 0)} onFocus={e => e.target.select()}
-                className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-              />
-              <p className="text-xs text-gray-400 mt-1">{t.settings_varianceFlagHint}</p>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t.settings_currency}</label>
-              <select
-                value={settings.currency || 'CAD'}
-                onChange={e => set('currency', e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-              >
-                <option value="CAD">{t.ad_cad}</option>
-                <option value="USD">{t.ad_usd}</option>
-              </select>
-            </div>
           </div>
-        </div>
-
-        <h2 className="text-lg font-bold text-gray-800 mt-2">{t.ad_other}</h2>
-
-        {/* ── Credit Card Surcharge ── */}
-        <div className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
-            <CreditCard size={16} /> {t.settings_creditSurcharge}
-          </h2>
-          <p className="text-xs text-gray-500 mb-4">
-            {t.ad_surchargeD}
-          </p>
-          <div className="flex flex-col gap-4">
-            <SettingRow label={t.ad_surchargeType}>
-              <div className="flex rounded-lg overflow-hidden border border-gray-300 w-fit">
-                {[['percent', '%'], ['fixed', '$']].map(([m, label]) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => set('credit_surcharge_mode', m)}
-                    className={`px-4 py-2 text-sm font-medium transition-colors ${
-                      (settings.credit_surcharge_mode ?? 'percent') === m
-                        ? 'bg-pink-600 text-white'
-                        : 'bg-white text-gray-600 hover:bg-gray-50'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </SettingRow>
-            <SettingRow
-              label={t.ad_surchargeAmt}
-              hint={(settings.credit_surcharge_mode ?? 'percent') === 'percent'
-                ? t.ad_surchargePctH
-                : t.ad_surchargeFixH}
-            >
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                max={(settings.credit_surcharge_mode ?? 'percent') === 'percent' ? 100 : undefined}
-                value={settings.credit_surcharge_value ?? ''}
-                onChange={e => set('credit_surcharge_value', e.target.value)} onBlur={e => set('credit_surcharge_value', parseFloat(e.target.value) || 0)} onFocus={e => e.target.select()}
-                placeholder={t.ad_zeroOff}
-                className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-              />
-            </SettingRow>
-            {parseFloat(settings.credit_surcharge_value) > 0 && (
-              <p className="text-xs text-orange-700 bg-orange-50 rounded-lg px-3 py-2">
-                {(settings.credit_surcharge_mode ?? 'percent') === 'percent'
-                  ? fill(t.ad_surchargePctN, { x: settings.credit_surcharge_value })
-                  : fill(t.ad_surchargeFixN, { x: parseFloat(settings.credit_surcharge_value).toFixed(2) })}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* ── Cash Discount ── */}
-        <div className="bg-white rounded-xl border border-gray-200 p-5">
-          <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
-            <Banknote size={16} /> {t.settings_cashDiscount}
-          </h2>
-          <p className="text-xs text-gray-500 mb-4">
-            {t.ad_cashDiscD}
-          </p>
-          <SettingRow label={t.ad_cashDiscLbl} hint={t.ad_cashDiscHint}>
-            <input
-              type="number"
-              step="0.1"
-              min="0"
-              max="100"
-              value={settings.cash_discount_pct ?? ''}
-              onChange={e => set('cash_discount_pct', e.target.value)} onBlur={e => set('cash_discount_pct', parseFloat(e.target.value) || 0)} onFocus={e => e.target.select()}
-              placeholder={t.ad_zeroOff}
-              className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-            />
-          </SettingRow>
-          {parseFloat(settings.cash_discount_pct) > 0 && (
-            <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 mt-4">
-              {fill(t.ad_cashDiscN, { x: settings.cash_discount_pct })}
-            </p>
-          )}
         </div>
 
         </>}
@@ -514,6 +350,15 @@ export default function AdminSettings({ section = 'salon' }) {
                 value={settings.loyalty_credit_value ?? ''}
                 onChange={e => set('loyalty_credit_value', parseFloat(e.target.value) || 0)}
                 placeholder={fill(t.ad_eg, { x: '10.00' })}
+                className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
+              />
+            </SettingRow>
+            <SettingRow label={t.ad_referralBonus} hint={t.ad_referralBonusH}>
+              <input
+                type="number" step="1" min="0"
+                value={settings.referral_bonus_credits ?? ''}
+                onChange={e => set('referral_bonus_credits', Math.max(0, parseInt(e.target.value, 10) || 0))}
+                placeholder={t.ad_zeroOff}
                 className="w-40 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
               />
             </SettingRow>
@@ -551,6 +396,11 @@ export default function AdminSettings({ section = 'salon' }) {
       )}
 
       {section === 'emails' && <>
+      <PageTabs tabs={[
+        { to: '/admin/emails', label: t.em_tabNotify, match: () => emailTab === 'notify' },
+        { to: '/admin/emails?tab=client', label: t.em_tabClient, match: () => emailTab === 'client' },
+        { to: '/admin/emails?tab=accounts', label: t.em_tabAccounts, match: () => emailTab === 'accounts' },
+      ]} />
       <Link to="/clients/email" className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-pink-600 px-5 py-4 text-white hover:bg-pink-700">
         <span className="flex items-center gap-3 min-w-0">
           <Mail size={20} className="shrink-0" />
@@ -561,6 +411,7 @@ export default function AdminSettings({ section = 'salon' }) {
         </span>
         <span aria-hidden="true">→</span>
       </Link>
+      {emailTab === 'notify' && <>
       {/* ── Notification Emails ── */}
       <div className="bg-white rounded-xl border border-gray-200 p-5">
         <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
@@ -607,6 +458,9 @@ export default function AdminSettings({ section = 'salon' }) {
         </form>
       </div>
 
+      </>}
+
+      {emailTab === 'accounts' && <>
       {/* ── Online account security emails ── */}
       <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
         <div className="flex items-start justify-between gap-3 mb-1">
@@ -627,6 +481,9 @@ export default function AdminSettings({ section = 'salon' }) {
         {googleError && <p className="text-xs text-red-600 mt-2">{googleError}</p>}
       </div>
 
+      </>}
+
+      {emailTab === 'client' && <>
       {/* ── Client Confirmation Emails ── */}
       <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
         <div className="flex items-start justify-between gap-3 mb-1">
@@ -743,86 +600,7 @@ export default function AdminSettings({ section = 'salon' }) {
       </div>
 
       </>}
-
-      {/* ── Discount Presets ── (Salon & payments) */}
-      {section === 'salon' && (
-      <div className="bg-white rounded-xl border border-gray-200 p-5 mt-5">
-        <h2 className="font-semibold text-gray-800 mb-1 flex items-center gap-2">
-          <Tag size={16} /> {t.ad_presets}
-        </h2>
-        <p className="text-xs text-gray-500 mb-4">
-          {t.ad_presetsD}
-        </p>
-
-        {/* Existing presets */}
-        {presets.length > 0 && (
-          <div className="flex flex-col gap-2 mb-4">
-            {presets.map((p, pi) => (
-              <div key={p.id} {...presetSort.rowProps(pi)} className={`flex items-center justify-between pl-1 pr-3 py-2 bg-gray-50 rounded-lg text-sm ${presetSort.rowClass(pi)}`}>
-                <span className="flex items-center gap-1 min-w-0">
-                  {presets.length > 1 && <><DragHandle {...presetSort.handleProps(pi)} title={t.sv_drag} /><OrderArrows onUp={presetSort.up(pi)} onDown={presetSort.down(pi)} /></>}
-                  <span className="font-medium text-gray-800 truncate">{p.name}</span>
-                </span>
-                <div className="flex items-center gap-3">
-                  <span className="text-gray-500">
-                    {fill(t.ad_presetOff, { x: p.mode === 'percent' ? `${parseFloat(p.value)}%` : `${parseFloat(p.value).toFixed(2)}` })}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleDeletePreset(p.id)}
-                    className="text-gray-400 hover:text-red-500"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Add new preset */}
-        <form onSubmit={handleAddPreset} className="flex flex-col gap-2">
-          <div className="flex gap-2">
-            <input
-              type="text"
-              placeholder={t.ad_presetName}
-              value={newPreset.name}
-              onChange={e => setNewPreset(p => ({ ...p, name: e.target.value }))}
-              className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-            />
-            <div className="flex rounded-lg overflow-hidden border border-gray-300 shrink-0">
-              {[['percent', '%'], ['fixed', '$']].map(([m, label]) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setNewPreset(p => ({ ...p, mode: m }))}
-                  className={`px-3 py-2 text-sm font-medium transition-colors ${
-                    newPreset.mode === m ? 'bg-pink-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <input
-              type="number" step="0.01" min="0"
-              max={newPreset.mode === 'percent' ? 100 : undefined}
-              placeholder={newPreset.mode === 'percent' ? fill(t.ad_eg, { x: 10 }) : '0.00'}
-              value={newPreset.value}
-              onChange={e => setNewPreset(p => ({ ...p, value: e.target.value }))}
-              className="w-24 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
-            />
-            <button
-              type="submit"
-              className="flex items-center gap-1 bg-pink-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-pink-700 shrink-0"
-            >
-              <Plus size={15} /> {t.ad_add}
-            </button>
-          </div>
-          {presetError && <p className="text-xs text-red-600">{presetError}</p>}
-        </form>
-      </div>
-      )}
+      </>}
 
       {resetOpen && <ResetCreditsModal onClose={() => setResetOpen(false)} />}
 

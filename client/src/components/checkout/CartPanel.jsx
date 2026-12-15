@@ -1,6 +1,6 @@
-import { X, Tag, Percent, Phone, UserRound, UserPen, Play, CalendarClock } from 'lucide-react'
+import { X, Gift, Tag, Percent, Phone, UserRound, UserPen, Play, CalendarClock, Mail } from 'lucide-react'
 import { useLanguage } from '../../context/LanguageContext'
-import { groupsOf, subtotalOf, discountOf } from '../../utils/checkoutCart.mjs'
+import { groupsOf, subtotalOf, discountOf, discountReasonOf } from '../../utils/checkoutCart.mjs'
 import { computeSale } from '../../utils/checkoutPay.mjs'
 import { fmt } from '../../utils/calculations.js'
 import { fill } from '../../utils/adminTranslations.js'
@@ -19,7 +19,7 @@ const SIZES = {
   large: { head: 'text-3xl', tech: 'text-xl', item: 'text-2xl', sum: 'text-2xl', total: 'text-4xl', extra: 'min-h-16 text-lg', start: 'min-h-16 text-2xl', pay: 'min-h-20 text-4xl' },
 }
 
-export default function CartPanel({ bookSlot = false, view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, allowEdits = false, paySale = null, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, onRemoveClient, onName, onRemoveName, onStart, onBookTime }) {
+export default function CartPanel({ bookSlot = false, view = 'medium', cart, techs, services, taxRate, locked = false, hideTotals = false, allowEdits = false, paySale = null, onRemove, onPay, onStartOver, onPrice, onDiscount, onPhone, referralOn = false, referrer = '', onReferrer, onEmail, onRemoveClient, promoCount = 0, onPromo, onRemovePromo, onName, onRemoveName, onStart, onBookTime }) {
   const { t, svcName } = useLanguage()
   const techOf = id => techs.find(x => x.id === id)
   const svcOf = id => services.find(x => x.id === id)
@@ -27,6 +27,7 @@ export default function CartPanel({ bookSlot = false, view = 'medium', cart, tec
   const subtotal = subtotalOf(cart)
   const discount = discountOf(cart)
   const { tax, serviceTotal: total } = computeSale({ subtotal, discount, taxRate })
+  const gift = Number(cart.giftSale?.amount) || 0   // a gift card being sold on this sale (no tax)
   const hasStart = !bookSlot && !!onStart && groups.length > 0 && !cart.appointmentId && !cart.discount
   const hasBook = !bookSlot && !!onBookTime && groups.length > 0 && !cart.appointmentId && !cart.discount
   const z = SIZES[view] ?? SIZES.medium
@@ -59,7 +60,13 @@ export default function CartPanel({ bookSlot = false, view = 'medium', cart, tec
       )}
 
       <div className="flex-1 overflow-y-auto px-5 min-h-[7rem]">
-        {groups.length === 0 && <p className="py-10 text-2xl text-gray-400">{t.wk_cartEmpty}</p>}
+        {groups.length === 0 && gift === 0 && <p className="py-10 text-2xl text-gray-400">{t.wk_cartEmpty}</p>}
+        {gift > 0 && (
+          <div className="border-t border-gray-200 py-3 flex flex-col gap-1">
+            <p className={`flex justify-between gap-3 ${z.item} font-bold text-purple-800`}><span>{t.gs_cartLine}</span><span className="shrink-0">{fmt(gift)}</span></p>
+            {cart.giftSale?.buyerName && <p className={`${z.tech} text-gray-600`}>{cart.giftSale.buyerName}</p>}
+          </div>
+        )}
         {groups.map(({ main, addons }) => (
           <div key={main.id} className="border-t border-gray-200 py-3 flex gap-3">
             <div className="flex-1 min-w-0 flex flex-col gap-1.5">
@@ -86,21 +93,26 @@ export default function CartPanel({ bookSlot = false, view = 'medium', cart, tec
         {(taxRate > 0 || discount > 0) && groups.length > 0 && (
           <p className="flex justify-between text-gray-500"><span>{t.wk_subtotal}</span><span>{fmt(subtotal)}</span></p>
         )}
-        {discount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_discount}{cart.discount?.reason ? ` (${cart.discount.reason})` : ''}</span><span>−{fmt(discount)}</span></p>}
+        {discount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_discount}{discountReasonOf(cart) ? ` (${discountReasonOf(cart)})` : ''}</span><span>−{fmt(discount)}</span></p>}
         {locked && paySale?.creditAmt > 0 && <p className="flex justify-between text-green-700"><span>{fill(t.wk_creditsLine, { n: paySale.credits })}</span><span>−{fmt(paySale.creditAmt)}</span></p>}
         {taxRate > 0 && groups.length > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_tax}</span><span>{fmt(locked && paySale ? paySale.tax : tax)}</span></p>}
         {locked && paySale?.cardFee > 0 && <p className="flex justify-between text-gray-500"><span>{t.wk_cardFee}</span><span>+{fmt(paySale.cardFee)}</span></p>}
         {locked && paySale?.cashDiscount > 0 && <p className="flex justify-between text-green-700"><span>{t.wk_cashDiscount}</span><span>−{fmt(paySale.cashDiscount)}</span></p>}
-        <p className={`flex justify-between ${z.total} font-bold text-gray-900 pt-1`}><span>{t.wk_total}</span><span>{fmt(locked && paySale ? paySale.total : total)}</span></p>
+        <p className={`flex justify-between ${z.total} font-bold text-gray-900 pt-1`}><span>{t.wk_total}</span><span>{fmt((locked && paySale ? paySale.total : total) + gift)}</span></p>
       </div>
       )}
 
       {(!locked || allowEdits) && groups.length > 0 && (
         <div className="px-5 pb-2 grid grid-cols-2 gap-2 short:grid-cols-4 short:px-3 short:gap-1.5 short:pb-1.5">
           <button type="button" onClick={onPrice} className={extra}><Tag size={24} className="short:w-5 short:h-5" />{t.wk_changePrice}</button>
+          {!bookSlot && !locked && onPromo && !cart.promo && promoCount > 0 && <button type="button" onClick={onPromo} className={extra}><Gift size={24} className="short:w-5 short:h-5" />{t.wk_promoBtn} ({promoCount})</button>}
+          {!bookSlot && !locked && cart.promo?.codeId && <button type="button" onClick={onRemovePromo} className={extra}><X size={24} className="short:w-5 short:h-5" />{t.wk_promoRemove}</button>}
           {!bookSlot && <button type="button" onClick={onDiscount} className={extra}><Percent size={24} className="short:w-5 short:h-5" />{t.wk_discount}</button>}
           <button type="button" onClick={onName} className={extra}><UserPen size={24} className="short:w-5 short:h-5" />{cart.client && !cart.client.created ? t.wk_nameBtn : t.wk_addName}</button>
           <button type="button" onClick={onPhone} className={extra}><Phone size={24} className="short:w-5 short:h-5" />{cart.client ? t.wk_phone : t.wk_addPhone}</button>
+          {cart.client && onEmail && <button type="button" onClick={onEmail} className={extra}><Mail size={24} className="short:w-5 short:h-5" />{t.wk_emailBtn}</button>}
+          {referralOn && cart.client && !referrer && onReferrer && <button type="button" onClick={onReferrer} className={extra}><Gift size={24} className="short:w-5 short:h-5" />{t.wk_referBtn}</button>}
+          {referralOn && referrer && <p className={`${extra} col-span-full flex items-center justify-center rounded-xl bg-green-50 text-green-800 font-semibold`}>{t.wk_referredBy.replace('{name}', referrer)}</p>}
         </div>
       )}
       {!locked && (
